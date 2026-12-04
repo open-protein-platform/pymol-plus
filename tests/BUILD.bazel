@@ -62,6 +62,34 @@ py_test(
     ],
 )
 
+py_test(
+    name = "pymol3_plugins_tests",
+    size = "medium",
+    srcs = ["pytest_main.py"],
+    data = [
+        "//modules/chempy:champ_extension_for_run",
+        "//modules/pymol:cmd_extension_for_run",
+        "//modules/pymol:runtime_data_for_run",
+    ],
+    env = {
+        "PYMOL3_TESTS_REQUIRE_QT": "1",
+        "PYTEST_SUBDIR": "pymol3_plugins",
+        "QT_QPA_PLATFORM": "offscreen",
+    },
+    main = "pytest_main.py",
+    deps = [
+        ":qt_site_packages_lib",
+        ":test_files",
+        "//modules/chempy",
+        "//modules/pmg_tk",
+        "//modules/pymol",
+        "//modules/pymol2",
+        "//modules/pymol3",
+        "@pymol_pip//numpy",
+        "@pymol_pip//pytest",
+    ],
+)
+
 filegroup(
     name = "pymol3_test_srcs",
     srcs = glob(["pymol3_*/**/*.py"]),
