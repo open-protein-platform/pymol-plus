@@ -816,3 +816,19 @@ class PluginTracker:
         restart_required=bool(tmp_reasons),
         restart_reasons=tuple(tmp_reasons),
     )
+
+
+_DEFAULT_TRACKER: PluginTracker | None = None
+"""Process-wide shared ``PluginTracker`` instance."""
+
+
+def get_default_tracker() -> PluginTracker:
+  """Returns the shared process-wide ``PluginTracker`` instance.
+
+  Returns:
+    Shared ``PluginTracker`` singleton.
+  """
+  global _DEFAULT_TRACKER
+  if _DEFAULT_TRACKER is None:
+    _DEFAULT_TRACKER = PluginTracker()
+  return _DEFAULT_TRACKER

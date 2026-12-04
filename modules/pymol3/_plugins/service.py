@@ -301,7 +301,9 @@ class PluginService:
     )
     """Provenance and settings registry."""
     self._tracker = (
-        tracker.PluginTracker() if plugin_tracker is None else plugin_tracker
+        tracker.get_default_tracker()
+        if plugin_tracker is None
+        else plugin_tracker
     )
     """Runtime load tracker and live uninstaller."""
     self._opener = opener

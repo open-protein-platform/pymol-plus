@@ -5,7 +5,9 @@ PyMOL itself must never receive the two options: it ends its own
 arguments at an unknown long option and hands the rest to a script.
 """
 
+import importlib
 import importlib.util
+import io
 import os
 import pathlib
 import sys
@@ -114,6 +116,32 @@ class TakeGuiOptionTest(unittest.TestCase):
     self.assertEqual(
         sorted(_WRAPPER.GUI_OPTIONS.values()), sorted(app.STYLES)
     )
+
+
+class EnablePymolPlusPluginsTest(unittest.TestCase):
+  """Tests the startup hook enabling PyMOL+ plugins in both GUIs."""
+
+  def test_enable_pymol_plus_plugins_installs_tracker_hooks(self) -> None:
+    """Calls ``get_default_tracker().install_hooks()`` when available."""
+    tmp_tracker = mock.MagicMock()
+    tmp_module = mock.MagicMock()
+    tmp_module.get_default_tracker.return_value = tmp_tracker
+    with mock.patch.object(
+        importlib, "import_module", return_value=tmp_module
+    ) as tmp_import:
+      _WRAPPER._enable_pymol_plus_plugins()
+    tmp_import.assert_called_once_with("pymol3._plugins.tracker")
+    tmp_tracker.install_hooks.assert_called_once_with()
+
+  def test_enable_pymol_plus_plugins_warns_on_error(self) -> None:
+    """Failure to install plugin hooks prints a warning and never raises."""
+    tmp_stdout = io.StringIO()
+    with mock.patch.object(
+        importlib, "import_module", side_effect=RuntimeError("boom")
+    ):
+      with mock.patch.object(sys, "stdout", tmp_stdout):
+        _WRAPPER._enable_pymol_plus_plugins()
+    self.assertIn("boom", tmp_stdout.getvalue())
 
 
 if __name__ == "__main__":

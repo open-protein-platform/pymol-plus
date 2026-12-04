@@ -1,3 +1,4 @@
+import importlib
 import os
 import sys
 
@@ -122,6 +123,20 @@ def _take_gui_option(argv: list[str]) -> list[str]:
   return tmp_arguments
 
 
+def _enable_pymol_plus_plugins() -> None:
+  """Installs PyMOL+'s startup-path and runtime plugin hooks for both GUIs.
+
+  Keeps PyMOL+'s private plugins folder discoverable in both the new and
+  classic GUIs without writing it into ``~/.pymolpluginsrc.py``. Never raises
+  so a broken hook never blocks PyMOL startup.
+  """
+  try:
+    tmp_tracker_module = importlib.import_module("pymol3._plugins.tracker")
+    tmp_tracker_module.get_default_tracker().install_hooks()
+  except Exception as exception:
+    print(f" PyMOL+: plugin startup hook skipped: {exception}")
+
+
 if __name__ == '__main__':
   _use_app_user_model_id()
   _use_system_ca_certificates()
@@ -130,4 +145,5 @@ if __name__ == '__main__':
   sys.argv[:] = _take_gui_option(sys.argv)
 
   import pymol  # only after the environment is set up (imports ssl)
+  _enable_pymol_plus_plugins()
   pymol.launch(sys.argv)
