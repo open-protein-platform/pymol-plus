@@ -1,12 +1,16 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Offscreen Qt tests for PluginManagerView and supporting dialogs."""
+"""Offscreen Qt tests for PluginManagerView, Controller, and dialogs."""
 
 from __future__ import annotations
 
+import io
 import os
 import pathlib
+import zipfile
 
+import pymol.cmd
 from pymol3 import _theme
+from pymol3._plugins import manager
 from pymol3._plugins import service
 from pymol3._plugins import view
 from tests.pymol3_ui import qt_binding
@@ -24,6 +28,47 @@ def _ensure_qt() -> None:
   """Ensures an offscreen ``QApplication`` exists for widget tests."""
   if qt.QtWidgets.QApplication.instance() is None:
     _APPLICATION.append(qt.QtWidgets.QApplication(["pymol3-dialog-tests"]))
+
+
+def _make_settings_factory(settings_path: pathlib.Path):
+  """Returns an isolated ``QSettings`` factory backed by ``settings_path``.
+
+  Args:
+    settings_path: INI file path.
+
+  Returns:
+    Zero-arg callable returning ``QtCore.QSettings``.
+  """
+
+  def _open():
+    """Opens the test INI ``QSettings`` store.
+
+    Returns:
+      Configured ``QtCore.QSettings`` instance.
+    """
+    return qt.QtCore.QSettings(
+        str(settings_path), qt.QtCore.QSettings.Format.IniFormat
+    )
+
+  return _open
+
+
+def _write_zip(path: pathlib.Path, entries: dict[str, bytes]) -> pathlib.Path:
+  """Writes a ZIP archive at ``path``.
+
+  Args:
+    path: Output ``.zip`` path.
+    entries: Mapping from member path to bytes.
+
+  Returns:
+    ``path``.
+  """
+  tmp_buffer = io.BytesIO()
+  with zipfile.ZipFile(tmp_buffer, "w") as tmp_zf:
+    for tmp_name, tmp_bytes in entries.items():
+      tmp_zf.writestr(tmp_name, tmp_bytes)
+  path.write_bytes(tmp_buffer.getvalue())
+  return path
 
 
 def test_plugin_manager_view_tabs_rows_filter_and_themes(
@@ -148,3 +193,242 @@ def test_batch_confirm_dialog_shows_location_button_warnings_and_progress(
   finally:
     tmp_dialog.close()
     tmp_dialog.deleteLater()
+
+
+def test_controller_drop_batch_install_location_change_and_uninstall(
+    isolated_plugin_gui: dict[str, object], tmp_path: pathlib.Path
+) -> None:
+  """Drops four sources, changes location in sheet, installs, and uninstalls.
+
+  Args:
+    isolated_plugin_gui: Isolated Qt + PyMOL plugin fixture.
+    tmp_path: Pytest temporary directory.
+  """
+  tmp_svc = isolated_plugin_gui["service"]
+  tmp_window = isolated_plugin_gui["window"]
+  tmp_settings_path = isolated_plugin_gui["settings_path"]
+  assert isinstance(tmp_svc, service.PluginService)
+  assert isinstance(tmp_settings_path, pathlib.Path)
+
+  tmp_custom_dir = tmp_path / "chosen_plugins"
+  tmp_custom_dir.mkdir()
+
+  tmp_f1 = tmp_path / "drop_one.py"
+  tmp_f1.write_text(
+      "# Version: 1.0\n"
+      "from pymol import cmd\n"
+      "from pymol import plugins\n"
+      "def __init_plugin__(app=None):\n"
+      "  plugins.addmenuitemqt('Drop One', lambda: None)\n"
+      "  cmd.extend('drop_one_cmd', lambda: 'one')\n",
+      encoding="utf-8",
+  )
+  tmp_f2 = tmp_path / "drop_two.py"
+  tmp_f2.write_text(
+      "# Version: 1.1\n"
+      "from pymol import cmd\n"
+      "def __init_plugin__(app=None):\n"
+      "  cmd.extend('drop_two_cmd', lambda: 'two')\n",
+      encoding="utf-8",
+  )
+  tmp_z3 = _write_zip(
+      tmp_path / "drop_three.zip",
+      {
+          "drop_three/__init__.py": (
+              b"# Version: 2.0\n"
+              b"from pymol import cmd\n"
+              b"def __init_plugin__(app=None):\n"
+              b"  cmd.set_key('F3', lambda: None)\n"
+          )
+      },
+  )
+  tmp_d4 = tmp_path / "drop_four"
+  tmp_d4.mkdir()
+  (tmp_d4 / "__init__.py").write_text("# Version: 3.0\n", encoding="utf-8")
+
+  tmp_controller = manager.PluginManagerViewController(
+      plugin_service=tmp_svc,
+      parent=tmp_window,
+      settings_factory=_make_settings_factory(tmp_settings_path),
+      directory_picker=lambda _parent, _title, _init: str(tmp_custom_dir),
+      use_worker_thread=False,
+  )
+  try:
+    tmp_controller.show()
+    tmp_mime = qt.QtCore.QMimeData()
+    tmp_mime.setUrls(
+        [
+            qt.QtCore.QUrl.fromLocalFile(str(tmp_path_item))
+            for tmp_path_item in (tmp_f1, tmp_f2, tmp_z3, tmp_d4)
+        ]
+    )
+    tmp_drop = qt.QtGui.QDropEvent(
+        qt.QtCore.QPointF(10, 10),
+        qt.QtCore.Qt.DropAction.CopyAction,
+        tmp_mime,
+        qt.QtCore.Qt.MouseButton.LeftButton,
+        qt.QtCore.Qt.KeyboardModifier.NoModifier,
+    )
+    tmp_controller.view.drop_zone.dropEvent(tmp_drop)
+    assert tmp_drop.isAccepted() is True
+
+    tmp_confirm = tmp_controller.active_confirm_dialog
+    assert tmp_confirm is not None
+    assert tmp_confirm.location_button.toolTip() == "Change location"
+    assert tmp_confirm.location_button.accessibleName() == "Change location"
+
+    tmp_confirm.location_button.click()
+    assert tmp_confirm.location_edit.text() == str(tmp_custom_dir)
+
+    tmp_confirm.install_button.click()
+    assert "4 installed" in tmp_confirm.summary_label.text().lower()
+    tmp_confirm.progress_cancel_button.click()
+
+    assert (tmp_custom_dir / "drop_one.py").is_file()
+    assert (tmp_custom_dir / "drop_three" / "__init__.py").is_file()
+    assert "drop_one_cmd" in pymol.cmd.keyword
+    assert "drop_two_cmd" in pymol.cmd.keyword
+    assert tmp_controller.view.location_edit.text() == str(tmp_custom_dir)
+
+    tmp_controller.view.row_widgets["drop_one"].info_button.click()
+    tmp_info_dialog = tmp_controller.active_info_dialog
+    assert tmp_info_dialog is not None
+    assert tmp_info_dialog.objectName() == "pymol3_plugin_info_dialog"
+    tmp_info_dialog.accept()
+
+    tmp_controller.view.set_selected_plugins(
+        ["drop_one", "drop_two", "drop_three"]
+    )
+    tmp_controller.view.batch_uninstall_button.click()
+
+    assert "drop_one" not in tmp_controller.view.row_widgets
+    assert "drop_two" not in tmp_controller.view.row_widgets
+    assert "drop_one_cmd" not in pymol.cmd.keyword
+    assert "drop_two_cmd" not in pymol.cmd.keyword
+    assert "drop_three" in tmp_controller.view.row_widgets
+    assert (
+        tmp_controller.view.row_widgets["drop_three"].status_label.text()
+        == "Removed, restart to finish"
+    )
+  finally:
+    tmp_controller.cleanup()
+    tmp_controller.view.close()
+    tmp_controller.view.deleteLater()
+
+
+def test_controller_export_import_network_prompt_and_settings_location(
+    isolated_plugin_gui: dict[str, object], tmp_path: pathlib.Path
+) -> None:
+  """Tests Settings location picker, one-time network prompt, and export/import.
+
+  Args:
+    isolated_plugin_gui: Isolated Qt + PyMOL plugin fixture.
+    tmp_path: Pytest temporary directory.
+  """
+
+  class _FakeResp:
+    """Minimal HTTP response context manager."""
+
+    def __init__(self, body: bytes, url: str) -> None:
+      """Initializes mock HTTP response.
+
+      Args:
+        body: Response payload bytes.
+        url: Request URL.
+      """
+      self._body = body
+      """Response bytes."""
+      self.url = url
+      """Effective response URL."""
+
+    def read(self) -> bytes:
+      """Returns response bytes.
+
+      Returns:
+        Payload bytes.
+      """
+      return self._body
+
+    def __enter__(self) -> _FakeResp:
+      """Enters context manager.
+
+      Returns:
+        Self.
+      """
+      return self
+
+    def __exit__(self, *_args: object) -> None:
+      """Exits context manager.
+
+      Args:
+        *_args: Unused exception details.
+      """
+
+  tmp_svc = isolated_plugin_gui["service"]
+  tmp_window = isolated_plugin_gui["window"]
+  tmp_settings_path = isolated_plugin_gui["settings_path"]
+  assert isinstance(tmp_svc, service.PluginService)
+  assert isinstance(tmp_settings_path, pathlib.Path)
+  tmp_svc._opener = lambda req, timeout=15.0: _FakeResp(
+      b"# Version: 1.0\nREMOTE_OK = True\n",
+      getattr(req, "full_url", str(req)),
+  )
+
+  tmp_settings_dir = tmp_path / "settings_plugins"
+  tmp_settings_dir.mkdir()
+  tmp_export_file = tmp_path / "exported_plugins.json"
+  tmp_prompt_calls = [0]
+
+  def _allow_network(_parent) -> bool:
+    """Records network confirmation invocation and grants access.
+
+    Args:
+      _parent: Parent widget (unused).
+
+    Returns:
+      True.
+    """
+    tmp_prompt_calls[0] += 1
+    return True
+
+  tmp_controller = manager.PluginManagerViewController(
+      plugin_service=tmp_svc,
+      parent=tmp_window,
+      settings_factory=_make_settings_factory(tmp_settings_path),
+      directory_picker=lambda _parent, _title, _init: str(tmp_settings_dir),
+      save_file_picker=lambda _parent, _title, _flt: str(tmp_export_file),
+      open_file_picker=lambda _parent, _title, _flt: str(tmp_export_file),
+      network_prompt=_allow_network,
+      use_worker_thread=False,
+  )
+  try:
+    tmp_controller.view.location_button.click()
+    assert tmp_controller.view.location_edit.text() == str(tmp_settings_dir)
+
+    tmp_controller.view.url_input.setPlainText(
+        "https://example.com/net_tool.py"
+    )
+    tmp_controller.view.install_urls_button.click()
+    assert tmp_prompt_calls[0] == 1
+    assert tmp_controller.active_confirm_dialog is not None
+    tmp_controller.active_confirm_dialog.install_button.click()
+    tmp_controller.active_confirm_dialog.progress_cancel_button.click()
+    assert (tmp_settings_dir / "net_tool.py").is_file()
+
+    tmp_controller.view.export_list_button.click()
+    assert tmp_export_file.is_file()
+
+    tmp_controller.view.set_selected_plugins(["net_tool"])
+    tmp_controller.view.batch_uninstall_button.click()
+    assert "net_tool" not in tmp_controller.view.row_widgets
+
+    tmp_controller.view.import_list_button.click()
+    assert tmp_prompt_calls[0] == 1
+    assert tmp_controller.active_confirm_dialog is not None
+    tmp_controller.active_confirm_dialog.install_button.click()
+    tmp_controller.active_confirm_dialog.progress_cancel_button.click()
+    assert "net_tool" in tmp_controller.view.row_widgets
+  finally:
+    tmp_controller.cleanup()
+    tmp_controller.view.close()
+    tmp_controller.view.deleteLater()

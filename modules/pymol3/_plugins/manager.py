@@ -10,7 +10,6 @@ from collections.abc import Sequence
 import pymol.Qt
 from pymol3 import _theme
 from pymol3 import app
-from pymol3._plugins import paths
 from pymol3._plugins import service
 from pymol3._plugins import view
 
