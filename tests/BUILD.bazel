@@ -52,6 +52,7 @@ py_test(
         ":qt_site_packages_lib",
         ":test_files",
         "//modules/chempy",
+        "//modules/pmg_qt",
         # pymol.plugins, which pymol3.ui raises errors from, imports pmg_tk.
         "//modules/pmg_tk",
         "//modules/pymol",
@@ -81,6 +82,7 @@ py_test(
         ":qt_site_packages_lib",
         ":test_files",
         "//modules/chempy",
+        "//modules/pmg_qt",
         "//modules/pmg_tk",
         "//modules/pymol",
         "//modules/pymol2",
