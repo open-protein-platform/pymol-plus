@@ -316,6 +316,34 @@ def draw_trash(
   painter.restore()
 
 
+def draw_folder(
+    painter: QtGui.QPainter,
+    rectangle: QtCore.QRectF,
+    color: object,
+) -> None:
+  """Draws a minimalist folder outline icon for location-picker buttons.
+
+  Args:
+    painter: Active Qt painter.
+    rectangle: Target bounding box.
+    color: Stroke color string or ``QColor``.
+  """
+  painter.save()
+  _configure_stroke(painter, rectangle, color, stroke_scale=0.085)
+  tmp_outline = QtGui.QPolygonF(
+      [
+          _point(rectangle, 0.14, 0.28),
+          _point(rectangle, 0.38, 0.28),
+          _point(rectangle, 0.46, 0.38),
+          _point(rectangle, 0.86, 0.38),
+          _point(rectangle, 0.86, 0.78),
+          _point(rectangle, 0.14, 0.78),
+      ]
+  )
+  painter.drawPolygon(tmp_outline)
+  painter.restore()
+
+
 class _VectorIconEngine(QtGui.QIconEngine):
   """Resolution-independent ``QIconEngine`` drawing via ``IconDrawer``."""
 
