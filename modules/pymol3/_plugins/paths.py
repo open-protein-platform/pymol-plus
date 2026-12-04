@@ -2,7 +2,7 @@
 """Per-OS user-data, cache, plugin, and package paths for PyMOL+.
 
 All paths derive purely from the Python standard library so both the app's
-pre-Qt ``startup_wrapper.py`` and headless PyMOL share one source of truth.
+pre-Qt startup_wrapper.py and headless PyMOL share one source of truth.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ APP_DIR_NAME = "PyMOL-Open-Source"
 
 
 def _resolve_platform(platform: str | None) -> str:
-  """Returns ``platform`` or ``sys.platform`` when omitted.
+  """Returns platform or sys.platform when omitted.
 
   Args:
     platform: Optional platform override for testing.
@@ -29,7 +29,7 @@ def _resolve_platform(platform: str | None) -> str:
 
 
 def _resolve_env(env: Mapping[str, str] | None) -> Mapping[str, str]:
-  """Returns ``env`` or ``os.environ`` when omitted.
+  """Returns env or os.environ when omitted.
 
   Args:
     env: Optional environment mapping override for testing.
@@ -41,7 +41,7 @@ def _resolve_env(env: Mapping[str, str] | None) -> Mapping[str, str]:
 
 
 def _resolve_home(home: pathlib.Path | None) -> pathlib.Path:
-  """Returns ``home`` or ``pathlib.Path.home()`` when omitted.
+  """Returns home or pathlib.Path.home() when omitted.
 
   Args:
     home: Optional home directory override for testing.
@@ -59,17 +59,17 @@ def user_data_dir(
 ) -> pathlib.Path:
   """Returns PyMOL+'s per-user data directory without colliding with Inno Setup.
 
-  On Windows this intentionally uses ``LOCALAPPDATA`` rather than ``APPDATA``
+  On Windows this intentionally uses LOCALAPPDATA rather than APPDATA
   because the per-user Inno Setup installer installs the application itself into
-  ``%APPDATA%\\PyMOL-Open-Source`` and removes that tree on uninstall.
+  %APPDATA%\\PyMOL-Open-Source and removes that tree on uninstall.
 
   Args:
-    platform: Optional ``sys.platform`` override.
+    platform: Optional sys.platform override.
     env: Optional environment variable mapping override.
     home: Optional user home directory override.
 
   Returns:
-    Path to the per-user ``PyMOL-Open-Source`` data folder.
+    Path to the per-user PyMOL-Open-Source data folder.
   """
   tmp_platform = _resolve_platform(platform)
   tmp_env = _resolve_env(env)
@@ -97,12 +97,12 @@ def user_cache_dir(
   """Returns PyMOL+'s per-user cache directory.
 
   Args:
-    platform: Optional ``sys.platform`` override.
+    platform: Optional sys.platform override.
     env: Optional environment variable mapping override.
     home: Optional user home directory override.
 
   Returns:
-    Path to the per-user ``PyMOL-Open-Source`` cache folder.
+    Path to the per-user PyMOL-Open-Source cache folder.
   """
   tmp_platform = _resolve_platform(platform)
   tmp_env = _resolve_env(env)
@@ -130,12 +130,12 @@ def default_plugins_dir(
   """Returns the default PyMOL+-private plugin installation directory.
 
   Args:
-    platform: Optional ``sys.platform`` override.
+    platform: Optional sys.platform override.
     env: Optional environment variable mapping override.
     home: Optional user home directory override.
 
   Returns:
-    Path to ``<user_data_dir>/plugins``.
+    Path to <user_data_dir>/plugins.
   """
   return user_data_dir(platform=platform, env=env, home=home) / "plugins"
 
@@ -149,14 +149,14 @@ def plugin_packages_dir(
   """Returns the per-user folder where plugin pip wheels are installed.
 
   Args:
-    python_version: Optional ``"<major>.<minor>"`` string; defaults to the
+    python_version: Optional "<major>.<minor>" string; defaults to the
       running Python interpreter's major.minor version.
-    platform: Optional ``sys.platform`` override.
+    platform: Optional sys.platform override.
     env: Optional environment variable mapping override.
     home: Optional user home directory override.
 
   Returns:
-    Path to ``<user_data_dir>/plugin-packages/py<major>.<minor>``.
+    Path to <user_data_dir>/plugin-packages/py<major>.<minor>.
   """
   tmp_version = (
       python_version
@@ -178,12 +178,12 @@ def registry_file(
   """Returns the path to PyMOL+'s plugin provenance and settings JSON file.
 
   Args:
-    platform: Optional ``sys.platform`` override.
+    platform: Optional sys.platform override.
     env: Optional environment variable mapping override.
     home: Optional user home directory override.
 
   Returns:
-    Path to ``<user_data_dir>/plugins_registry.json``.
+    Path to <user_data_dir>/plugins_registry.json.
   """
   return (
       user_data_dir(platform=platform, env=env, home=home)
@@ -196,10 +196,10 @@ def is_shared_pymol_dir(
     env: Mapping[str, str] | None = None,
     home: pathlib.Path | None = None,
 ) -> bool:
-  """Tells whether ``path`` is shared with other PyMOL installations.
+  """Tells whether path is shared with other PyMOL installations.
 
   Other PyMOL installations (Schrodinger, conda, pip wheel) read plugins from
-  ``~/.pymol`` (or ``%APPDATA%\\pymol\\startup`` on Windows).
+  ~/.pymol (or %APPDATA%\\pymol\\startup on Windows).
 
   Args:
     path: Candidate plugin installation directory.
@@ -207,7 +207,7 @@ def is_shared_pymol_dir(
     home: Optional user home directory override.
 
   Returns:
-    True when ``path`` lies in ``~/.pymol`` or ``%APPDATA%\\pymol\\startup``.
+    True when path lies in ~/.pymol or %APPDATA%\\pymol\\startup.
   """
   tmp_home = _resolve_home(home)
   tmp_env = _resolve_env(env)

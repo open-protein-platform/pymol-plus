@@ -30,18 +30,18 @@ class TrackedPluginState:
 
   Attributes:
     name: Plugin name.
-    mod_name: Fully qualified module name under ``pmg_tk.startup``.
+    mod_name: Fully qualified module name under pmg_tk.startup.
     filename: Plugin entry file path on disk.
-    plugin_qt_actions: Actions added directly to ``menudict['PluginQt']``.
-    plugin_legacy_actions: Actions added directly to ``menudict['Plugin']``.
-    added_menudict_keys: Cascade menu keys added to ``window.menudict``.
+    plugin_qt_actions: Actions added directly to menudict['PluginQt'].
+    plugin_legacy_actions: Actions added directly to menudict['Plugin'].
+    added_menudict_keys: Cascade menu keys added to window.menudict.
     other_menu_additions: Non-Plugin menu names mutated during load.
-    commands: Command names registered via ``cmd.extend``.
-    auto_arg_entries: ``(slot_index, cmd_name)`` entries added to ``auto_arg``.
-    dock_panel_ids: ``pymol3.ui`` dock panel IDs created during load.
-    modules: Module names added to ``sys.modules`` by this plugin.
+    commands: Command names registered via cmd.extend.
+    auto_arg_entries: (slot_index, cmd_name) entries added to auto_arg.
+    dock_panel_ids: pymol3.ui dock panel IDs created during load.
+    modules: Module names added to sys.modules by this plugin.
     native_extensions: Loaded plugin modules backed by native binaries.
-    key_bindings_added: True if ``cmd.set_key`` ran during load.
+    key_bindings_added: True if cmd.set_key ran during load.
     load_error: Error text if loading failed.
   """
 
@@ -97,13 +97,13 @@ def _get_window() -> object | None:
 def _menu_snapshot(
     window: object | None,
 ) -> tuple[dict[str, list[object]], set[str]]:
-  """Captures current action lists per menu and known ``menudict`` keys.
+  """Captures current action lists per menu and known menudict keys.
 
   Args:
     window: PyMOL's main window or None.
 
   Returns:
-    ``(actions_by_menu_name, menudict_keys)``.
+    (actions_by_menu_name, menudict_keys).
   """
   tmp_menudict = getattr(window, "menudict", None)
   if not isinstance(tmp_menudict, dict):
@@ -117,7 +117,7 @@ def _menu_snapshot(
 
 
 def _auto_arg_snapshot() -> dict[int, set[str]]:
-  """Captures current command keys in ``pymol.cmd.auto_arg``.
+  """Captures current command keys in pymol.cmd.auto_arg.
 
   Returns:
     Mapping from positional argument index to registered command names.
@@ -130,7 +130,7 @@ def _auto_arg_snapshot() -> dict[int, set[str]]:
 
 
 def _dock_panel_ids(window: object | None) -> set[str]:
-  """Returns active ``pymol3.ui`` panel IDs attached to ``window``.
+  """Returns active pymol3.ui panel IDs attached to window.
 
   Args:
     window: PyMOL's main window or None.
@@ -149,11 +149,11 @@ def _dock_panel_ids(window: object | None) -> set[str]:
 def _is_under_plugin_path(
     module: object, plugin_root: pathlib.Path, is_package: bool
 ) -> bool:
-  """Checks whether ``module.__file__`` resides inside ``plugin_root``.
+  """Checks whether module.__file__ resides inside plugin_root.
 
   Args:
     module: Imported module object.
-    plugin_root: Plugin directory (if package) or ``.py`` file path.
+    plugin_root: Plugin directory (if package) or .py file path.
     is_package: True when the plugin is a package folder.
 
   Returns:
@@ -173,13 +173,13 @@ def _is_under_plugin_path(
 
 
 def _is_native_module(module: object) -> bool:
-  """Tells whether ``module`` is backed by a compiled native extension.
+  """Tells whether module is backed by a compiled native extension.
 
   Args:
     module: Imported module object.
 
   Returns:
-    True when ``__file__`` ends with ``.so``, ``.pyd``, or ``.dylib``.
+    True when __file__ ends with .so, .pyd, or .dylib.
   """
   tmp_file = getattr(module, "__file__", None)
   if not isinstance(tmp_file, str):
@@ -188,14 +188,14 @@ def _is_native_module(module: object) -> bool:
 
 
 def _rebuild_shortcut(shortcut: object, removed: set[str]) -> None:
-  """Removes ``removed`` keywords from a PyMOL ``Shortcut`` safely.
+  """Removes removed keywords from a PyMOL Shortcut safely.
 
-  Upstream ``Shortcut.__delitem__`` calls ``self.rebuild()`` with no arguments,
+  Upstream Shortcut.__delitem__ calls self.rebuild() with no arguments,
   wiping every keyword. Rebuilding with the filtered list keeps PyMOL's own
   commands intact.
 
   Args:
-    shortcut: ``pymol.shortcut.Shortcut`` instance.
+    shortcut: pymol.shortcut.Shortcut instance.
     removed: Command names to drop.
   """
   tmp_keywords = getattr(shortcut, "keywords", None)
@@ -213,10 +213,10 @@ def _delete_plugin_files(filename: str) -> bool:
   """Deletes a single-file or package plugin from disk.
 
   Args:
-    filename: Entry file path (``.../foo.py`` or ``.../foo/__init__.py``).
+    filename: Entry file path (.../foo.py or .../foo/__init__.py).
 
   Returns:
-    True when deletion succeeded, False if an ``OSError`` left files behind.
+    True when deletion succeeded, False if an OSError left files behind.
   """
   tmp_path = pathlib.Path(filename)
   try:
@@ -240,14 +240,14 @@ def _delete_plugin_files(filename: str) -> bool:
 def _belongs_to_modules(
     obj: object, plugin_modules: set[str]
 ) -> bool:
-  """Checks whether ``obj``'s class originates from ``plugin_modules``.
+  """Checks whether obj's class originates from plugin_modules.
 
   Args:
     obj: Python object or Qt widget.
     plugin_modules: Tracked module names belonging to the plugin.
 
   Returns:
-    True if ``type(obj).__module__`` matches any plugin module.
+    True if type(obj).__module__ matches any plugin module.
   """
   tmp_cls_mod = getattr(type(obj), "__module__", "")
   return tmp_cls_mod in plugin_modules or any(
@@ -265,33 +265,33 @@ class PluginTracker:
     self._registry: registry.PluginRegistry | None = None
     """Optional registry used for startup paths and deferred cleanup."""
     self._orig_load: Callable[..., object] | None = None
-    """Original ``PluginInfo.load`` method before wrapping."""
+    """Original PluginInfo.load method before wrapping."""
     self._orig_find_plugins: Callable[..., dict[str, str]] | None = None
-    """Original ``pymol.plugins.findPlugins`` before wrapping."""
+    """Original pymol.plugins.findPlugins before wrapping."""
     self._orig_pref_save: Callable[..., object] | None = None
-    """Original ``pymol.plugins.pref_save`` before wrapping."""
+    """Original pymol.plugins.pref_save before wrapping."""
     self._installed = False
     """Whether runtime hooks are currently active."""
 
   def get_state(self, name: str) -> TrackedPluginState | None:
-    """Returns tracked runtime state for ``name``, or None if untracked.
+    """Returns tracked runtime state for name, or None if untracked.
 
     Args:
       name: Plugin name.
 
     Returns:
-      ``TrackedPluginState`` or None.
+      TrackedPluginState or None.
     """
     return self._states.get(name)
 
   def install_hooks(
       self, plugin_registry: registry.PluginRegistry | None = None
   ) -> None:
-    """Installs runtime wrappers on ``pymol.plugins`` idempotently.
+    """Installs runtime wrappers on pymol.plugins idempotently.
 
     Args:
       plugin_registry: Optional registry instance; defaults to
-        ``registry.PluginRegistry()``.
+        registry.PluginRegistry().
     """
     self._registry = (
         registry.PluginRegistry()
@@ -313,8 +313,8 @@ class PluginTracker:
 
       Args:
         info: Plugin info instance being loaded.
-        pmgapp: Optional ``PMGApp`` instance.
-        force: Reload flag forwarded to ``PluginInfo.load``.
+        pmgapp: Optional PMGApp instance.
+        force: Reload flag forwarded to PluginInfo.load.
 
       Returns:
         True when loading succeeded.
@@ -339,14 +339,14 @@ class PluginTracker:
     def _wrapped_pref_save(
         filename: str | None = None, quiet: int = 1
     ) -> object:
-      """Strips PyMOL+'s private dir when writing ``~/.pymolpluginsrc.py``.
+      """Strips PyMOL+'s private dir when writing ~/.pymolpluginsrc.py.
 
       Args:
         filename: Optional target rc file path.
         quiet: Whether to suppress confirmation output.
 
       Returns:
-        Result from the wrapped ``pref_save`` function.
+        Result from the wrapped pref_save function.
       """
       return tmp_tracker._safe_pref_save(filename=filename, quiet=quiet)
 
@@ -356,7 +356,7 @@ class PluginTracker:
     self._installed = True
 
   def uninstall_hooks(self) -> None:
-    """Restores original ``pymol.plugins`` functions (used in tests)."""
+    """Restores original pymol.plugins functions (used in tests)."""
     if not self._installed:
       return
     if self._orig_load is not None:
@@ -389,10 +389,10 @@ class PluginTracker:
     return tmp_install_dir
 
   def _wrapped_find_plugins(self, plugin_paths: list[str]) -> dict[str, str]:
-    """Injects PyMOL+'s private plugin dir before scanning ``plugin_paths``.
+    """Injects PyMOL+'s private plugin dir before scanning plugin_paths.
 
     Args:
-      plugin_paths: Candidate startup directories passed to ``findPlugins``.
+      plugin_paths: Candidate startup directories passed to findPlugins.
 
     Returns:
       Mapping from plugin names to entry filenames.
@@ -412,14 +412,14 @@ class PluginTracker:
   def _safe_pref_save(
       self, filename: str | None = None, quiet: int = 1
   ) -> object:
-    """Writes ``~/.pymolpluginsrc.py`` without leaking PyMOL+'s private dir.
+    """Writes ~/.pymolpluginsrc.py without leaking PyMOL+'s private dir.
 
     Args:
       filename: Optional destination rc file path.
       quiet: Whether to suppress confirmation output.
 
     Returns:
-      Return value of the wrapped ``pref_save``.
+      Return value of the wrapped pref_save.
     """
     assert self._orig_pref_save is not None
     tmp_target = (
@@ -454,12 +454,12 @@ class PluginTracker:
       pmgapp=None,
       force: int = 0,
   ) -> bool:
-    """Runs ``PluginInfo.load`` while recording all added runtime state.
+    """Runs PluginInfo.load while recording all added runtime state.
 
     Args:
-      info: Target ``PluginInfo`` instance.
-      pmgapp: Optional ``PMGApp`` argument passed to ``PluginInfo.load``.
-      force: Reload flag passed to ``PluginInfo.load``.
+      info: Target PluginInfo instance.
+      pmgapp: Optional PMGApp argument passed to PluginInfo.load.
+      force: Reload flag passed to PluginInfo.load.
 
     Returns:
       True when loading succeeded, False otherwise.
@@ -479,11 +479,11 @@ class PluginTracker:
       """Flags key-binding mutations performed during plugin load.
 
       Args:
-        *args: Positional arguments forwarded to ``cmd.set_key``.
-        **kwargs: Keyword arguments forwarded to ``cmd.set_key``.
+        *args: Positional arguments forwarded to cmd.set_key.
+        **kwargs: Keyword arguments forwarded to cmd.set_key.
 
       Returns:
-        Result from the wrapped ``cmd.set_key``.
+        Result from the wrapped cmd.set_key.
       """
       tmp_key_flag[0] = True
       assert tmp_orig_set_key is not None
@@ -612,7 +612,7 @@ class PluginTracker:
     Args:
       window: PyMOL's main window or None.
       plugin_modules: Module names owned by the plugin.
-      dock_panel_ids: Tracked ``pymol3.ui`` panel IDs.
+      dock_panel_ids: Tracked pymol3.ui panel IDs.
 
     Returns:
       Any restart reasons if widgets refused to close.
@@ -668,7 +668,7 @@ class PluginTracker:
       window: object | None,
       state: TrackedPluginState,
   ) -> None:
-    """Removes tracked actions and cascade menus from ``window.menudict``.
+    """Removes tracked actions and cascade menus from window.menudict.
 
     Args:
       window: PyMOL's main window or None.
@@ -719,12 +719,12 @@ class PluginTracker:
     """Removes a plugin's runtime hooks, UI, commands, modules, and files.
 
     Args:
-      info: ``PluginInfo`` entry for the plugin being removed.
+      info: PluginInfo entry for the plugin being removed.
       plugin_registry: Optional registry for deferred cleanup and provenance.
       delete_files: When True, delete plugin files from disk (or queue them).
 
     Returns:
-      ``UninstallResult`` describing whether a restart is required and why.
+      UninstallResult describing whether a restart is required and why.
     """
     tmp_reg = plugin_registry or self._registry
     tmp_state = self._states.get(info.name)
@@ -819,14 +819,14 @@ class PluginTracker:
 
 
 _DEFAULT_TRACKER: PluginTracker | None = None
-"""Process-wide shared ``PluginTracker`` instance."""
+"""Process-wide shared PluginTracker instance."""
 
 
 def get_default_tracker() -> PluginTracker:
-  """Returns the shared process-wide ``PluginTracker`` instance.
+  """Returns the shared process-wide PluginTracker instance.
 
   Returns:
-    Shared ``PluginTracker`` singleton.
+    Shared PluginTracker singleton.
   """
   global _DEFAULT_TRACKER
   if _DEFAULT_TRACKER is None:

@@ -19,16 +19,16 @@ _APPLICATION: list[object] = []
 
 
 def _ensure_qt() -> None:
-  """Ensures an offscreen ``QApplication`` exists before painting pixmaps."""
+  """Ensures an offscreen QApplication exists before painting pixmaps."""
   if qt.QtWidgets.QApplication.instance() is None:
     _APPLICATION.append(qt.QtWidgets.QApplication(["pymol3-icon-tests"]))
 
 
 def _has_non_transparent_pixels(pixmap) -> bool:
-  """Returns True when at least one pixel in ``pixmap`` has non-zero alpha.
+  """Returns True when at least one pixel in pixmap has non-zero alpha.
 
   Args:
-    pixmap: Rendered ``QPixmap``.
+    pixmap: Rendered QPixmap.
 
   Returns:
     True when the pixmap is non-empty.
@@ -42,7 +42,7 @@ def _has_non_transparent_pixels(pixmap) -> bool:
 
 
 def test_draw_folder_renders_in_dark_and_light_modes() -> None:
-  """``draw_folder`` renders visible pixmaps in dark and light palettes."""
+  """draw_folder renders visible pixmaps in dark and light palettes."""
   _ensure_qt()
   for tmp_scheme in (_theme.DARK, _theme.LIGHT):
     tmp_palette = _theme.palette_for(tmp_scheme)

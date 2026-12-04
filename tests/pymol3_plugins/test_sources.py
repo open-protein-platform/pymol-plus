@@ -57,27 +57,27 @@ class _FakeResponse:
 
 
 def _make_opener(routes: dict[str, bytes | Exception]):
-  """Builds a mock ``urllib`` opener mapping URLs to bytes or exceptions.
+  """Builds a mock urllib opener mapping URLs to bytes or exceptions.
 
   Args:
     routes: Mapping from URL to raw bytes or an exception to raise.
 
   Returns:
-    Callable accepting ``(request_or_url, timeout=...)``.
+    Callable accepting (request_or_url, timeout=...).
   """
 
   def _open(request_or_url: object, timeout: float = 15.0) -> _FakeResponse:
-    """Resolves a mock HTTP request from ``routes``.
+    """Resolves a mock HTTP request from routes.
 
     Args:
-      request_or_url: URL string or ``urllib.request.Request``.
+      request_or_url: URL string or urllib.request.Request.
       timeout: Request timeout in seconds (unused).
 
     Returns:
-      ``_FakeResponse`` for the requested URL.
+      _FakeResponse for the requested URL.
 
     Raises:
-      urllib.error.HTTPError: When ``url`` is missing from ``routes``.
+      urllib.error.HTTPError: When url is missing from routes.
     """
     del timeout
     tmp_url = getattr(request_or_url, "full_url", str(request_or_url))
@@ -94,7 +94,7 @@ def _make_opener(routes: dict[str, bytes | Exception]):
 
 
 def _zip_bytes(entries: dict[str, bytes]) -> bytes:
-  """Builds an in-memory ZIP archive from ``path -> content`` pairs.
+  """Builds an in-memory ZIP archive from path -> content pairs.
 
   Args:
     entries: Mapping from archive member path to file bytes.

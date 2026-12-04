@@ -71,14 +71,14 @@ def _make_location_row(
     parent: QtWidgets.QWidget,
     scheme: str,
 ) -> tuple[QtWidgets.QHBoxLayout, QtWidgets.QLineEdit, QtWidgets.QToolButton]:
-  """Builds a read-only path field paired with a ``Change location`` button.
+  """Builds a read-only path field paired with a Change location button.
 
   Args:
     parent: Parent widget owning the controls.
-    scheme: Initial theme scheme (``_theme.DARK`` or ``_theme.LIGHT``).
+    scheme: Initial theme scheme (_theme.DARK or _theme.LIGHT).
 
   Returns:
-    ``(layout, path_edit, folder_button)``.
+    (layout, path_edit, folder_button).
   """
   tmp_layout = QtWidgets.QHBoxLayout()
   tmp_layout.setContentsMargins(0, 0, 0, 0)
@@ -147,17 +147,17 @@ class PluginRowWidget(QtWidgets.QFrame):
   """Emitted when the row's selection checkbox changes."""
 
   autoload_toggled = QtCore.Signal(str, bool)
-  """Emitted with ``(plugin_name, enabled)`` when Load at start toggles."""
+  """Emitted with (plugin_name, enabled) when Load at start toggles."""
 
   info_clicked = QtCore.Signal(str)
-  """Emitted with ``plugin_name`` when the Info button is clicked."""
+  """Emitted with plugin_name when the Info button is clicked."""
 
   def __init__(
       self,
       entry: service.PluginStatusEntry,
       parent: QtWidgets.QWidget | None = None,
   ) -> None:
-    """Builds the row UI from ``entry``.
+    """Builds the row UI from entry.
 
     Args:
       entry: Current status snapshot for the plugin.
@@ -268,10 +268,10 @@ class PluginManagerView(QtWidgets.QDialog):
   """Emits selected plugin names to uninstall."""
 
   batch_autoload_requested = QtCore.Signal(list, bool)
-  """Emits ``(plugin_names, enabled)`` for batch autoload changes."""
+  """Emits (plugin_names, enabled) for batch autoload changes."""
 
   autoload_toggled = QtCore.Signal(str, bool)
-  """Emits ``(plugin_name, enabled)`` when one row's switch toggles."""
+  """Emits (plugin_name, enabled) when one row's switch toggles."""
 
   info_requested = QtCore.Signal(str)
   """Emits plugin name when Info is clicked."""
@@ -307,7 +307,7 @@ class PluginManagerView(QtWidgets.QDialog):
     self.resize(780, 620)
 
     self._scheme = _theme.detect_color_scheme()
-    """Active theme scheme (``dark`` or ``light``)."""
+    """Active theme scheme (dark or light)."""
     self.row_widgets: dict[str, PluginRowWidget] = {}
     """Rendered installed plugin rows keyed by plugin name."""
     self._default_location_path = ""
@@ -323,7 +323,7 @@ class PluginManagerView(QtWidgets.QDialog):
     tmp_banner_layout = QtWidgets.QHBoxLayout(self.notice_banner)
     tmp_banner_layout.setContentsMargins(10, 6, 10, 6)
     self.notice_label = QtWidgets.QLabel("", self.notice_banner)
-    """Message shown inside ``notice_banner``."""
+    """Message shown inside notice_banner."""
     self.notice_label.setObjectName("plugin_notice_label")
     self.notice_label.setWordWrap(True)
     tmp_dismiss = QtWidgets.QPushButton("Dismiss", self.notice_banner)
@@ -452,11 +452,11 @@ class PluginManagerView(QtWidgets.QDialog):
     """Scroll container holding installed plugin rows."""
     self.installed_scroll.setWidgetResizable(True)
     self._installed_container = QtWidgets.QWidget(self.installed_scroll)
-    """Inner container widget inside ``installed_scroll``."""
+    """Inner container widget inside installed_scroll."""
     self._installed_list_layout = QtWidgets.QVBoxLayout(
         self._installed_container
     )
-    """Vertical layout holding ``PluginRowWidget`` cards."""
+    """Vertical layout holding PluginRowWidget cards."""
     self._installed_list_layout.setContentsMargins(0, 0, 0, 0)
     self._installed_list_layout.setSpacing(6)
     self._installed_list_layout.addStretch(1)
@@ -596,7 +596,7 @@ class PluginManagerView(QtWidgets.QDialog):
     event.ignore()
 
   def dropEvent(self, event: QtGui.QDropEvent) -> None:
-    """Forwards dropped plugin file/folder paths to ``files_dropped``.
+    """Forwards dropped plugin file/folder paths to files_dropped.
 
     Args:
       event: Qt drop event.
@@ -609,7 +609,7 @@ class PluginManagerView(QtWidgets.QDialog):
     event.ignore()
 
   def _emit_install_urls(self) -> None:
-    """Splits non-empty lines from ``url_input`` and emits them."""
+    """Splits non-empty lines from url_input and emits them."""
     tmp_lines = [
         tmp_line.strip()
         for tmp_line in self.url_input.toPlainText().splitlines()
@@ -621,10 +621,10 @@ class PluginManagerView(QtWidgets.QDialog):
   def set_installed_entries(
       self, entries: Sequence[service.PluginStatusEntry]
   ) -> None:
-    """Rebuilds the Installed plugin row cards from ``entries``.
+    """Rebuilds the Installed plugin row cards from entries.
 
     Args:
-      entries: Ordered ``PluginStatusEntry`` sequence.
+      entries: Ordered PluginStatusEntry sequence.
     """
     tmp_selected = set(self.selected_plugin_names())
     self.row_widgets.clear()
@@ -664,7 +664,7 @@ class PluginManagerView(QtWidgets.QDialog):
     ]
 
   def set_selected_plugins(self, names: Sequence[str]) -> None:
-    """Checks rows matching ``names`` and unchecks others.
+    """Checks rows matching names and unchecks others.
 
     Args:
       names: Plugin names to select.
@@ -676,7 +676,7 @@ class PluginManagerView(QtWidgets.QDialog):
     self._update_batch_buttons()
 
   def _apply_filter(self, text: str) -> None:
-    """Shows only installed plugin rows matching ``text``.
+    """Shows only installed plugin rows matching text.
 
     Args:
       text: Case-insensitive filter string.
@@ -720,7 +720,7 @@ class PluginManagerView(QtWidgets.QDialog):
     self.load_new_checkbox.blockSignals(False)
 
   def _emit_startup_paths(self) -> None:
-    """Emits the current ``startup_paths_list`` items."""
+    """Emits the current startup_paths_list items."""
     tmp_paths = [
         self.startup_paths_list.item(tmp_index).text()
         for tmp_index in range(self.startup_paths_list.count())
@@ -737,10 +737,10 @@ class PluginManagerView(QtWidgets.QDialog):
       self._emit_startup_paths()
 
   def _move_startup_path(self, delta: int) -> None:
-    """Moves the selected startup folder up or down by ``delta``.
+    """Moves the selected startup folder up or down by delta.
 
     Args:
-      delta: ``-1`` to move up, ``1`` to move down.
+      delta: -1 to move up, 1 to move down.
     """
     tmp_row = self.startup_paths_list.currentRow()
     tmp_next = tmp_row + delta
@@ -759,12 +759,12 @@ class PluginManagerView(QtWidgets.QDialog):
       self._emit_startup_paths()
 
   def _reset_catalog_url(self) -> None:
-    """Resets the catalog URL field to ``registry.DEFAULT_CATALOG_URL``."""
+    """Resets the catalog URL field to registry.DEFAULT_CATALOG_URL."""
     self.catalog_url_edit.setText(registry.DEFAULT_CATALOG_URL)
     self.catalog_url_changed.emit(registry.DEFAULT_CATALOG_URL)
 
   def show_notice(self, message: str) -> None:
-    """Displays ``message`` in the top inline notice banner.
+    """Displays message in the top inline notice banner.
 
     Args:
       message: Warning or status summary text.
@@ -781,7 +781,7 @@ class PluginManagerView(QtWidgets.QDialog):
     """Applies the dark or light PyMOL+ stylesheet and refreshes icons.
 
     Args:
-      scheme: ``_theme.DARK`` or ``_theme.LIGHT``.
+      scheme: _theme.DARK or _theme.LIGHT.
     """
     self._scheme = scheme
     tmp_palette = _theme.palette_for(scheme)
@@ -809,10 +809,10 @@ class BatchConfirmDialog(QtWidgets.QDialog):
       parent: QtWidgets.QWidget | None = None,
       scheme: str | None = None,
   ) -> None:
-    """Builds the confirmation and progress dialog for ``plan``.
+    """Builds the confirmation and progress dialog for plan.
 
     Args:
-      plan: Prepared ``InstallPlan`` from ``PluginService.plan_install``.
+      plan: Prepared InstallPlan from PluginService.plan_install.
       parent: Optional parent widget.
       scheme: Optional initial theme scheme override.
     """
@@ -847,7 +847,7 @@ class BatchConfirmDialog(QtWidgets.QDialog):
     """Scroll area listing every plugin in the batch."""
     self._items_scroll.setWidgetResizable(True)
     self._items_container = QtWidgets.QWidget(self._items_scroll)
-    """Container inside ``_items_scroll``."""
+    """Container inside _items_scroll."""
     self._items_layout = QtWidgets.QVBoxLayout(self._items_container)
     """Layout holding per-item confirmation cards."""
     self._items_layout.setContentsMargins(0, 0, 0, 0)
@@ -934,7 +934,7 @@ class BatchConfirmDialog(QtWidgets.QDialog):
     """Populates confirmation rows, location field, and shared notice.
 
     Args:
-      plan: Current ``InstallPlan``.
+      plan: Current InstallPlan.
     """
     while self._items_layout.count():
       tmp_item = self._items_layout.takeAt(0)
@@ -1033,7 +1033,7 @@ class BatchConfirmDialog(QtWidgets.QDialog):
     """Displays the final install summary and turns Cancel into Close.
 
     Args:
-      result: Aggregate ``BatchInstallResult``.
+      result: Aggregate BatchInstallResult.
     """
     self._progress_done = True
     tmp_ok = sum(1 for tmp_item in result.results if tmp_item.ok)
@@ -1049,7 +1049,7 @@ class BatchConfirmDialog(QtWidgets.QDialog):
     """Applies the dark or light PyMOL+ stylesheet and refreshes folder icon.
 
     Args:
-      scheme: ``_theme.DARK`` or ``_theme.LIGHT``.
+      scheme: _theme.DARK or _theme.LIGHT.
     """
     self._scheme = scheme
     tmp_palette = _theme.palette_for(scheme)
@@ -1068,10 +1068,10 @@ class PluginInfoDialog(QtWidgets.QDialog):
       parent: QtWidgets.QWidget | None = None,
       scheme: str | None = None,
   ) -> None:
-    """Populates the metadata table and docstring browser for ``plugin_info``.
+    """Populates the metadata table and docstring browser for plugin_info.
 
     Args:
-      plugin_info: ``pymol.plugins.PluginInfo`` instance.
+      plugin_info: pymol.plugins.PluginInfo instance.
       parent: Optional parent widget.
       scheme: Optional theme scheme override.
     """

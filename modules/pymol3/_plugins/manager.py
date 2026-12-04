@@ -33,7 +33,7 @@ class _ResolveWorker(QtCore.QObject):
   """Background worker resolving a batch of plugin sources."""
 
   resolved = QtCore.Signal(object)
-  """Emits the resulting ``InstallPlan`` when resolution completes."""
+  """Emits the resulting InstallPlan when resolution completes."""
 
   failed = QtCore.Signal(str)
   """Emits an error string if resolution raises unexpectedly."""
@@ -44,7 +44,7 @@ class _ResolveWorker(QtCore.QObject):
       sources_input: Sequence[str],
       install_dir: pathlib.Path,
   ) -> None:
-    """Stores inputs for background ``plan_install`` execution.
+    """Stores inputs for background plan_install execution.
 
     Args:
       plugin_service: Service resolving sources.
@@ -53,7 +53,7 @@ class _ResolveWorker(QtCore.QObject):
     """
     super().__init__()
     self._service = plugin_service
-    """Service executing ``plan_install``."""
+    """Service executing plan_install."""
     self._sources = list(sources_input)
     """Sources to resolve."""
     self._install_dir = install_dir
@@ -72,7 +72,7 @@ class _ResolveWorker(QtCore.QObject):
 
 
 class PluginManagerViewController(QtCore.QObject):
-  """Coordinates ``PluginManagerView`` interactions with ``PluginService``."""
+  """Coordinates PluginManagerView interactions with PluginService."""
 
   def __init__(
       self,
@@ -92,15 +92,15 @@ class PluginManagerViewController(QtCore.QObject):
     """Initializes the controller, view, theme binding, and dialog hooks.
 
     Args:
-      plugin_service: Optional ``PluginService``; defaults to a new instance.
+      plugin_service: Optional PluginService; defaults to a new instance.
       parent: Optional parent window for the dialog.
-      settings_factory: Optional callable returning a ``QSettings`` store.
-      directory_picker: Optional ``(parent, title, initial) -> path`` picker.
-      files_picker: Optional ``(parent) -> list[str]`` multi-file picker.
-      open_file_picker: Optional ``(parent, title, filter) -> path`` picker.
-      save_file_picker: Optional ``(parent, title, filter) -> path`` picker.
-      network_prompt: Optional ``(parent) -> bool`` confirmation callback.
-      use_worker_thread: When True, resolve sources on a ``QThread``.
+      settings_factory: Optional callable returning a QSettings store.
+      directory_picker: Optional (parent, title, initial) -> path picker.
+      files_picker: Optional (parent) -> list[str] multi-file picker.
+      open_file_picker: Optional (parent, title, filter) -> path picker.
+      save_file_picker: Optional (parent, title, filter) -> path picker.
+      network_prompt: Optional (parent) -> bool confirmation callback.
+      use_worker_thread: When True, resolve sources on a QThread.
     """
     super().__init__(parent)
     self._service = (
@@ -118,7 +118,7 @@ class PluginManagerViewController(QtCore.QObject):
             app.SETTINGS_ORGANIZATION, app.SETTINGS_APPLICATION
         )
     )
-    """Callable opening the app's ``QSettings`` store."""
+    """Callable opening the app's QSettings store."""
     self._directory_picker = directory_picker or self._default_dir_picker
     """Directory picker callback."""
     self._files_picker = files_picker or self._default_files_picker
@@ -141,7 +141,7 @@ class PluginManagerViewController(QtCore.QObject):
     self._active_info_dialog: view.PluginInfoDialog | None = None
     """Active plugin info dialog, if open."""
     self._active_plan: service.InstallPlan | None = None
-    """Plan currently shown in ``_active_confirm_dialog``."""
+    """Plan currently shown in _active_confirm_dialog."""
     self._worker_thread: QtCore.QThread | None = None
     """Background resolution thread, if active."""
     self._worker: _ResolveWorker | None = None
@@ -155,22 +155,22 @@ class PluginManagerViewController(QtCore.QObject):
 
   @property
   def view(self) -> view.PluginManagerView:
-    """Managed ``PluginManagerView`` instance."""
+    """Managed PluginManagerView instance."""
     return self._view
 
   @property
   def service(self) -> service.PluginService:
-    """Managed ``PluginService`` instance."""
+    """Managed PluginService instance."""
     return self._service
 
   @property
   def active_confirm_dialog(self) -> view.BatchConfirmDialog | None:
-    """Currently open ``BatchConfirmDialog``, or None."""
+    """Currently open BatchConfirmDialog, or None."""
     return self._active_confirm_dialog
 
   @property
   def active_info_dialog(self) -> view.PluginInfoDialog | None:
-    """Currently open ``PluginInfoDialog``, or None."""
+    """Currently open PluginInfoDialog, or None."""
     return self._active_info_dialog
 
   def _default_dir_picker(
@@ -259,7 +259,7 @@ class PluginManagerViewController(QtCore.QObject):
     return tmp_answer == QtWidgets.QMessageBox.StandardButton.Yes
 
   def _sync_from_qsettings(self) -> None:
-    """Synchronizes install location and network flag with ``QSettings``."""
+    """Synchronizes install location and network flag with QSettings."""
     tmp_settings = self._settings_factory()
     tmp_reg_data = self._service.registry.load()
 
@@ -288,7 +288,7 @@ class PluginManagerViewController(QtCore.QObject):
       )
 
   def _connect_signals(self) -> None:
-    """Connects all ``PluginManagerView`` user-action signals."""
+    """Connects all PluginManagerView user-action signals."""
     self._view.files_dropped.connect(self.start_install_batch)
     self._view.install_files_requested.connect(self._on_install_files)
     self._view.install_urls_requested.connect(self.start_install_batch)
@@ -309,7 +309,7 @@ class PluginManagerViewController(QtCore.QObject):
     """Propagates theme updates to the view and any open child dialog.
 
     Args:
-      scheme: ``_theme.DARK`` or ``_theme.LIGHT``.
+      scheme: _theme.DARK or _theme.LIGHT.
     """
     self._view.apply_theme(scheme)
     if self._active_confirm_dialog is not None:
@@ -323,7 +323,7 @@ class PluginManagerViewController(QtCore.QObject):
     self._view.activateWindow()
 
   def refresh(self) -> None:
-    """Reloads Installed rows and Settings controls from ``PluginService``."""
+    """Reloads Installed rows and Settings controls from PluginService."""
     tmp_reg_data = self._service.registry.load()
     self._view.set_installed_entries(self._service.list_installed())
     self._view.set_settings(
@@ -377,7 +377,7 @@ class PluginManagerViewController(QtCore.QObject):
     return tmp_granted
 
   def start_install_batch(self, sources_input: Sequence[str]) -> None:
-    """Resolves ``sources_input`` and opens one batch confirmation sheet.
+    """Resolves sources_input and opens one batch confirmation sheet.
 
     Args:
       sources_input: Local file/folder paths or remote plugin URLs.
@@ -423,7 +423,7 @@ class PluginManagerViewController(QtCore.QObject):
     """Handles background resolution completion on the GUI thread.
 
     Args:
-      plan: Resolved ``InstallPlan``.
+      plan: Resolved InstallPlan.
     """
     self._worker_thread = None
     self._worker = None
@@ -434,17 +434,17 @@ class PluginManagerViewController(QtCore.QObject):
     """Reports an unexpected background resolution failure.
 
     Args:
-      error_text: Error string emitted by ``_ResolveWorker``.
+      error_text: Error string emitted by _ResolveWorker.
     """
     self._worker_thread = None
     self._worker = None
     self._view.show_notice(f"Could not prepare plugin install: {error_text}")
 
   def _open_confirmation_sheet(self, plan: service.InstallPlan) -> None:
-    """Displays the single-sheet ``BatchConfirmDialog`` for ``plan``.
+    """Displays the single-sheet BatchConfirmDialog for plan.
 
     Args:
-      plan: Prepared ``InstallPlan``.
+      plan: Prepared InstallPlan.
     """
     if self._active_plan is not None:
       self._active_plan.cleanup()
@@ -588,7 +588,7 @@ class PluginManagerViewController(QtCore.QObject):
     self.refresh()
 
   def _on_show_info(self, name: str) -> None:
-    """Opens ``PluginInfoDialog`` for ``name``.
+    """Opens PluginInfoDialog for name.
 
     Args:
       name: Plugin name.
@@ -643,7 +643,7 @@ class PluginManagerViewController(QtCore.QObject):
       self.start_install_batch(tmp_parsed.installable_sources)
 
   def _store_install_dir(self, path: pathlib.Path) -> None:
-    """Persists ``path`` into both the registry and ``QSettings``.
+    """Persists path into both the registry and QSettings.
 
     Args:
       path: Chosen plugin install folder.
@@ -683,7 +683,7 @@ class PluginManagerViewController(QtCore.QObject):
     self._service.registry.set_catalog_url(url)
 
   def _on_load_new_at_start_changed(self, enabled: bool) -> None:
-    """Stores the ``Load new plugins at start`` setting.
+    """Stores the Load new plugins at start setting.
 
     Args:
       enabled: Default autoload flag for new installs.
@@ -698,7 +698,7 @@ def open_dialog(window: object | None = None) -> PluginManagerViewController:
     window: PyMOL's main window, or None when opened standalone.
 
   Returns:
-    Active ``PluginManagerViewController``.
+    Active PluginManagerViewController.
   """
   tmp_controller = (
       getattr(window, _CONTROLLER_ATTRIBUTE, None)

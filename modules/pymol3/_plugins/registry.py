@@ -29,14 +29,14 @@ class PluginRecord:
   """Provenance metadata recorded when PyMOL+ installs a plugin.
 
   Attributes:
-    name: Plugin module name under ``pmg_tk.startup``.
-    source_kind: Origin kind (``catalog``, ``url``, ``github``, ``pymolwiki``,
-      or ``local``).
+    name: Plugin module name under pmg_tk.startup.
+    source_kind: Origin kind (catalog, url, github, pymolwiki,
+      or local).
     source_ref: Canonical source identifier (URL, catalog name, or local path).
     version: Installed version string at install time.
     sha256: Hexadecimal SHA-256 of the downloaded archive/file, if applicable.
     install_dir: Directory where the plugin was installed.
-    catalog_name: Matching catalog entry ``name`` when installed from catalog.
+    catalog_name: Matching catalog entry name when installed from catalog.
   """
 
   name: str
@@ -50,14 +50,14 @@ class PluginRecord:
 
 @dataclasses.dataclass(frozen=True)
 class RegistryData:
-  """Complete persistent state stored in ``plugins_registry.json``.
+  """Complete persistent state stored in plugins_registry.json.
 
   Attributes:
     install_dir: User-chosen plugin install directory, or None for default.
     load_new_at_start: Whether newly installed plugins load at PyMOL startup.
     catalog_url: Active catalog JSON URL.
     network_access_allowed: Remembered network permission, or None if unasked.
-    plugins: Mapping from plugin name to its ``PluginRecord``.
+    plugins: Mapping from plugin name to its PluginRecord.
     autoload_overrides: Autoload flags for PyMOL+-isolated plugins.
     deferred_deletions: File or folder paths pending removal on next startup.
   """
@@ -72,14 +72,14 @@ class RegistryData:
 
 
 def _record_from_dict(name: str, raw: object) -> PluginRecord | None:
-  """Parses a serialized ``PluginRecord`` mapping, returning None if invalid.
+  """Parses a serialized PluginRecord mapping, returning None if invalid.
 
   Args:
     name: Fallback plugin name key.
     raw: Deserialized JSON value.
 
   Returns:
-    Constructed ``PluginRecord`` or None when malformed.
+    Constructed PluginRecord or None when malformed.
   """
   if not isinstance(raw, dict):
     return None
@@ -104,7 +104,7 @@ def _delete_path(target: pathlib.Path) -> bool:
     target: Path scheduled for removal.
 
   Returns:
-    True when ``target`` no longer exists on disk, False on ``OSError``.
+    True when target no longer exists on disk, False on OSError.
   """
   if not target.exists() and not target.is_symlink():
     return True
@@ -126,13 +126,13 @@ class PluginRegistry:
       path: pathlib.Path | None = None,
       default_plugins_dir: pathlib.Path | None = None,
   ) -> None:
-    """Initializes the registry backed by ``path``.
+    """Initializes the registry backed by path.
 
     Args:
-      path: Path to ``plugins_registry.json``; defaults to
-        ``paths.registry_file()``.
+      path: Path to plugins_registry.json; defaults to
+        paths.registry_file().
       default_plugins_dir: Fallback install dir; defaults to
-        ``paths.default_plugins_dir()``.
+        paths.default_plugins_dir().
     """
     self._path = paths.registry_file() if path is None else path
     """JSON storage path."""
@@ -152,7 +152,7 @@ class PluginRegistry:
     """Reads and validates registry state, falling back to defaults if corrupt.
 
     Returns:
-      Parsed ``RegistryData`` instance.
+      Parsed RegistryData instance.
     """
     if not self._path.is_file():
       return RegistryData()
@@ -211,7 +211,7 @@ class PluginRegistry:
     )
 
   def save(self, data: RegistryData) -> None:
-    """Atomically writes ``data`` to the registry JSON file.
+    """Atomically writes data to the registry JSON file.
 
     Args:
       data: State snapshot to persist.
@@ -271,18 +271,18 @@ class PluginRegistry:
     self.save(tmp_updated)
 
   def get_record(self, name: str) -> PluginRecord | None:
-    """Returns the provenance record for ``name``, or None if absent.
+    """Returns the provenance record for name, or None if absent.
 
     Args:
       name: Plugin module name.
 
     Returns:
-      Matching ``PluginRecord`` or None.
+      Matching PluginRecord or None.
     """
     return self.load().plugins.get(name)
 
   def set_record(self, record: PluginRecord) -> None:
-    """Inserts or updates ``record`` in the registry.
+    """Inserts or updates record in the registry.
 
     Args:
       record: Provenance record to save.
@@ -293,7 +293,7 @@ class PluginRegistry:
     self.save(dataclasses.replace(tmp_data, plugins=tmp_plugins))
 
   def remove_record(self, name: str) -> None:
-    """Removes provenance and autoload override entries for ``name``.
+    """Removes provenance and autoload override entries for name.
 
     Args:
       name: Plugin module name.
@@ -334,7 +334,7 @@ class PluginRegistry:
     """Stores the active catalog URL.
 
     Args:
-      url: HTTPS URL, or empty string to revert to ``DEFAULT_CATALOG_URL``.
+      url: HTTPS URL, or empty string to revert to DEFAULT_CATALOG_URL.
     """
     tmp_data = self.load()
     tmp_clean = url.strip() or DEFAULT_CATALOG_URL
@@ -350,7 +350,7 @@ class PluginRegistry:
     self.save(dataclasses.replace(tmp_data, network_access_allowed=allowed))
 
   def add_deferred_deletion(self, target_path: str) -> None:
-    """Queues ``target_path`` for deletion on the next startup.
+    """Queues target_path for deletion on the next startup.
 
     Args:
       target_path: File or directory path that could not be deleted live.

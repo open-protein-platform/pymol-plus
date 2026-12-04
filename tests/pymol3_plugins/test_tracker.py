@@ -33,7 +33,7 @@ def _ensure_qt_app() -> object:
   """Returns or creates the offscreen QApplication instance.
 
   Returns:
-    Active ``QApplication`` instance.
+    Active QApplication instance.
   """
   tmp_app = qt.QtWidgets.QApplication.instance()
   if tmp_app is None:
@@ -43,10 +43,10 @@ def _ensure_qt_app() -> object:
 
 
 class _FakeWindow(qt.QtWidgets.QMainWindow):
-  """Minimal QMainWindow with PyMOL's ``menudict`` and dock support."""
+  """Minimal QMainWindow with PyMOL's menudict and dock support."""
 
   def __init__(self) -> None:
-    """Initializes menus matching ``PyMOLQtGUI.initializePlugins``."""
+    """Initializes menus matching PyMOLQtGUI.initializePlugins."""
     super().__init__()
     self.setCentralWidget(qt.QtWidgets.QWidget())
     tmp_bar = self.menuBar()
@@ -59,7 +59,7 @@ class _FakeWindow(qt.QtWidgets.QMainWindow):
         "PluginQt": tmp_plugin_qt,
         "Plugin": tmp_legacy,
     }
-    """Menu map matching ``PyMOLQtGUI.menudict``."""
+    """Menu map matching PyMOLQtGUI.menudict."""
 
 
 @pytest.fixture
@@ -71,8 +71,8 @@ def plugin_env(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path):
     tmp_path: Pytest temporary directory.
 
   Yields:
-    Dictionary with ``window``, ``pmgapp``, ``plugins_dir``, ``rc_file``,
-    ``registry``, and ``tracker``.
+    Dictionary with window, pmgapp, plugins_dir, rc_file,
+    registry, and tracker.
   """
   _ensure_qt_app()
   tmp_window = _FakeWindow()

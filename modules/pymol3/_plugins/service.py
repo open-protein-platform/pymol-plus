@@ -36,18 +36,18 @@ class PluginStatusEntry:
   Attributes:
     name: Plugin module name.
     version: Version string reported by metadata or provenance.
-    source_kind: Origin kind (``catalog``, ``url``, ``github``, ``pymolwiki``,
-      ``local``, or ``builtin``).
+    source_kind: Origin kind (catalog, url, github, pymolwiki,
+      local, or builtin).
     source_ref: Canonical URL, catalog name, or local source path.
     folder: Parent folder containing the plugin on disk.
     is_default_folder: True when installed in the configured PyMOL+ folder.
-    status: One of ``loaded``, ``off_at_start``, ``not_loaded``, ``failed``,
-      or ``restart_pending``.
+    status: One of loaded, off_at_start, not_loaded, failed,
+      or restart_pending.
     autoload: Whether the plugin is enabled to load on PyMOL startup.
     loaded: True when currently loaded in this PyMOL session.
-    load_error: Failure message when ``status == "failed"``.
-    restart_reasons: Pending cleanup reasons when ``status`` is
-      ``"restart_pending"``.
+    load_error: Failure message when status == "failed".
+    restart_reasons: Pending cleanup reasons when status is
+      "restart_pending".
     catalog_name: Catalog entry identifier if installed from the catalog.
   """
 
@@ -67,7 +67,7 @@ class PluginStatusEntry:
 
 @dataclasses.dataclass(frozen=True)
 class PlannedPlugin:
-  """One resolved plugin item inside a batch ``InstallPlan``.
+  """One resolved plugin item inside a batch InstallPlan.
 
   Attributes:
     source: Original source string supplied by the caller.
@@ -98,7 +98,7 @@ class InstallPlan:
     install_dir: Target folder where plugins will be copied.
     items: Resolved items (including any resolution failures).
     staging_dir: Temporary root holding staged payloads.
-    shared_folder_note: Optional warning when ``install_dir`` is shared.
+    shared_folder_note: Optional warning when install_dir is shared.
   """
 
   install_dir: pathlib.Path
@@ -134,7 +134,7 @@ class InstallItemResult:
 
 @dataclasses.dataclass(frozen=True)
 class BatchInstallResult:
-  """Aggregate result of executing an ``InstallPlan``.
+  """Aggregate result of executing an InstallPlan.
 
   Attributes:
     results: Per-plugin installation outcomes.
@@ -150,7 +150,7 @@ class BatchUninstallResult:
   """Aggregate result of uninstalling one or more plugins.
 
   Attributes:
-    results: Per-plugin ``UninstallResult`` entries.
+    results: Per-plugin UninstallResult entries.
   """
 
   results: tuple[tracker.UninstallResult, ...]
@@ -183,13 +183,13 @@ class ParsedPluginList:
 
 
 def _shared_folder_note(install_dir: pathlib.Path) -> str | None:
-  """Returns the shared-folder pip warning if ``install_dir`` is shared.
+  """Returns the shared-folder pip warning if install_dir is shared.
 
   Args:
     install_dir: Target plugin directory.
 
   Returns:
-    ``SHARED_FOLDER_PIP_NOTE`` or None.
+    SHARED_FOLDER_PIP_NOTE or None.
   """
   if paths.is_shared_pymol_dir(install_dir):
     return SHARED_FOLDER_PIP_NOTE
@@ -207,7 +207,7 @@ def _build_warnings(
     seen_names: Plugin names already encountered earlier in this batch.
 
   Returns:
-    ``(installed_version, warnings_tuple)``.
+    (installed_version, warnings_tuple).
   """
   tmp_warnings: list[str] = []
   tmp_installed_version: str | None = None
@@ -234,14 +234,14 @@ def _build_warnings(
 def _atomic_copy_payload(
     resolved: sources.ResolvedPlugin, install_dir: pathlib.Path
 ) -> pathlib.Path:
-  """Copies a staged plugin into ``install_dir`` without leaving partial files.
+  """Copies a staged plugin into install_dir without leaving partial files.
 
   Args:
     resolved: Staged plugin payload.
     install_dir: Destination plugin folder.
 
   Returns:
-    Path to the installed ``.py`` or ``__init__.py`` entry file.
+    Path to the installed .py or __init__.py entry file.
   """
   install_dir.mkdir(parents=True, exist_ok=True)
   tmp_suffix = ".py" if not resolved.is_package else ""
@@ -292,7 +292,7 @@ class PluginService:
     Args:
       plugin_registry: Optional provenance/settings registry.
       plugin_tracker: Optional load tracker / uninstaller.
-      opener: Optional mockable ``urlopen`` callable for network requests.
+      opener: Optional mockable urlopen callable for network requests.
     """
     self._registry = (
         registry.PluginRegistry()
@@ -313,12 +313,12 @@ class PluginService:
 
   @property
   def registry(self) -> registry.PluginRegistry:
-    """Underlying ``PluginRegistry`` instance."""
+    """Underlying PluginRegistry instance."""
     return self._registry
 
   @property
   def tracker(self) -> tracker.PluginTracker:
-    """Underlying ``PluginTracker`` instance."""
+    """Underlying PluginTracker instance."""
     return self._tracker
 
   def get_install_dir(self) -> pathlib.Path:
@@ -381,13 +381,13 @@ class PluginService:
     self._registry.set_load_new_at_start(enabled)
 
   def get_plugin_info(self, name: str) -> pymol.plugins.PluginInfo | None:
-    """Looks up ``PluginInfo`` by plugin name.
+    """Looks up PluginInfo by plugin name.
 
     Args:
       name: Plugin name.
 
     Returns:
-      ``PluginInfo`` or None when absent.
+      PluginInfo or None when absent.
     """
     return pymol.plugins.plugins.get(name)
 
@@ -395,7 +395,7 @@ class PluginService:
     """Returns sorted status rows for active and restart-pending plugins.
 
     Returns:
-      List of ``PluginStatusEntry`` rows sorted case-insensitively by name.
+      List of PluginStatusEntry rows sorted case-insensitively by name.
     """
     tmp_reg_data = self._registry.load()
     tmp_default_dir = self.get_install_dir()
@@ -458,10 +458,10 @@ class PluginService:
     return sorted(tmp_entries.values(), key=lambda tmp_e: tmp_e.name.lower())
 
   def _plugin_folder(self, filename: str) -> pathlib.Path:
-    """Computes the startup directory owning ``filename``.
+    """Computes the startup directory owning filename.
 
     Args:
-      filename: Entry ``.py`` or ``__init__.py`` path.
+      filename: Entry .py or __init__.py path.
 
     Returns:
       Startup parent folder containing the plugin.
@@ -482,11 +482,11 @@ class PluginService:
     Args:
       sources_input: Local paths, folders, archives, or remote URLs.
       install_dir: Target folder override, or None for configured install dir.
-      source_hints: Optional per-source metadata (``expected_sha256``,
-        ``source_kind``, ``catalog_name``).
+      source_hints: Optional per-source metadata (expected_sha256,
+        source_kind, catalog_name).
 
     Returns:
-      ``InstallPlan`` holding resolved items, warnings, errors, and staging dir.
+      InstallPlan holding resolved items, warnings, errors, and staging dir.
     """
     tmp_target_dir = (
         self.get_install_dir() if install_dir is None else install_dir
@@ -550,14 +550,14 @@ class PluginService:
   def update_plan_install_dir(
       self, plan: InstallPlan, new_dir: pathlib.Path
   ) -> InstallPlan:
-    """Returns a copy of ``plan`` targeting ``new_dir`` with updated notice.
+    """Returns a copy of plan targeting new_dir with updated notice.
 
     Args:
-      plan: Existing ``InstallPlan``.
+      plan: Existing InstallPlan.
       new_dir: Newly selected install folder.
 
     Returns:
-      Updated ``InstallPlan``.
+      Updated InstallPlan.
     """
     return dataclasses.replace(
         plan,
@@ -571,15 +571,15 @@ class PluginService:
       on_progress: Callable[[int, int, str, str], None] | None = None,
       cancel_check: Callable[[], bool] | None = None,
   ) -> BatchInstallResult:
-    """Installs and loads all valid items in ``plan``, continuing past errors.
+    """Installs and loads all valid items in plan, continuing past errors.
 
     Args:
-      plan: Prepared ``InstallPlan`` from ``plan_install``.
-      on_progress: Optional callback ``(index, total, name_or_source, status)``.
+      plan: Prepared InstallPlan from plan_install.
+      on_progress: Optional callback (index, total, name_or_source, status).
       cancel_check: Optional callable checked between plugins; True aborts.
 
     Returns:
-      ``BatchInstallResult`` summarizing each plugin outcome.
+      BatchInstallResult summarizing each plugin outcome.
     """
     tmp_results: list[InstallItemResult] = []
     tmp_cancelled = False
@@ -627,7 +627,7 @@ class PluginService:
   def _ensure_startup_path_for_install(
       self, install_dir: pathlib.Path
   ) -> None:
-    """Creates ``install_dir`` and puts it on ``startup.__path__``.
+    """Creates install_dir and puts it on startup.__path__.
 
     Args:
       install_dir: Target plugin installation directory.
@@ -656,12 +656,12 @@ class PluginService:
     """Copies, registers, and loads one resolved plugin.
 
     Args:
-      item: Planned item with valid ``resolved`` payload.
+      item: Planned item with valid resolved payload.
       install_dir: Target directory.
       load_new_at_start: Default autoload value for new plugins.
 
     Returns:
-      ``InstallItemResult`` for this plugin.
+      InstallItemResult for this plugin.
     """
     assert item.resolved is not None
     tmp_resolved = item.resolved
@@ -733,7 +733,7 @@ class PluginService:
   def _set_plugin_autoload(
       self, name: str, enabled: bool, plugin_dir: pathlib.Path
   ) -> None:
-    """Sets autoload flag while keeping isolated dirs out of ``rc`` files.
+    """Sets autoload flag while keeping isolated dirs out of rc files.
 
     Args:
       name: Plugin name.
@@ -769,7 +769,7 @@ class PluginService:
       names: Plugin names selected for removal.
 
     Returns:
-      ``BatchUninstallResult`` with per-plugin outcomes.
+      BatchUninstallResult with per-plugin outcomes.
     """
     tmp_existing_rows = {
         tmp_row.name: tmp_row for tmp_row in self.list_installed()
@@ -822,10 +822,10 @@ class PluginService:
     """Exports currently installed plugins and their sources to JSON.
 
     Args:
-      dest_path: Destination ``.json`` path.
+      dest_path: Destination .json path.
 
     Returns:
-      ``ExportedPluginList`` payload written to ``dest_path``.
+      ExportedPluginList payload written to dest_path.
     """
     tmp_items: list[dict[str, str]] = []
     for tmp_entry in self.list_installed():
@@ -862,13 +862,13 @@ class PluginService:
     """Parses an exported plugin list JSON file into sources and local skips.
 
     Args:
-      src_path: Path to an exported ``.json`` plugin list.
+      src_path: Path to an exported .json plugin list.
 
     Returns:
-      ``ParsedPluginList`` separating reinstallable sources and local skips.
+      ParsedPluginList separating reinstallable sources and local skips.
 
     Raises:
-      ValueError: JSON is invalid or has an unsupported ``format_version``.
+      ValueError: JSON is invalid or has an unsupported format_version.
     """
     tmp_raw = json.loads(src_path.read_text(encoding="utf-8"))
     if (

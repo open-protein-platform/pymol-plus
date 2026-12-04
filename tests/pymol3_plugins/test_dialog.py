@@ -25,26 +25,26 @@ _APPLICATION: list[object] = []
 
 
 def _ensure_qt() -> None:
-  """Ensures an offscreen ``QApplication`` exists for widget tests."""
+  """Ensures an offscreen QApplication exists for widget tests."""
   if qt.QtWidgets.QApplication.instance() is None:
     _APPLICATION.append(qt.QtWidgets.QApplication(["pymol3-dialog-tests"]))
 
 
 def _make_settings_factory(settings_path: pathlib.Path):
-  """Returns an isolated ``QSettings`` factory backed by ``settings_path``.
+  """Returns an isolated QSettings factory backed by settings_path.
 
   Args:
     settings_path: INI file path.
 
   Returns:
-    Zero-arg callable returning ``QtCore.QSettings``.
+    Zero-arg callable returning QtCore.QSettings.
   """
 
   def _open():
-    """Opens the test INI ``QSettings`` store.
+    """Opens the test INI QSettings store.
 
     Returns:
-      Configured ``QtCore.QSettings`` instance.
+      Configured QtCore.QSettings instance.
     """
     return qt.QtCore.QSettings(
         str(settings_path), qt.QtCore.QSettings.Format.IniFormat
@@ -54,14 +54,14 @@ def _make_settings_factory(settings_path: pathlib.Path):
 
 
 def _write_zip(path: pathlib.Path, entries: dict[str, bytes]) -> pathlib.Path:
-  """Writes a ZIP archive at ``path``.
+  """Writes a ZIP archive at path.
 
   Args:
-    path: Output ``.zip`` path.
+    path: Output .zip path.
     entries: Mapping from member path to bytes.
 
   Returns:
-    ``path``.
+    path.
   """
   tmp_buffer = io.BytesIO()
   with zipfile.ZipFile(tmp_buffer, "w") as tmp_zf:

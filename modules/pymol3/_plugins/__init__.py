@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """PyMOL+ Plugin Manager feature registration.
 
-Importing this module registers the feature with ``pymol3.app`` without
+Importing this module registers the feature with pymol3.app without
 importing any Qt binding, so headless PyMOL and CLI tools stay unaffected.
 """
 
@@ -16,7 +16,7 @@ if TYPE_CHECKING:
   import pymol.Qt
 
 FEATURE_NAME = "plugin_manager"
-"""Unique feature name registered with ``pymol3.app``."""
+"""Unique feature name registered with pymol3.app."""
 
 _ACTION_TEXT = "Plugin Manager"
 """Menu entry text replaced in place on PyMOL's Plugin menu."""
@@ -36,7 +36,7 @@ def ready(window: pymol.Qt.QtWidgets.QMainWindow) -> None:
   """Replaces PyMOL's Plugin → Plugin Manager action with the PyMOL+ dialog.
 
   Args:
-    window: PyMOL's main window after ``initializePlugins`` has run.
+    window: PyMOL's main window after initializePlugins has run.
   """
   tmp_menus = getattr(window, "menudict", None)
   if not isinstance(tmp_menus, dict):
@@ -64,7 +64,7 @@ def ready(window: pymol.Qt.QtWidgets.QMainWindow) -> None:
 
 
 def open_manager(window: pymol.Qt.QtWidgets.QMainWindow | None = None) -> None:
-  """Opens the PyMOL+ Plugin Manager dialog for ``window``.
+  """Opens the PyMOL+ Plugin Manager dialog for window.
 
   Args:
     window: PyMOL's main window, or None when opened standalone.
@@ -78,6 +78,6 @@ FEATURE = app.Feature(
     start=start,
     ready=ready,
 )
-"""Feature definition registered with ``pymol3.app``."""
+"""Feature definition registered with pymol3.app."""
 
 app.register(FEATURE)

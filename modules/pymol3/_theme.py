@@ -497,11 +497,11 @@ def build_plugin_manager_stylesheet(palette: ThemePalette) -> str:
   """Builds a strictly scoped QSS stylesheet for Plugin Manager dialogs.
 
   Args:
-    palette: Active dark or light ``ThemePalette``.
+    palette: Active dark or light ThemePalette.
 
   Returns:
-    Qt stylesheet string affecting ``#pymol3_plugin_manager``,
-    ``#pymol3_plugin_batch_dialog``, and ``#pymol3_plugin_info_dialog``.
+    Qt stylesheet string affecting #pymol3_plugin_manager,
+    #pymol3_plugin_batch_dialog, and #pymol3_plugin_info_dialog.
   """
   tmp_roots = (
       "#pymol3_plugin_manager, "

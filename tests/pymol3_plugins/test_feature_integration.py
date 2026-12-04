@@ -25,7 +25,7 @@ _APPLICATION: list[object] = []
 
 
 def test_import_pymol3_plugins_loads_no_qt_binding() -> None:
-  """Importing ``pymol3._plugins`` imports zero Qt modules."""
+  """Importing pymol3._plugins imports zero Qt modules."""
   tmp_env = dict(os.environ)
   tmp_env["PYTHONPATH"] = os.pathsep.join(sys.path)
   tmp_result = subprocess.run(
@@ -46,7 +46,7 @@ def test_import_pymol3_plugins_loads_no_qt_binding() -> None:
 
 
 def test_default_feature_modules_includes_plugin_manager() -> None:
-  """``pymol3.app.FEATURE_MODULES`` registers ``pymol3._plugins``."""
+  """pymol3.app.FEATURE_MODULES registers pymol3._plugins."""
   assert "pymol3._plugins" in app.FEATURE_MODULES
 
 
@@ -65,7 +65,7 @@ def test_plugin_manager_menu_takeover_respects_gui_style(
   Args:
     monkeypatch: Pytest monkeypatch helper.
     tmp_path: Pytest temporary directory.
-    style: Target GUI style (``app.CLASSIC`` or ``app.NEW``).
+    style: Target GUI style (app.CLASSIC or app.NEW).
     expect_replaced: Whether the PyMOL+ action must replace PyMOL's.
   """
   if qt.QtWidgets.QApplication.instance() is None:

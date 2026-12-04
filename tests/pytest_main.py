@@ -12,7 +12,7 @@ import pytest
 
 
 def main() -> int:
-  """Runs pytest against the tests directory or ``PYTEST_SUBDIR``.
+  """Runs pytest against the tests directory or PYTEST_SUBDIR.
 
   Returns:
     Pytest exit status code.

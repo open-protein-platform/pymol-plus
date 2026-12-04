@@ -326,7 +326,7 @@ def draw_folder(
   Args:
     painter: Active Qt painter.
     rectangle: Target bounding box.
-    color: Stroke color string or ``QColor``.
+    color: Stroke color string or QColor.
   """
   painter.save()
   _configure_stroke(painter, rectangle, color, stroke_scale=0.085)

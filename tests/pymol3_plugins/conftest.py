@@ -36,8 +36,8 @@ def isolated_plugin_gui(
     tmp_path: Pytest temporary directory.
 
   Yields:
-    Mapping with ``window``, ``service``, ``registry``, ``tracker``,
-    ``plugins_dir``, and ``settings_path``.
+    Mapping with window, service, registry, tracker,
+    plugins_dir, and settings_path.
   """
   tmp_qt = qt_binding.import_qt()
   if tmp_qt.QtWidgets.QApplication.instance() is None:

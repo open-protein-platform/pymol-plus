@@ -122,7 +122,7 @@ class EnablePymolPlusPluginsTest(unittest.TestCase):
   """Tests the startup hook enabling PyMOL+ plugins in both GUIs."""
 
   def test_enable_pymol_plus_plugins_installs_tracker_hooks(self) -> None:
-    """Calls ``get_default_tracker().install_hooks()`` when available."""
+    """Calls get_default_tracker().install_hooks() when available."""
     tmp_tracker = mock.MagicMock()
     tmp_module = mock.MagicMock()
     tmp_module.get_default_tracker.return_value = tmp_tracker

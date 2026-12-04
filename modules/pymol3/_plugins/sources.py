@@ -62,16 +62,16 @@ class ResolvedPlugin:
 
   Attributes:
     name: Validated Python module name for the plugin.
-    staged_path: Staged ``.py`` file or package folder inside ``staging_root``.
-    is_package: True when ``staged_path`` is a directory with ``__init__.py``.
-    source_kind: Origin kind (``catalog``, ``url``, ``github``, ``pymolwiki``,
-      or ``local``).
+    staged_path: Staged .py file or package folder inside staging_root.
+    is_package: True when staged_path is a directory with __init__.py.
+    source_kind: Origin kind (catalog, url, github, pymolwiki,
+      or local).
     source_ref: Canonical source string (URL, catalog name, or file path).
     version: Parsed plugin version string, or empty string when absent.
     metadata: Parsed hash-comment metadata headers.
-    citation_required: True when ``Citation-Required: Yes`` is present.
-    requirements: Pip requirement lines parsed from ``requirements.txt``.
-    staging_root: Temporary staging folder owning ``staged_path``.
+    citation_required: True when Citation-Required: Yes is present.
+    requirements: Pip requirement lines parsed from requirements.txt.
+    staging_root: Temporary staging folder owning staged_path.
     sha256: Hexadecimal SHA-256 of the downloaded payload when fetched remotely.
     catalog_name: Matching catalog entry name when resolved from catalog.
   """
@@ -91,17 +91,17 @@ class ResolvedPlugin:
 
 
 def validate_plugin_name(name: str) -> str:
-  """Validates that ``name`` is a safe, importable Python module identifier.
+  """Validates that name is a safe, importable Python module identifier.
 
   Args:
     name: Candidate plugin module name.
 
   Returns:
-    The validated ``name``.
+    The validated name.
 
   Raises:
-    SourceResolutionError: ``name`` is empty, reserved, starts with ``_`` or
-      ``.``, or is not a Python identifier.
+    SourceResolutionError: name is empty, reserved, starts with _ or
+      ., or is not a Python identifier.
   """
   tmp_name = name.strip()
   if (
@@ -120,7 +120,7 @@ def _derive_name_from_stem(stem: str) -> str:
   """Extracts and validates a module name from a possibly versioned filename.
 
   Args:
-    stem: Filename without extension (e.g. ``foo-1.0`` or ``my_tool``).
+    stem: Filename without extension (e.g. foo-1.0 or my_tool).
 
   Returns:
     Validated module name.
@@ -139,17 +139,17 @@ def _derive_name_from_stem(stem: str) -> str:
 def _ensure_within_root(
     root: pathlib.Path, member_path: str
 ) -> pathlib.Path:
-  """Resolves an archive member path inside ``root`` and blocks traversal.
+  """Resolves an archive member path inside root and blocks traversal.
 
   Args:
     root: Resolved extraction root directory.
     member_path: Raw member path from the archive.
 
   Returns:
-    Resolved destination path guaranteed to lie inside ``root``.
+    Resolved destination path guaranteed to lie inside root.
 
   Raises:
-    SourceResolutionError: The member path is absolute or escapes ``root``.
+    SourceResolutionError: The member path is absolute or escapes root.
   """
   tmp_pure = pathlib.PurePosixPath(member_path.replace("\\", "/"))
   if tmp_pure.is_absolute() or member_path.startswith(("/", "\\")):
@@ -171,9 +171,9 @@ def _ensure_within_root(
 def safe_extract_archive(
     archive_path: pathlib.Path, dest_dir: pathlib.Path
 ) -> pathlib.Path:
-  """Extracts a ``.zip``, ``.tar.gz``, or ``.tgz`` safely into ``dest_dir``.
+  """Extracts a .zip, .tar.gz, or .tgz safely into dest_dir.
 
-  Rejects absolute paths, ``..`` traversal, symlinks, hardlinks, and empty
+  Rejects absolute paths, .. traversal, symlinks, hardlinks, and empty
   archives.
 
   Args:
@@ -181,7 +181,7 @@ def safe_extract_archive(
     dest_dir: Target extraction directory (created if missing).
 
   Returns:
-    Resolved ``dest_dir``.
+    Resolved dest_dir.
 
   Raises:
     SourceResolutionError: Archive is corrupt, empty, unsupported, or unsafe.
@@ -201,14 +201,14 @@ def safe_extract_archive(
 def _extract_zip(
     archive_path: pathlib.Path, root: pathlib.Path
 ) -> pathlib.Path:
-  """Safely extracts a ZIP archive into ``root``.
+  """Safely extracts a ZIP archive into root.
 
   Args:
-    archive_path: Local ``.zip`` path.
+    archive_path: Local .zip path.
     root: Resolved destination directory.
 
   Returns:
-    ``root``.
+    root.
 
   Raises:
     SourceResolutionError: Archive is invalid, empty, or contains unsafe items.
@@ -241,14 +241,14 @@ def _extract_zip(
 def _extract_tar(
     archive_path: pathlib.Path, root: pathlib.Path
 ) -> pathlib.Path:
-  """Safely extracts a gzip-compressed tar archive into ``root``.
+  """Safely extracts a gzip-compressed tar archive into root.
 
   Args:
-    archive_path: Local ``.tar.gz`` or ``.tgz`` path.
+    archive_path: Local .tar.gz or .tgz path.
     root: Resolved destination directory.
 
   Returns:
-    ``root``.
+    root.
 
   Raises:
     SourceResolutionError: Archive is invalid, empty, or contains unsafe items.
@@ -283,10 +283,10 @@ def _extract_tar(
 
 
 def _parse_requirements_file(req_path: pathlib.Path) -> tuple[str, ...]:
-  """Reads pip requirement lines from ``req_path``, stripping comments.
+  """Reads pip requirement lines from req_path, stripping comments.
 
   Args:
-    req_path: Path to a ``requirements.txt`` file.
+    req_path: Path to a requirements.txt file.
 
   Returns:
     Tuple of cleaned requirement lines.
@@ -306,11 +306,11 @@ def _parse_requirements_file(req_path: pathlib.Path) -> tuple[str, ...]:
 def _gather_requirements(
     root_dir: pathlib.Path, payload_path: pathlib.Path
 ) -> tuple[str, ...]:
-  """Collects requirements from ``payload_path`` or enclosing archive root.
+  """Collects requirements from payload_path or enclosing archive root.
 
   Args:
     root_dir: Extraction root or plugin parent directory.
-    payload_path: Located plugin package directory or ``.py`` file.
+    payload_path: Located plugin package directory or .py file.
 
   Returns:
     Deduplicated tuple of requirement strings.
@@ -350,14 +350,14 @@ def _visible_subdirs(folder: pathlib.Path) -> list[pathlib.Path]:
 def locate_plugin_in_tree(
     root_dir: pathlib.Path, fallback_name: str = ""
 ) -> tuple[str, pathlib.Path, bool, tuple[str, ...]]:
-  """Finds a single plugin package or ``.py`` file inside ``root_dir``.
+  """Finds a single plugin package or .py file inside root_dir.
 
   Args:
     root_dir: Extracted archive root or local directory.
-    fallback_name: Fallback module name when ``root_dir`` itself is a package.
+    fallback_name: Fallback module name when root_dir itself is a package.
 
   Returns:
-    ``(plugin_name, payload_path, is_package, requirements)``.
+    (plugin_name, payload_path, is_package, requirements).
 
   Raises:
     SourceResolutionError: No unambiguous plugin payload is found.
@@ -422,20 +422,20 @@ def _find_single_py_candidates(
 
   Args:
     root_dir: Extraction root directory.
-    subdirs: Non-ignored subdirectories of ``root_dir``.
+    subdirs: Non-ignored subdirectories of root_dir.
 
   Returns:
-    Sorted list of candidate ``.py`` files.
+    Sorted list of candidate .py files.
   """
 
   def _py_in(folder: pathlib.Path) -> list[pathlib.Path]:
-    """Lists non-ignored top-level Python files inside ``folder``.
+    """Lists non-ignored top-level Python files inside folder.
 
     Args:
       folder: Directory to scan.
 
     Returns:
-      Sorted list of candidate ``.py`` paths.
+      Sorted list of candidate .py paths.
     """
     return sorted(
         tmp_file
@@ -455,7 +455,7 @@ def _find_single_py_candidates(
 
 
 def _ast_version_literal(source_text: str) -> str:
-  """Extracts a string literal assigned to ``__version__`` without exec.
+  """Extracts a string literal assigned to __version__ without exec.
 
   Args:
     source_text: Python source text.
@@ -486,10 +486,10 @@ def parse_plugin_metadata(
   """Parses PyMOL header metadata, version, and citation flag from a file.
 
   Args:
-    entry_file: Plugin ``.py`` or ``__init__.py`` path.
+    entry_file: Plugin .py or __init__.py path.
 
   Returns:
-    ``(metadata_dict, version, citation_required)``.
+    (metadata_dict, version, citation_required).
   """
   tmp_text = entry_file.read_text(encoding="utf-8", errors="replace")
   tmp_metadata: dict[str, str] = {}
@@ -515,15 +515,15 @@ def _open_url(
     opener: Callable[..., object] | None = None,
     timeout: float = 15.0,
 ) -> tuple[bytes, str]:
-  """Downloads ``url`` via ``opener`` or ``urllib.request.urlopen``.
+  """Downloads url via opener or urllib.request.urlopen.
 
   Args:
     url: HTTP or HTTPS URL to fetch.
-    opener: Optional mockable ``urlopen`` callable.
+    opener: Optional mockable urlopen callable.
     timeout: Socket timeout in seconds.
 
   Returns:
-    ``(body_bytes, effective_url)``.
+    (body_bytes, effective_url).
 
   Raises:
     SourceResolutionError: Network or HTTP failure occurs.
@@ -548,17 +548,17 @@ def _open_url(
 
 
 def _verify_sha256(payload: bytes, expected_sha256: str) -> str:
-  """Computes SHA-256 and verifies it against ``expected_sha256`` if given.
+  """Computes SHA-256 and verifies it against expected_sha256 if given.
 
   Args:
     payload: Downloaded bytes.
     expected_sha256: Expected hex digest or empty string to skip checking.
 
   Returns:
-    Lowercase hexadecimal SHA-256 of ``payload``.
+    Lowercase hexadecimal SHA-256 of payload.
 
   Raises:
-    SourceResolutionError: Digest does not match ``expected_sha256``.
+    SourceResolutionError: Digest does not match expected_sha256.
   """
   tmp_actual = hashlib.sha256(payload).hexdigest().lower()
   tmp_expected = expected_sha256.strip().lower()
@@ -611,17 +611,17 @@ def fetch_pymolwiki_script(
     timeout: float = 15.0,
     _depth: int = 0,
 ) -> pathlib.Path:
-  """Downloads a PyMOLWiki script over HTTPS into ``dest_dir``.
+  """Downloads a PyMOLWiki script over HTTPS into dest_dir.
 
   Args:
     url_or_title: PyMOLWiki page URL or title.
-    dest_dir: Staging folder for the downloaded ``.py`` file.
-    opener: Optional mockable ``urlopen`` callable.
+    dest_dir: Staging folder for the downloaded .py file.
+    opener: Optional mockable urlopen callable.
     timeout: Network timeout in seconds.
     _depth: Internal redirect recursion counter.
 
   Returns:
-    Path to the saved ``.py`` file inside ``dest_dir``.
+    Path to the saved .py file inside dest_dir.
 
   Raises:
     SourceResolutionError: Redirect loops, missing script blocks, or HTTP error.
@@ -683,12 +683,12 @@ def _github_release_zip_url(
     opener: Callable[..., object] | None,
     timeout: float,
 ) -> str | None:
-  """Returns the latest release ``.zip`` asset or zipball URL, if one exists.
+  """Returns the latest release .zip asset or zipball URL, if one exists.
 
   Args:
     owner: GitHub owner/org.
     repo: GitHub repository name.
-    opener: Optional mockable ``urlopen`` callable.
+    opener: Optional mockable urlopen callable.
     timeout: Network timeout in seconds.
 
   Returns:
@@ -723,7 +723,7 @@ def _github_default_branch_zip_url(
   Args:
     owner: GitHub owner/org.
     repo: GitHub repository name.
-    opener: Optional mockable ``urlopen`` callable.
+    opener: Optional mockable urlopen callable.
     timeout: Network timeout in seconds.
 
   Returns:
@@ -748,17 +748,17 @@ def resolve_github_url(
     opener: Callable[..., object] | None = None,
     timeout: float = 15.0,
 ) -> tuple[pathlib.Path, str]:
-  """Downloads a GitHub repository, release, or ``/blob/`` file.
+  """Downloads a GitHub repository, release, or /blob/ file.
 
   Args:
     url: GitHub HTTPS URL.
     dest_dir: Staging folder for the downloaded file.
     expected_sha256: Optional SHA-256 digest to enforce.
-    opener: Optional mockable ``urlopen`` callable.
+    opener: Optional mockable urlopen callable.
     timeout: Network timeout in seconds.
 
   Returns:
-    ``(downloaded_file_path, actual_sha256)``.
+    (downloaded_file_path, actual_sha256).
 
   Raises:
     SourceResolutionError: URL cannot be parsed, download fails, or checksum
@@ -816,14 +816,14 @@ def resolve_github_url(
 
 
 def _classify_source(source: str, source_kind_hint: str) -> str:
-  """Determines the canonical ``source_kind`` for ``source``.
+  """Determines the canonical source_kind for source.
 
   Args:
     source: Raw URL or filesystem path string.
-    source_kind_hint: Explicit caller hint (such as ``"catalog"``).
+    source_kind_hint: Explicit caller hint (such as "catalog").
 
   Returns:
-    One of ``catalog``, ``pymolwiki``, ``github``, ``url``, or ``local``.
+    One of catalog, pymolwiki, github, url, or local.
   """
   if source_kind_hint:
     return source_kind_hint
@@ -843,15 +843,15 @@ def _copy_local_payload(
     staging_root: pathlib.Path,
     expected_sha256: str,
 ) -> tuple[pathlib.Path, str]:
-  """Copies a local file or extracts a local archive into ``staging_root``.
+  """Copies a local file or extracts a local archive into staging_root.
 
   Args:
-    local_path: Existing local ``.py``, folder, or archive path.
+    local_path: Existing local .py, folder, or archive path.
     staging_root: Temporary staging directory.
     expected_sha256: Optional SHA-256 digest for local files/archives.
 
   Returns:
-    ``(scan_root_or_file, sha256)``.
+    (scan_root_or_file, sha256).
 
   Raises:
     SourceResolutionError: Path does not exist or has an unsupported type.
@@ -896,17 +896,17 @@ def resolve_source(
   """Resolves any supported plugin source into a validated staged payload.
 
   Args:
-    source: Local ``.py``, directory, ``.zip``/``.tar.gz``, PyMOLWiki URL,
+    source: Local .py, directory, .zip/.tar.gz, PyMOLWiki URL,
       GitHub URL, or direct HTTP(S) file/archive URL.
     staging_parent: Parent folder where an isolated staging directory is made.
     expected_sha256: Optional SHA-256 digest to enforce on downloaded payloads.
-    source_kind_hint: Optional provenance kind override (e.g. ``"catalog"``).
+    source_kind_hint: Optional provenance kind override (e.g. "catalog").
     catalog_name: Optional catalog entry identifier.
-    opener: Optional mockable ``urlopen`` callable.
+    opener: Optional mockable urlopen callable.
     timeout: Network timeout in seconds.
 
   Returns:
-    Validated ``ResolvedPlugin`` ready for confirmation and installation.
+    Validated ResolvedPlugin ready for confirmation and installation.
 
   Raises:
     SourceResolutionError: Download, extraction, checksum, or validation fails.

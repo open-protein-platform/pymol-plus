@@ -33,7 +33,7 @@ def _make_service(
     tmp_path: pathlib.Path,
     opener=None,
 ) -> tuple[service.PluginService, pathlib.Path]:
-  """Builds an isolated ``PluginService`` backed by temporary folders.
+  """Builds an isolated PluginService backed by temporary folders.
 
   Args:
     monkeypatch: Pytest monkeypatch helper.
@@ -41,7 +41,7 @@ def _make_service(
     opener: Optional mockable URL opener.
 
   Returns:
-    ``(plugin_service, plugins_dir)``.
+    (plugin_service, plugins_dir).
   """
   if qt.QtWidgets.QApplication.instance() is None:
     _APPLICATION.append(qt.QtWidgets.QApplication(["pymol3-service-tests"]))
@@ -87,14 +87,14 @@ def _make_service(
 
 
 def _write_zip(path: pathlib.Path, entries: dict[str, bytes]) -> pathlib.Path:
-  """Writes a ZIP archive at ``path``.
+  """Writes a ZIP archive at path.
 
   Args:
-    path: Destination ``.zip`` path.
+    path: Destination .zip path.
     entries: Mapping from member path to content bytes.
 
   Returns:
-    ``path``.
+    path.
   """
   tmp_buffer = io.BytesIO()
   with zipfile.ZipFile(tmp_buffer, "w") as tmp_zf:

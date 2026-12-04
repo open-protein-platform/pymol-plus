@@ -127,7 +127,7 @@ def _enable_pymol_plus_plugins() -> None:
   """Installs PyMOL+'s startup-path and runtime plugin hooks for both GUIs.
 
   Keeps PyMOL+'s private plugins folder discoverable in both the new and
-  classic GUIs without writing it into ``~/.pymolpluginsrc.py``. Never raises
+  classic GUIs without writing it into ~/.pymolpluginsrc.py. Never raises
   so a broken hook never blocks PyMOL startup.
   """
   try:
