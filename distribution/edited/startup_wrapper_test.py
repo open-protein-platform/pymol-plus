@@ -12,6 +12,7 @@ import io
 import os
 import pathlib
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -143,6 +144,50 @@ class EnablePymolPlusPluginsTest(unittest.TestCase):
       with mock.patch.object(sys, "stdout", tmp_stdout):
         _WRAPPER._enable_pymol_plus_plugins()
     self.assertIn("boom", tmp_stdout.getvalue())
+
+
+class EnablePymolPlusPluginPackagesTest(unittest.TestCase):
+  """Tests appending the per-user plugin-packages folder after site-packages."""
+
+  def test_appends_existing_packages_dir_without_duplicates(self) -> None:
+    """Appends existing plugin-packages dir at end of sys.path once."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      tmp_pkg_dir = pathlib.Path(tmp_dir) / "plugin-packages" / "py3.13"
+      tmp_pkg_dir.mkdir(parents=True)
+      tmp_paths_mod = mock.MagicMock()
+      tmp_paths_mod.plugin_packages_dir.return_value = tmp_pkg_dir
+      tmp_sys_path = ["/bundle/site-packages"]
+      with mock.patch.object(
+          importlib, "import_module", return_value=tmp_paths_mod
+      ):
+        with mock.patch.object(sys, "path", tmp_sys_path):
+          _WRAPPER._enable_pymol_plus_plugin_packages()
+          _WRAPPER._enable_pymol_plus_plugin_packages()
+      self.assertEqual(
+          tmp_sys_path, ["/bundle/site-packages", str(tmp_pkg_dir)]
+      )
+
+  def test_skips_missing_packages_dir_and_warns_on_error(self) -> None:
+    """Skips missing plugin-packages dir and catches errors cleanly."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      tmp_missing = pathlib.Path(tmp_dir) / "does-not-exist"
+      tmp_paths_mod = mock.MagicMock()
+      tmp_paths_mod.plugin_packages_dir.return_value = tmp_missing
+      tmp_sys_path = ["/bundle/site-packages"]
+      with mock.patch.object(
+          importlib, "import_module", return_value=tmp_paths_mod
+      ):
+        with mock.patch.object(sys, "path", tmp_sys_path):
+          _WRAPPER._enable_pymol_plus_plugin_packages()
+      self.assertEqual(tmp_sys_path, ["/bundle/site-packages"])
+
+    tmp_stdout = io.StringIO()
+    with mock.patch.object(
+        importlib, "import_module", side_effect=RuntimeError("no_paths")
+    ):
+      with mock.patch.object(sys, "stdout", tmp_stdout):
+        _WRAPPER._enable_pymol_plus_plugin_packages()
+    self.assertIn("no_paths", tmp_stdout.getvalue())
 
 
 if __name__ == "__main__":

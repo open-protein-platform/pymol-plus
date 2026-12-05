@@ -124,6 +124,23 @@ def _take_gui_option(argv: list[str]) -> list[str]:
   return tmp_arguments
 
 
+def _enable_pymol_plus_plugin_packages() -> None:
+  """Appends PyMOL+'s per-user plugin-packages folder after site-packages.
+
+  Makes plugin pip dependencies available in both the new and classic
+  GUIs without letting plugin packages shadow bundled distributions.
+  Never raises so a broken hook never blocks PyMOL startup.
+  """
+  try:
+    tmp_paths_module = importlib.import_module("pymol3._plugins.paths")
+    tmp_packages_dir = tmp_paths_module.plugin_packages_dir()
+    tmp_packages_str = str(tmp_packages_dir)
+    if tmp_packages_dir.is_dir() and tmp_packages_str not in sys.path:
+      sys.path.append(tmp_packages_str)
+  except Exception as exception:
+    print(f" PyMOL+: plugin packages path skipped: {exception}")
+
+
 def _enable_pymol_plus_plugins() -> None:
   """Installs PyMOL+'s startup-path and runtime plugin hooks for both GUIs.
 
@@ -147,4 +164,5 @@ if __name__ == '__main__':
 
   import pymol  # only after the environment is set up (imports ssl)
   _enable_pymol_plus_plugins()
+  _enable_pymol_plus_plugin_packages()
   pymol.launch(sys.argv)
