@@ -99,6 +99,9 @@ class PluginRowWidget(QtWidgets.QFrame):
   info_clicked = QtCore.Signal(str)
   """Emitted with plugin_name when the Info icon button is clicked."""
 
+  update_clicked = QtCore.Signal(str)
+  """Emitted with plugin_name when the Update icon button is clicked."""
+
   def __init__(
       self,
       entry: service.PluginStatusEntry,
@@ -242,6 +245,24 @@ class PluginRowWidget(QtWidgets.QFrame):
         lambda checked: self.autoload_toggled.emit(entry.name, checked)
     )
     tmp_layout.addWidget(self.autoload_checkbox)
+
+    self.update_button: _IconToolButton | None = None
+    """Icon button updating this plugin when a newer catalog version exists."""
+    if entry.update_available_version:
+      self.update_button = _make_icon_button(
+          self,
+          _icons.draw_update,
+          f"Update to v{entry.update_available_version}",
+          tmp_palette,
+          self._icon_buttons,
+          variant="info",
+          icon_size=18,
+      )
+      self.update_button.setEnabled(entry.status != "restart_pending")
+      self.update_button.clicked.connect(
+          lambda _checked=False: self.update_clicked.emit(entry.name)
+      )
+      tmp_layout.addWidget(self.update_button)
 
     self.info_button = _make_icon_button(
         self,
@@ -1324,6 +1345,9 @@ class PluginManagerView(QtWidgets.QDialog):
           lambda _name, _enabled: self._update_batch_buttons()
       )
       tmp_row.info_clicked.connect(self.info_requested.emit)
+      tmp_row.update_clicked.connect(
+          lambda plugin_name: self.batch_update_requested.emit([plugin_name])
+      )
       self.row_widgets[tmp_entry.name] = tmp_row
       tmp_insert_at = max(0, self._installed_list_layout.count() - 1)
       self._installed_list_layout.insertWidget(tmp_insert_at, tmp_row)

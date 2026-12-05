@@ -1902,3 +1902,239 @@ def test_resolve_progress_catalog_chips_selection_count_and_shortcuts(
     tmp_controller.cleanup()
     tmp_controller.view.close()
     tmp_controller.view.deleteLater()
+
+
+def test_installed_row_update_button_and_signal() -> None:
+  """Verifies installed row update icon button state, theme, and signal."""
+  _ensure_qt()
+  tmp_view = view.PluginManagerView()
+  try:
+    tmp_entries = [
+        service.PluginStatusEntry(
+            name="plain_plug",
+            version="1.0.0",
+            source_kind="catalog",
+            source_ref="plain_plug",
+            folder="/tmp",
+            is_default_folder=True,
+            status="loaded",
+            autoload=True,
+            loaded=True,
+        ),
+        service.PluginStatusEntry(
+            name="demo",
+            version="1.0.0",
+            source_kind="catalog",
+            source_ref="demo",
+            folder="/tmp",
+            is_default_folder=True,
+            status="loaded",
+            autoload=True,
+            loaded=True,
+            update_available_version="2.0.0",
+        ),
+        service.PluginStatusEntry(
+            name="stale_plug",
+            version="1.0.0",
+            source_kind="catalog",
+            source_ref="stale_plug",
+            folder="/tmp",
+            is_default_folder=True,
+            status="restart_pending",
+            autoload=False,
+            loaded=False,
+            update_available_version="3.0.0",
+        ),
+    ]
+    tmp_view.set_installed_entries(tmp_entries)
+
+    assert tmp_view.row_widgets["plain_plug"].update_button is None
+
+    tmp_demo_row = tmp_view.row_widgets["demo"]
+    assert tmp_demo_row.update_button is not None
+    assert tmp_demo_row.update_button.isEnabled() is True
+    assert tmp_demo_row.update_button.iconSize() == qt.QtCore.QSize(18, 18)
+    assert tmp_demo_row.update_button.toolTip() == "Update to v2.0.0"
+    assert tmp_demo_row.update_button.accessibleName() == "Update to v2.0.0"
+    assert "..." not in tmp_demo_row.update_button.toolTip()
+    assert "\u2026" not in tmp_demo_row.update_button.toolTip()
+
+    tmp_stale_row = tmp_view.row_widgets["stale_plug"]
+    assert tmp_stale_row.update_button is not None
+    assert tmp_stale_row.update_button.isEnabled() is False
+
+    tmp_requested: list[list[str]] = []
+    tmp_view.batch_update_requested.connect(
+        lambda names: tmp_requested.append(list(names))
+    )
+    tmp_demo_row.update_button.click()
+    assert tmp_requested == [["demo"]]
+
+    tmp_view.apply_theme("light")
+    tmp_view.apply_theme("dark")
+  finally:
+    tmp_view.close()
+    tmp_view.deleteLater()
+
+
+def test_installed_row_update_button_controller_flow(
+    isolated_plugin_gui: dict[str, object],
+    tmp_path: pathlib.Path,
+) -> None:
+  """Verifies row Update icon launches BatchConfirmDialog and updates plugin.
+
+  Args:
+    isolated_plugin_gui: Isolated Qt and PyMOL plugin fixture.
+    tmp_path: Pytest temporary directory.
+  """
+  tmp_v1 = (
+      b"from pymol import cmd\n"
+      b"def __init_plugin__(app=None):\n"
+      b"  cmd.extend('row_upd_cmd', lambda: 'v1')\n"
+  )
+  tmp_v2 = (
+      b"from pymol import cmd\n"
+      b"def __init_plugin__(app=None):\n"
+      b"  cmd.extend('row_upd_cmd', lambda: 'v2')\n"
+  )
+  tmp_sha_v1 = hashlib.sha256(tmp_v1).hexdigest()
+  tmp_sha_v2 = hashlib.sha256(tmp_v2).hexdigest()
+  tmp_cat_url = "https://example.com/row_upd_catalog.json"
+  tmp_version_state = [1]
+
+  class _SimpleResp:
+    """Minimal byte-buffer context manager response for urllib mock."""
+
+    def __init__(self, body: bytes, url: str) -> None:
+      """Stores response payload and effective URL.
+
+      Args:
+        body: Response payload bytes.
+        url: Request URL.
+      """
+      self._body = body
+      """Payload bytes."""
+      self.url = url
+      """Resolved URL."""
+
+    def read(self) -> bytes:
+      """Returns stored response bytes.
+
+      Returns:
+        Payload bytes.
+      """
+      return self._body
+
+    def __enter__(self) -> _SimpleResp:
+      """Enters response context manager.
+
+      Returns:
+        Self.
+      """
+      return self
+
+    def __exit__(self, *_args: object) -> None:
+      """Exits response context manager.
+
+      Args:
+        *_args: Unused exception details.
+      """
+
+  def _opener(request: object, timeout: float = 15.0) -> _SimpleResp:
+    """Serves version 1 or version 2 catalog and plugin payloads.
+
+    Args:
+      request: HTTP request object or URL string.
+      timeout: Unused request timeout.
+
+    Returns:
+      _SimpleResp for requested URL.
+    """
+    tmp_url = getattr(request, "full_url", str(request))
+    if tmp_url == tmp_cat_url:
+      tmp_ver = "1.0.0" if tmp_version_state[0] == 1 else "2.0.0"
+      tmp_sha = tmp_sha_v1 if tmp_version_state[0] == 1 else tmp_sha_v2
+      tmp_payload = json.dumps(
+          {
+              "schema_version": 1,
+              "plugins": [
+                  {
+                      "name": "row_upd_plug",
+                      "title": "Row Update Plugin",
+                      "description": "Plugin updated via row button.",
+                      "version": tmp_ver,
+                      "licence": "MIT",
+                      "homepage": "https://example.com/row_upd",
+                      "url": "https://example.com/row_upd_plug.py",
+                      "sha256": tmp_sha,
+                      "requirements": [],
+                      "tested_with": "3.2.0.3+2",
+                  }
+              ],
+          }
+      ).encode("utf-8")
+      return _SimpleResp(tmp_payload, tmp_url)
+    if tmp_url == "https://example.com/row_upd_plug.py":
+      tmp_body = tmp_v1 if tmp_version_state[0] == 1 else tmp_v2
+      return _SimpleResp(tmp_body, tmp_url)
+    raise urllib.error.URLError(tmp_url)
+
+  tmp_reg = isolated_plugin_gui["registry"]
+  tmp_trk = isolated_plugin_gui["tracker"]
+  tmp_window = isolated_plugin_gui["window"]
+  tmp_settings_path = isolated_plugin_gui["settings_path"]
+  assert isinstance(tmp_reg, service.registry.PluginRegistry)
+  assert isinstance(tmp_trk, tracker.PluginTracker)
+  assert isinstance(tmp_settings_path, pathlib.Path)
+  tmp_reg.set_catalog_url(tmp_cat_url)
+  tmp_reg.set_network_access_allowed(True)
+
+  tmp_bundled = tmp_path / "bundled.json"
+  tmp_bundled.write_bytes(b'{"schema_version": 1, "plugins": []}')
+  tmp_cat_client = catalog.CatalogClient(
+      cache_path=tmp_path / "cat_cache.json",
+      bundled_path=tmp_bundled,
+      opener=_opener,
+  )
+  tmp_svc = service.PluginService(
+      plugin_registry=tmp_reg,
+      plugin_tracker=tmp_trk,
+      opener=_opener,
+      catalog_client=tmp_cat_client,
+  )
+  tmp_controller = manager.PluginManagerViewController(
+      plugin_service=tmp_svc,
+      parent=tmp_window,
+      settings_factory=_make_settings_factory(tmp_settings_path),
+      network_prompt=lambda _parent: True,
+      use_worker_thread=False,
+  )
+  try:
+    tmp_controller.view.catalog_refresh_button.click()
+    tmp_controller.view.set_selected_catalog(["row_upd_plug"])
+    tmp_controller.view.catalog_install_button.click()
+    tmp_install_dlg = tmp_controller.active_confirm_dialog
+    assert tmp_install_dlg is not None
+    tmp_install_dlg.install_button.click()
+    tmp_install_dlg.progress_cancel_button.click()
+    assert pymol.cmd.keyword["row_upd_cmd"][0]() == "v1"
+    assert tmp_controller.view.row_widgets["row_upd_plug"].update_button is None
+
+    tmp_version_state[0] = 2
+    tmp_controller.view.catalog_refresh_button.click()
+    tmp_upd_row = tmp_controller.view.row_widgets["row_upd_plug"]
+    assert tmp_upd_row.update_button is not None
+    assert tmp_upd_row.update_button.isEnabled() is True
+
+    tmp_upd_row.update_button.click()
+    tmp_confirm = tmp_controller.active_confirm_dialog
+    assert tmp_confirm is not None
+    tmp_confirm.install_button.click()
+    tmp_confirm.progress_cancel_button.click()
+
+    assert pymol.cmd.keyword["row_upd_cmd"][0]() == "v2"
+    assert tmp_controller.view.row_widgets["row_upd_plug"].update_button is None
+  finally:
+    tmp_controller.cleanup()
+    tmp_controller.view.close()
+    tmp_controller.view.deleteLater()
