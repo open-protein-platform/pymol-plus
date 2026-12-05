@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 
 import pymol.Qt
@@ -698,12 +699,62 @@ def draw_list_import(
   painter.restore()
 
 
+def _draw_arc_arrowhead(
+    painter: QtGui.QPainter,
+    rectangle: QtCore.QRectF,
+    radius16: float,
+    angle_degrees: float,
+    scale: float,
+    physical_pen_px: int,
+) -> None:
+  """Draws a clockwise tangent-aligned arrowhead along a circular arc.
+
+  Args:
+    painter: Active Qt painter.
+    rectangle: Target bounding box.
+    radius16: Circle radius in 16x16 grid units around (8, 8).
+    angle_degrees: Qt arc endpoint angle in degrees.
+    scale: Active device pixel ratio.
+    physical_pen_px: Rounded physical stroke width in pixels.
+  """
+  tmp_theta = math.radians(angle_degrees)
+  tmp_radial_x = math.cos(tmp_theta)
+  tmp_radial_y = -math.sin(tmp_theta)
+  tmp_tangent_x = math.sin(tmp_theta)
+  tmp_tangent_y = math.cos(tmp_theta)
+
+  tmp_tip_x = 8.0 + radius16 * tmp_radial_x
+  tmp_tip_y = 8.0 + radius16 * tmp_radial_y
+  tmp_back_x = tmp_tip_x - 1.9 * tmp_tangent_x
+  tmp_back_y = tmp_tip_y - 1.9 * tmp_tangent_y
+
+  tmp_tip = _grid_point(
+      rectangle, tmp_tip_x, tmp_tip_y, scale, physical_pen_px
+  )
+  tmp_outer = _grid_point(
+      rectangle,
+      tmp_back_x + 1.3 * tmp_radial_x,
+      tmp_back_y + 1.3 * tmp_radial_y,
+      scale,
+      physical_pen_px,
+  )
+  tmp_inner = _grid_point(
+      rectangle,
+      tmp_back_x - 1.3 * tmp_radial_x,
+      tmp_back_y - 1.3 * tmp_radial_y,
+      scale,
+      physical_pen_px,
+  )
+  painter.drawLine(tmp_tip, tmp_outer)
+  painter.drawLine(tmp_tip, tmp_inner)
+
+
 def draw_update(
     painter: QtGui.QPainter,
     rectangle: QtCore.QRectF,
     color: object,
 ) -> None:
-  """Draws sleek opposing curved sync arrows with a center dot for Update.
+  """Draws sleek open-center opposing curved clockwise sync arrows.
 
   Args:
     painter: Active Qt painter.
@@ -711,7 +762,7 @@ def draw_update(
     color: Stroke color string or QColor.
   """
   painter.save()
-  tmp_color, tmp_scale, tmp_pen = _configure_pixel_stroke(
+  _color, tmp_scale, tmp_pen = _configure_pixel_stroke(
       painter, rectangle, color, stroke_scale=0.088
   )
   tmp_arc_rect = _grid_rect(
@@ -733,14 +784,6 @@ def draw_update(
   painter.drawLine(
       tmp_bottom_tip, _grid_point(rectangle, 5.7, 10.8, tmp_scale, tmp_pen)
   )
-  painter.setPen(QtCore.Qt.PenStyle.NoPen)
-  painter.setBrush(tmp_color)
-  tmp_dot_radius = max(1.0, (tmp_pen / tmp_scale) * 0.85)
-  painter.drawEllipse(
-      _grid_point(rectangle, 8.0, 8.0, tmp_scale, tmp_pen),
-      tmp_dot_radius,
-      tmp_dot_radius,
-  )
   painter.restore()
 
 
@@ -749,7 +792,7 @@ def draw_update_all(
     rectangle: QtCore.QRectF,
     color: object,
 ) -> None:
-  """Draws sleek concentric double-sync update arcs for Update All actions.
+  """Draws sleek open-center triple-arc sync arrows for Update All.
 
   Args:
     painter: Active Qt painter.
@@ -758,32 +801,24 @@ def draw_update_all(
   """
   painter.save()
   _color, tmp_scale, tmp_pen = _configure_pixel_stroke(
-      painter, rectangle, color, stroke_scale=0.085
+      painter, rectangle, color, stroke_scale=0.086
   )
-  tmp_outer = _grid_rect(
-      rectangle, 1.5, 1.5, 13.0, 13.0, tmp_scale, tmp_pen
+  tmp_radius16 = 5.3
+  tmp_arc_rect = _grid_rect(
+      rectangle,
+      8.0 - tmp_radius16,
+      8.0 - tmp_radius16,
+      tmp_radius16 * 2.0,
+      tmp_radius16 * 2.0,
+      tmp_scale,
+      tmp_pen,
   )
-  painter.drawArc(tmp_outer, 26 * 16, 130 * 16)
-  tmp_top_tip = _grid_point(rectangle, 13.8, 5.0, tmp_scale, tmp_pen)
-  painter.drawLine(
-      tmp_top_tip, _grid_point(rectangle, 14.0, 2.3, tmp_scale, tmp_pen)
-  )
-  painter.drawLine(
-      tmp_top_tip, _grid_point(rectangle, 11.3, 4.9, tmp_scale, tmp_pen)
-  )
-  painter.drawArc(tmp_outer, 206 * 16, 130 * 16)
-  tmp_bottom_tip = _grid_point(rectangle, 2.2, 11.0, tmp_scale, tmp_pen)
-  painter.drawLine(
-      tmp_bottom_tip, _grid_point(rectangle, 2.0, 13.7, tmp_scale, tmp_pen)
-  )
-  painter.drawLine(
-      tmp_bottom_tip, _grid_point(rectangle, 4.7, 11.1, tmp_scale, tmp_pen)
-  )
-  tmp_inner = _grid_rect(
-      rectangle, 5.0, 5.0, 6.0, 6.0, tmp_scale, tmp_pen
-  )
-  painter.drawArc(tmp_inner, 45 * 16, 110 * 16)
-  painter.drawArc(tmp_inner, 225 * 16, 110 * 16)
+  for tmp_angle_deg in (30, 150, 270):
+    painter.drawArc(tmp_arc_rect, tmp_angle_deg * 16, 78 * 16)
+    _draw_arc_arrowhead(
+        painter, rectangle, tmp_radius16, float(tmp_angle_deg),
+        tmp_scale, tmp_pen,
+    )
   painter.restore()
 
 

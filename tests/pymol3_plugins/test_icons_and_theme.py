@@ -139,6 +139,22 @@ def test_distinct_autoload_and_update_icons() -> None:
   assert tmp_update != tmp_arrow_up
   assert tmp_update_all != tmp_arrow_up
 
+  tmp_update_img = (
+      _icons.make_icon(_icons.draw_update, 16, tmp_color)
+      .pixmap(qt.QtCore.QSize(16, 16), 2.0)
+      .toImage()
+  )
+  assert tmp_update_img.pixelColor(16, 16).alpha() == 0
+
+  tmp_update_all_img = (
+      _icons.make_icon(_icons.draw_update_all, 16, tmp_color)
+      .pixmap(qt.QtCore.QSize(16, 16), 2.0)
+      .toImage()
+  )
+  for tmp_x in range(12, 21):
+    for tmp_y in range(12, 21):
+      assert tmp_update_all_img.pixelColor(tmp_x, tmp_y).alpha() == 0
+
 
 def test_build_plugin_manager_stylesheet_dark_and_light() -> None:
   """Stylesheets differ by scheme, stay scoped, and use palette tokens."""
@@ -161,6 +177,8 @@ def test_build_plugin_manager_stylesheet_dark_and_light() -> None:
     assert "QToolButton[variant='primary']" in tmp_qss
     assert "QToolButton[variant='primary']:disabled" in tmp_qss
     assert "QToolButton[variant='info']" in tmp_qss
+    assert "QToolButton[variant='danger']:hover" in tmp_qss
+    assert f"border-color: {tmp_palette.danger};" in tmp_qss
     assert "QPushButton[variant='danger']" in tmp_qss
     assert "QTabBar::tab:selected" in tmp_qss
     assert "#startup_paths_list" in tmp_qss
@@ -168,8 +186,12 @@ def test_build_plugin_manager_stylesheet_dark_and_light() -> None:
     assert "outline: none;" in tmp_qss
     assert "#plugin_info_meta_card" in tmp_qss
     assert "QToolTip" in tmp_qss
-    assert "QAbstractScrollArea::corner" in tmp_qss
-    assert "QScrollBar:vertical" in tmp_qss
+    assert "#pymol3_plugin_manager QAbstractScrollArea::corner" in tmp_qss
+    assert "#pymol3_plugin_manager QScrollBar:vertical" in tmp_qss
+    assert "#pymol3_plugin_batch_dialog QScrollBar:vertical" in tmp_qss
+    assert "#pymol3_plugin_info_dialog QScrollBar:vertical" in tmp_qss
+    assert "#pymol3_plugin_remove_dialog QScrollBar:vertical" in tmp_qss
+    assert "QScrollBar::up-arrow" in tmp_qss
     assert "QScrollBar:horizontal" in tmp_qss
     assert "QScrollBar::handle:vertical:pressed" in tmp_qss
     assert tmp_palette.surface_panel in tmp_qss

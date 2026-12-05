@@ -117,7 +117,7 @@ DARK_PALETTE = ThemePalette(
     text_on_accent="#FFFFFF",
     danger="#F87171",
     danger_subtle="rgba(248, 113, 113, 0.16)",
-    danger_border="rgba(248, 113, 113, 0.40)",
+    danger_border="rgba(248, 113, 113, 0.72)",
     scrollbar_thumb="rgba(255, 255, 255, 0.18)",
     scrollbar_hover="rgba(255, 255, 255, 0.34)",
     info="#60A5FA",
@@ -155,7 +155,7 @@ LIGHT_PALETTE = ThemePalette(
     text_on_accent="#FFFFFF",
     danger="#DC2626",
     danger_subtle="rgba(220, 38, 38, 0.10)",
-    danger_border="rgba(220, 38, 38, 0.28)",
+    danger_border="rgba(220, 38, 38, 0.65)",
     scrollbar_thumb="rgba(15, 23, 42, 0.18)",
     scrollbar_hover="rgba(15, 23, 42, 0.34)",
     info="#2563EB",
@@ -533,12 +533,24 @@ def build_plugin_manager_stylesheet(palette: ThemePalette) -> str:
     #pymol3_plugin_batch_dialog, #pymol3_plugin_info_dialog, and
     #pymol3_plugin_remove_dialog.
   """
-  tmp_roots = (
-      "#pymol3_plugin_manager, "
-      "#pymol3_plugin_batch_dialog, "
-      "#pymol3_plugin_info_dialog, "
-      "#pymol3_plugin_remove_dialog"
+  tmp_root_ids = (
+      "#pymol3_plugin_manager",
+      "#pymol3_plugin_batch_dialog",
+      "#pymol3_plugin_info_dialog",
+      "#pymol3_plugin_remove_dialog",
   )
+  tmp_roots = ", ".join(tmp_root_ids)
+
+  def _scoped(selector: str) -> str:
+    """Expands selector across every Plugin Manager dialog root ID.
+
+    Args:
+      selector: Relative Qt CSS selector appended to each dialog ID.
+
+    Returns:
+      Comma-separated fully scoped Qt CSS selector list.
+    """
+    return ",\n".join(f"{tmp_root} {selector}" for tmp_root in tmp_root_ids)
   return (
       f"{tmp_roots} {{\n"
       f"  background-color: {palette.surface_panel};\n"
@@ -863,10 +875,11 @@ def build_plugin_manager_stylesheet(palette: ThemePalette) -> str:
       f"  border-color: {palette.info};\n"
       f"}}\n"
       f"#pymol3_plugin_manager QToolButton[variant='danger'] {{\n"
-      f"  border-color: {palette.danger_border};\n"
+      f"  border: 1px solid {palette.danger_border};\n"
       f"}}\n"
       f"#pymol3_plugin_manager QToolButton[variant='danger']:hover {{\n"
       f"  background-color: {palette.danger_subtle};\n"
+      f"  border-color: {palette.danger};\n"
       f"}}\n"
       f"#pymol3_plugin_manager QScrollArea,\n"
       f"#pymol3_plugin_batch_dialog QScrollArea,\n"
@@ -876,45 +889,53 @@ def build_plugin_manager_stylesheet(palette: ThemePalette) -> str:
       f"  border: none;\n"
       f"  outline: none;\n"
       f"}}\n"
-      f"{tmp_roots} QAbstractScrollArea::corner {{\n"
+      f"{_scoped('QAbstractScrollArea::corner')} {{\n"
       f"  background-color: transparent;\n"
       f"  border: none;\n"
       f"}}\n"
-      f"{tmp_roots} QScrollBar:vertical {{\n"
+      f"{_scoped('QScrollBar:vertical')} {{\n"
       f"  background-color: transparent;\n"
-      f"  width: 7px;\n"
+      f"  width: 8px;\n"
       f"  margin: 4px 2px 4px 2px;\n"
+      f"  border: none;\n"
       f"}}\n"
-      f"{tmp_roots} QScrollBar:horizontal {{\n"
+      f"{_scoped('QScrollBar:horizontal')} {{\n"
       f"  background-color: transparent;\n"
-      f"  height: 7px;\n"
+      f"  height: 8px;\n"
       f"  margin: 2px 4px 2px 4px;\n"
+      f"  border: none;\n"
       f"}}\n"
-      f"{tmp_roots} QScrollBar::handle:vertical,\n"
-      f"{tmp_roots} QScrollBar::handle:horizontal {{\n"
+      f"{_scoped('QScrollBar::handle:vertical')},\n"
+      f"{_scoped('QScrollBar::handle:horizontal')} {{\n"
       f"  background-color: {palette.scrollbar_thumb};\n"
+      f"  border: none;\n"
       f"  border-radius: 3px;\n"
-      f"  min-height: 28px;\n"
-      f"  min-width: 28px;\n"
+      f"  min-height: 32px;\n"
+      f"  min-width: 32px;\n"
       f"}}\n"
-      f"{tmp_roots} QScrollBar::handle:vertical:hover,\n"
-      f"{tmp_roots} QScrollBar::handle:horizontal:hover {{\n"
+      f"{_scoped('QScrollBar::handle:vertical:hover')},\n"
+      f"{_scoped('QScrollBar::handle:horizontal:hover')} {{\n"
       f"  background-color: {palette.scrollbar_hover};\n"
       f"}}\n"
-      f"{tmp_roots} QScrollBar::handle:vertical:pressed,\n"
-      f"{tmp_roots} QScrollBar::handle:horizontal:pressed {{\n"
+      f"{_scoped('QScrollBar::handle:vertical:pressed')},\n"
+      f"{_scoped('QScrollBar::handle:horizontal:pressed')} {{\n"
       f"  background-color: {palette.scrollbar_pressed};\n"
       f"}}\n"
-      f"{tmp_roots} QScrollBar::add-line,\n"
-      f"{tmp_roots} QScrollBar::sub-line,\n"
-      f"{tmp_roots} QScrollBar::add-page,\n"
-      f"{tmp_roots} QScrollBar::sub-page {{\n"
+      f"{_scoped('QScrollBar::add-line')},\n"
+      f"{_scoped('QScrollBar::sub-line')},\n"
+      f"{_scoped('QScrollBar::add-page')},\n"
+      f"{_scoped('QScrollBar::sub-page')},\n"
+      f"{_scoped('QScrollBar::up-arrow')},\n"
+      f"{_scoped('QScrollBar::down-arrow')},\n"
+      f"{_scoped('QScrollBar::left-arrow')},\n"
+      f"{_scoped('QScrollBar::right-arrow')} {{\n"
       f"  background: transparent;\n"
+      f"  border: none;\n"
       f"  height: 0px;\n"
       f"  width: 0px;\n"
       f"}}\n"
       f"QToolTip,\n"
-      f"{tmp_roots} QToolTip {{\n"
+      f"{_scoped('QToolTip')} {{\n"
       f"  background-color: {palette.tooltip_bg};\n"
       f"  color: {palette.text_primary};\n"
       f"  border: 1px solid {palette.tooltip_border};\n"

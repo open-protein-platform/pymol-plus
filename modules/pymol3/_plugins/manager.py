@@ -353,11 +353,13 @@ class PluginManagerViewController(QtCore.QObject):
     self._view.export_list_requested.connect(self._on_export_list)
     self._view.import_list_requested.connect(self._on_import_list)
     self._view.change_location_requested.connect(self._on_change_location)
+    self._view.reset_location_requested.connect(self._on_reset_location)
     self._view.startup_paths_changed.connect(self._on_startup_paths_changed)
     self._view.catalog_url_changed.connect(self._on_catalog_url_changed)
     self._view.load_new_at_start_changed.connect(
         self._on_load_new_at_start_changed
     )
+    self._view.network_access_changed.connect(self._on_network_access_changed)
 
   def _apply_theme(self, scheme: str) -> None:
     """Propagates theme updates to the view and any open child dialog.
@@ -411,6 +413,8 @@ class PluginManagerViewController(QtCore.QObject):
         self._service.get_startup_paths(),
         tmp_reg_data.catalog_url,
         tmp_reg_data.load_new_at_start,
+        network_access_allowed=tmp_reg_data.network_access_allowed,
+        has_custom_install_dir=bool(tmp_reg_data.install_dir),
     )
 
   def cleanup(self) -> None:
@@ -837,6 +841,14 @@ class PluginManagerViewController(QtCore.QObject):
     self._store_install_dir(pathlib.Path(tmp_chosen))
     self.refresh()
 
+  def _on_reset_location(self) -> None:
+    """Restores the default PyMOL+ install folder and refreshes Settings."""
+    self._service.set_install_dir(None)
+    tmp_settings = self._settings_factory()
+    tmp_settings.remove(_SETTINGS_INSTALL_DIR_KEY)
+    tmp_settings.sync()
+    self.refresh()
+
   def _on_startup_paths_changed(self, plugin_paths: list[str]) -> None:
     """Updates PyMOL startup plugin paths from Settings.
 
@@ -861,6 +873,20 @@ class PluginManagerViewController(QtCore.QObject):
       enabled: Default autoload flag for new installs.
     """
     self._service.set_load_new_at_start(enabled)
+
+  def _on_network_access_changed(self, allowed: bool) -> None:
+    """Persists online catalog and download permission from Settings.
+
+    Args:
+      allowed: True to allow remote catalog fetches and plugin downloads.
+    """
+    self._service.registry.set_network_access_allowed(bool(allowed))
+    tmp_settings = self._settings_factory()
+    tmp_settings.setValue(_SETTINGS_NETWORK_KEY, bool(allowed))
+    tmp_settings.sync()
+    if allowed:
+      self._view.clear_notice()
+    self.refresh()
 
 
 def open_dialog(window: object | None = None) -> PluginManagerViewController:

@@ -122,6 +122,7 @@ def test_plugin_manager_view_tabs_rows_filter_and_themes(
         tmp_view.catalog_update_all_button,
         tmp_view.catalog_install_button,
         tmp_view.location_button,
+        tmp_view.reset_location_button,
         tmp_view.path_add_button,
         tmp_view.path_up_button,
         tmp_view.path_down_button,
@@ -150,6 +151,15 @@ def test_plugin_manager_view_tabs_rows_filter_and_themes(
     assert tmp_view.load_new_checkbox.toolTip() == (
         "Automatically enable Load at start when installing new plugins"
     )
+    assert isinstance(tmp_view.network_access_checkbox, view.ToggleSwitch)
+    assert (
+        tmp_view.network_access_checkbox.text()
+        == "Allow online catalog and downloads"
+    )
+    assert tmp_view.network_access_checkbox.toolTip()
+    assert "..." not in tmp_view.network_access_checkbox.toolTip()
+    assert "\u2026" not in tmp_view.network_access_checkbox.toolTip()
+    assert tmp_view.reset_location_button.isEnabled() is False
 
     tmp_long_path = str(
         tmp_path
@@ -205,7 +215,21 @@ def test_plugin_manager_view_tabs_rows_filter_and_themes(
         [tmp_long_path, str(tmp_path / "extra_plugins")],
         "https://example.com/cat.json",
         True,
+        network_access_allowed=True,
+        has_custom_install_dir=True,
     )
+    assert tmp_view.reset_location_button.isEnabled() is True
+    assert tmp_view.network_access_checkbox.isChecked() is True
+    tmp_reset_calls = [0]
+    tmp_net_calls: list[bool] = []
+    tmp_view.reset_location_requested.connect(
+        lambda: tmp_reset_calls.__setitem__(0, tmp_reset_calls[0] + 1)
+    )
+    tmp_view.network_access_changed.connect(tmp_net_calls.append)
+    tmp_view.reset_location_button.click()
+    tmp_view.network_access_checkbox.click()
+    assert tmp_reset_calls[0] == 1
+    assert tmp_net_calls == [False]
     assert tmp_view.location_edit.toolTip() == tmp_long_path
     assert (
         tmp_view.startup_paths_list.objectName() == "startup_paths_list"
@@ -1028,6 +1052,25 @@ def test_controller_catalog_install_offline_tamper_and_update_flows(
 
     assert pymol.cmd.keyword["cat_one_cmd"][0]() == "v2"
     assert tmp_controller.view.catalog_update_all_button.isEnabled() is False
+
+    tmp_custom_dir = tmp_path / "custom_plugins"
+    tmp_custom_dir.mkdir(parents=True, exist_ok=True)
+    tmp_controller._store_install_dir(tmp_custom_dir)
+    tmp_controller.refresh()
+    assert tmp_controller.view.reset_location_button.isEnabled() is True
+    tmp_controller.view.reset_location_button.click()
+    assert tmp_reg.load().install_dir is None
+    assert tmp_controller.view.reset_location_button.isEnabled() is False
+
+    assert tmp_controller.view.network_access_checkbox.isChecked() is True
+    tmp_controller.view.network_access_checkbox.click()
+    assert tmp_reg.load().network_access_allowed is False
+    tmp_settings = _make_settings_factory(tmp_settings_path)()
+    assert (
+        tmp_settings.value(manager._SETTINGS_NETWORK_KEY, type=bool) is False
+    )
+    tmp_controller.view.network_access_checkbox.click()
+    assert tmp_reg.load().network_access_allowed is True
   finally:
     tmp_controller.cleanup()
     tmp_controller.view.close()

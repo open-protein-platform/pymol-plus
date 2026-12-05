@@ -243,12 +243,16 @@ class _IconToolButton(QtWidgets.QToolButton):
           )
       )
       tmp_border = _theme.parse_color(
-          self._palette.accent
+          self._palette.danger
           if tmp_focused
           else (
-              self._palette.danger_border
-              if tmp_enabled
-              else self._palette.border_subtle
+              self._palette.danger
+              if self._hovered and tmp_enabled
+              else (
+                  self._palette.danger_border
+                  if tmp_enabled
+                  else self._palette.border_strong
+              )
           )
       )
     else:
@@ -284,7 +288,7 @@ class _IconToolButton(QtWidgets.QToolButton):
     tmp_pen.setJoinStyle(QtCore.Qt.PenJoinStyle.RoundJoin)
     tmp_painter.setPen(tmp_pen)
     tmp_painter.setBrush(tmp_fill)
-    tmp_painter.drawRoundedRect(tmp_rectangle, 6.5, 6.5)
+    tmp_painter.drawRoundedRect(tmp_rectangle, 6.0, 6.0)
 
     tmp_icon_x = round((self.width() - _ICON_SIZE) * 0.5)
     tmp_icon_y = round((self.height() - _ICON_SIZE) * 0.5)
@@ -1616,6 +1620,9 @@ class PluginManagerView(QtWidgets.QDialog):
   change_location_requested = QtCore.Signal()
   """Emits when the Settings Change location button is clicked."""
 
+  reset_location_requested = QtCore.Signal()
+  """Emits when Reset install location is clicked on Settings."""
+
   startup_paths_changed = QtCore.Signal(list)
   """Emits updated startup plugin directories from Settings."""
 
@@ -1624,6 +1631,9 @@ class PluginManagerView(QtWidgets.QDialog):
 
   load_new_at_start_changed = QtCore.Signal(bool)
   """Emits updated Load new plugins at start setting."""
+
+  network_access_changed = QtCore.Signal(bool)
+  """Emits updated Allow online catalog and downloads preference."""
 
   def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
     """Initializes the three-tab Plugin Manager dialog.
@@ -2048,6 +2058,19 @@ class PluginManagerView(QtWidgets.QDialog):
     self.location_button.clicked.connect(
         lambda _checked=False: self.change_location_requested.emit()
     )
+    self.reset_location_button = _make_icon_button(
+        tmp_tab,
+        _icons.draw_refresh,
+        "Reset install location",
+        palette,
+        self._icon_buttons,
+    )
+    """Icon button restoring the default PyMOL+ install location."""
+    self.reset_location_button.setEnabled(False)
+    self.reset_location_button.clicked.connect(
+        lambda _checked=False: self.reset_location_requested.emit()
+    )
+    tmp_loc_row.addWidget(self.reset_location_button)
     tmp_layout.addLayout(tmp_loc_row)
 
     tmp_layout.addWidget(
@@ -2159,6 +2182,21 @@ class PluginManagerView(QtWidgets.QDialog):
         lambda checked: self.load_new_at_start_changed.emit(checked)
     )
     tmp_layout.addWidget(self.load_new_checkbox)
+
+    self.network_access_checkbox = ToggleSwitch(
+        "Allow online catalog and downloads", tmp_tab, palette=palette
+    )
+    """Modern toggle controlling online catalog fetches and URL installs."""
+    self.network_access_checkbox.setToolTip(
+        "Allow fetching the online plugin catalog and installing from URLs"
+    )
+    self.network_access_checkbox.setAccessibleName(
+        "Allow online catalog and downloads"
+    )
+    self.network_access_checkbox.clicked.connect(
+        lambda checked: self.network_access_changed.emit(bool(checked))
+    )
+    tmp_layout.addWidget(self.network_access_checkbox)
 
     self.tabs.addTab(tmp_tab, "Settings")
 
@@ -2481,6 +2519,8 @@ class PluginManagerView(QtWidgets.QDialog):
       startup_paths: Sequence[str],
       catalog_url: str,
       load_new_at_start: bool,
+      network_access_allowed: bool | None = None,
+      has_custom_install_dir: bool = False,
   ) -> None:
     """Populates Settings tab controls from persistent configuration.
 
@@ -2489,11 +2529,14 @@ class PluginManagerView(QtWidgets.QDialog):
       startup_paths: User startup search paths.
       catalog_url: Active catalog JSON URL.
       load_new_at_start: Default autoload flag for newly installed plugins.
+      network_access_allowed: Saved network permission, or None if unasked.
+      has_custom_install_dir: True when a custom install folder is stored.
     """
     self._default_location_path = install_dir
     self.location_edit.setText(install_dir)
     self.location_edit.setToolTip(install_dir)
     self.location_edit.setCursorPosition(0)
+    self.reset_location_button.setEnabled(bool(has_custom_install_dir))
     self.startup_paths_list.clear()
     for tmp_path in startup_paths:
       tmp_item = QtWidgets.QListWidgetItem(tmp_path)
@@ -2507,6 +2550,9 @@ class PluginManagerView(QtWidgets.QDialog):
     self.load_new_checkbox.blockSignals(True)
     self.load_new_checkbox.setChecked(load_new_at_start)
     self.load_new_checkbox.blockSignals(False)
+    self.network_access_checkbox.blockSignals(True)
+    self.network_access_checkbox.setChecked(network_access_allowed is True)
+    self.network_access_checkbox.blockSignals(False)
 
   def _emit_startup_paths(self) -> None:
     """Emits the current startup_paths_list items."""
@@ -2656,6 +2702,7 @@ class PluginManagerView(QtWidgets.QDialog):
     _refresh_icon_buttons(self._icon_buttons, tmp_palette)
     self.batch_autoload_switch.apply_palette(tmp_palette)
     self.load_new_checkbox.apply_palette(tmp_palette)
+    self.network_access_checkbox.apply_palette(tmp_palette)
     self._startup_path_delegate.apply_palette(tmp_palette)
     self.startup_paths_list.viewport().update()
     self._refresh_startup_path_icons(tmp_palette)
