@@ -466,6 +466,7 @@ class PluginManagerViewController(QtCore.QObject):
 
   def cleanup(self) -> None:
     """Stops any active background threads and cleans up temporary plans."""
+    self._view._catalog_progress_hide_timer.stop()
     if self._worker_thread is not None:
       self._worker_thread.quit()
       self._worker_thread.wait(3000)
@@ -876,7 +877,11 @@ class PluginManagerViewController(QtCore.QObject):
         is_offline=snapshot.is_offline_fallback,
         running_version=self._running_app_version(),
     )
-    self._view.set_catalog_refreshing(False)
+    self._view.set_catalog_refreshing(
+        False,
+        message="Catalog refreshed",
+        linger_ms=view.CATALOG_REFRESH_LINGER_MS,
+    )
 
   def _on_catalog_refresh_failed(self, message: str) -> None:
     """Clears catalog progress indicator and surfaces refresh failures.
@@ -886,7 +891,11 @@ class PluginManagerViewController(QtCore.QObject):
     """
     self._catalog_thread = None
     self._catalog_worker = None
-    self._view.set_catalog_refreshing(False)
+    self._view.set_catalog_refreshing(
+        False,
+        message="Catalog refreshed",
+        linger_ms=view.CATALOG_REFRESH_LINGER_MS,
+    )
     self._view.show_notice(f"Could not refresh catalog: {message}")
 
   def _on_catalog_install(self, names: list[str]) -> None:

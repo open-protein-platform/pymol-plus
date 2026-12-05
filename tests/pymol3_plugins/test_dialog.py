@@ -1025,22 +1025,36 @@ def test_controller_catalog_install_offline_tamper_and_update_flows(
     tmp_orig_set_refreshing = tmp_view.set_catalog_refreshing
 
     def _spy_refreshing(
-        refreshing: bool, message: str = "Refreshing catalog"
+        refreshing: bool,
+        message: str = "Refreshing catalog",
+        linger_ms: int = 0,
     ) -> None:
       """Records catalog refreshing state transitions for verification.
 
       Args:
         refreshing: Active refresh boolean.
         message: Status label caption.
+        linger_ms: Completed linger delay in milliseconds.
       """
       tmp_refresh_states.append(refreshing)
-      tmp_orig_set_refreshing(refreshing, message=message)
+      tmp_orig_set_refreshing(refreshing, message=message, linger_ms=linger_ms)
 
     tmp_view.set_catalog_refreshing = _spy_refreshing
     tmp_controller.view.catalog_refresh_button.click()
     assert tmp_refresh_states == [True, False]
-    assert tmp_controller.view.catalog_progress_frame.isHidden() is True
+    assert tmp_controller.view.catalog_progress_frame.isHidden() is False
+    assert tmp_controller.view.catalog_progress_bar.value() == 100
+    assert tmp_controller.view.catalog_progress_label.text() == (
+        "Catalog refreshed"
+    )
+    assert tmp_controller.view._catalog_progress_hide_timer.isActive() is True
+    assert (
+        tmp_controller.view._catalog_progress_hide_timer.interval()
+        == view.CATALOG_REFRESH_LINGER_MS
+    )
     assert tmp_controller.view.catalog_refresh_button.isEnabled() is True
+    tmp_controller.view._hide_catalog_progress()
+    assert tmp_controller.view.catalog_progress_frame.isHidden() is True
     assert tmp_prompt_calls[0] == 1
     assert tmp_controller.view.catalog_offline_label.isHidden() is True
     assert "cat_one" in tmp_controller.view.catalog_row_widgets
@@ -1265,6 +1279,17 @@ def test_list_surfaces_uniform_licences_focus_icons_and_tooltips() -> None:
     tmp_view.set_catalog_refreshing(True)
     assert tmp_view.catalog_progress_frame.isHidden() is False
     assert tmp_view.catalog_refresh_button.isEnabled() is False
+    tmp_view.set_catalog_refreshing(False, linger_ms=3000)
+    assert tmp_view.catalog_progress_frame.isHidden() is False
+    assert tmp_view.catalog_progress_bar.maximum() == 100
+    assert tmp_view.catalog_progress_bar.value() == 100
+    assert tmp_view.catalog_progress_label.text() == "Catalog refreshed"
+    assert tmp_view._catalog_progress_hide_timer.isActive() is True
+    assert tmp_view._catalog_progress_hide_timer.interval() == 3000
+    assert tmp_view.catalog_refresh_button.isEnabled() is True
+    tmp_view._hide_catalog_progress()
+    assert tmp_view.catalog_progress_frame.isHidden() is True
+    assert tmp_view.catalog_progress_bar.maximum() == 0
     tmp_view.set_catalog_refreshing(False)
     assert tmp_view.catalog_progress_frame.isHidden() is True
     assert tmp_view.catalog_refresh_button.isEnabled() is True

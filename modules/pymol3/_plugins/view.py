@@ -28,6 +28,9 @@ QtWidgets = pymol.Qt.QtWidgets
 CONTROL_HEIGHT = 30
 """Uniform height in logical pixels for line edits and icon tool buttons."""
 
+CATALOG_REFRESH_LINGER_MS = 3000
+"""Milliseconds to keep finished catalog progress bar visible after refresh."""
+
 _ICON_SIZE = 16
 """Logical icon size in pixels inside toolbar and row icon buttons."""
 
@@ -1828,6 +1831,12 @@ class PluginManagerView(QtWidgets.QDialog):
     """Registered modern pill scrollbars refreshed on theme change."""
     self._catalog_has_updates = False
     """Tracks whether the currently loaded catalog has available updates."""
+    self._catalog_progress_hide_timer = QtCore.QTimer(self)
+    """Single-shot timer hiding finished catalog progress after lingering."""
+    self._catalog_progress_hide_timer.setSingleShot(True)
+    self._catalog_progress_hide_timer.timeout.connect(
+        self._hide_catalog_progress
+    )
     self.row_widgets: dict[str, PluginRowWidget] = {}
     """Rendered installed plugin rows keyed by plugin name."""
     self.catalog_row_widgets: dict[str, CatalogRowWidget] = {}
@@ -2683,21 +2692,47 @@ class PluginManagerView(QtWidgets.QDialog):
     self._apply_catalog_filter(self.catalog_search_edit.text())
     self._update_catalog_buttons()
 
+  def _hide_catalog_progress(self) -> None:
+    """Hides the catalog refresh status banner and resets its range."""
+    self.catalog_progress_frame.hide()
+    self.catalog_progress_bar.setRange(0, 0)
+
   def set_catalog_refreshing(
-      self, refreshing: bool, message: str = "Refreshing catalog"
+      self,
+      refreshing: bool,
+      message: str = "Refreshing catalog",
+      linger_ms: int = 0,
   ) -> None:
-    """Shows or hides the Catalog tab progress bar during refresh.
+    """Shows, lingers at 100%, or hides the Catalog refresh progress bar.
 
     Args:
       refreshing: True while catalog refresh work is in flight.
       message: Status label displayed beside the progress bar.
+      linger_ms: Optional milliseconds to keep a completed bar visible.
     """
-    self.catalog_progress_label.setText(message)
-    self.catalog_progress_frame.setVisible(bool(refreshing))
-    self.catalog_refresh_button.setEnabled(not bool(refreshing))
-    self.catalog_update_all_button.setEnabled(
-        not bool(refreshing) and self._catalog_has_updates
-    )
+    self._catalog_progress_hide_timer.stop()
+    if refreshing:
+      self.catalog_progress_bar.setRange(0, 0)
+      self.catalog_progress_label.setText(message)
+      self.catalog_progress_frame.show()
+      self.catalog_refresh_button.setEnabled(False)
+      self.catalog_update_all_button.setEnabled(False)
+      return
+
+    self.catalog_refresh_button.setEnabled(True)
+    self.catalog_update_all_button.setEnabled(self._catalog_has_updates)
+    if linger_ms > 0:
+      tmp_done_message = (
+          "Catalog refreshed" if message == "Refreshing catalog" else message
+      )
+      self.catalog_progress_bar.setRange(0, 100)
+      self.catalog_progress_bar.setValue(100)
+      self.catalog_progress_label.setText(tmp_done_message)
+      self.catalog_progress_frame.show()
+      self._catalog_progress_hide_timer.start(linger_ms)
+      return
+
+    self._hide_catalog_progress()
 
   def selected_catalog_names(self) -> list[str]:
     """Returns names of currently ticked curated catalog entries.
