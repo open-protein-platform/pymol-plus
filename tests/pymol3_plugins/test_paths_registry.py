@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import pathlib
 
+import pytest
+
 from pymol3._plugins import paths
 from pymol3._plugins import registry
 
@@ -219,3 +221,61 @@ def test_registry_deferred_deletions_flush(tmp_path: pathlib.Path) -> None:
   assert not tmp_target_file.exists()
   assert not tmp_target_dir.exists()
   assert tmp_reg.load().deferred_deletions == []
+
+
+def test_paths_survive_missing_home_directory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+  """Falls back cleanly when pathlib.Path.home() fails on sandboxed Windows.
+
+  Args:
+    monkeypatch: Pytest monkeypatch helper.
+    tmp_path: Pytest temporary directory.
+  """
+
+  def _broken_home() -> pathlib.Path:
+    """Simulates Windows sandboxed Python with unset user profile vars.
+
+    Returns:
+      Never returns because RuntimeError is always raised.
+
+    Raises:
+      RuntimeError: Always raised to mimic Path.home() without USERPROFILE.
+    """
+    raise RuntimeError("Could not determine home directory.")
+
+  monkeypatch.setattr(pathlib.Path, "home", staticmethod(_broken_home))
+
+  tmp_local = tmp_path / "Local"
+  assert (
+      paths.user_data_dir(
+          platform="win32", env={"LOCALAPPDATA": str(tmp_local)}
+      )
+      == tmp_local / paths.APP_DIR_NAME
+  )
+  assert (
+      paths.user_cache_dir(
+          platform="win32", env={"LOCALAPPDATA": str(tmp_local)}
+      )
+      == tmp_local / paths.APP_DIR_NAME / "Cache"
+  )
+  assert (
+      paths.user_data_dir(platform="win32", env={"TEST_TMPDIR": str(tmp_path)})
+      == tmp_path / "AppData" / "Local" / paths.APP_DIR_NAME
+  )
+  assert paths.catalog_cache_file(
+      platform="win32", env={"TEST_TMPDIR": str(tmp_path)}
+  ) == (
+      tmp_path
+      / "AppData"
+      / "Local"
+      / paths.APP_DIR_NAME
+      / "Cache"
+      / "plugin_catalog.json"
+  )
+  assert (
+      paths.is_shared_pymol_dir(
+          tmp_path / "other", env={"TEST_TMPDIR": str(tmp_path)}
+      )
+      is False
+  )

@@ -58,6 +58,15 @@ def isolated_plugin_gui(
   tmp_pmgapp = mimic_pmg_tk.PMGApp()
   tmp_pmgapp.menuBar = mimic_pmg_tk.PmwMenuBar(tmp_window.menudict)
 
+  tmp_home = tmp_path / "home"
+  tmp_home.mkdir(parents=True, exist_ok=True)
+  monkeypatch.setenv("HOME", str(tmp_home))
+  monkeypatch.setenv("USERPROFILE", str(tmp_home))
+  monkeypatch.setenv("LOCALAPPDATA", str(tmp_home / "AppData" / "Local"))
+  monkeypatch.setenv("APPDATA", str(tmp_home / "AppData" / "Roaming"))
+  monkeypatch.setenv("XDG_DATA_HOME", str(tmp_home / ".local" / "share"))
+  monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_home / ".cache"))
+
   tmp_plugins_dir = tmp_path / "pymol_plus_plugins"
   tmp_rc = tmp_path / "pymolpluginsrc.py"
   tmp_settings_ini = tmp_path / "settings.ini"

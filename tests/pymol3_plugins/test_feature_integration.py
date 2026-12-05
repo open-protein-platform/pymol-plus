@@ -72,6 +72,15 @@ def test_plugin_manager_menu_takeover_respects_gui_style(
   if qt.QtWidgets.QApplication.instance() is None:
     _APPLICATION.append(qt.QtWidgets.QApplication(["pymol3-feature-tests"]))
 
+  tmp_home = tmp_path / "home"
+  tmp_home.mkdir(parents=True, exist_ok=True)
+  monkeypatch.setenv("HOME", str(tmp_home))
+  monkeypatch.setenv("USERPROFILE", str(tmp_home))
+  monkeypatch.setenv("LOCALAPPDATA", str(tmp_home / "AppData" / "Local"))
+  monkeypatch.setenv("APPDATA", str(tmp_home / "AppData" / "Roaming"))
+  monkeypatch.setenv("XDG_DATA_HOME", str(tmp_home / ".local" / "share"))
+  monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_home / ".cache"))
+
   tmp_store = str(tmp_path / "settings.ini")
   monkeypatch.setattr(app, "_state", app._State())
   monkeypatch.setattr(app, "FEATURE_MODULES", ())

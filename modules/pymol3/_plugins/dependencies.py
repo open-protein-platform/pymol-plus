@@ -562,19 +562,20 @@ def _delete_dist_by_record(
   tmp_parent_dirs: set[pathlib.Path] = set()
 
   if tmp_record_file.is_file():
+    tmp_rel_paths: list[str] = []
     with tmp_record_file.open("r", encoding="utf-8", newline="") as tmp_handle:
       for tmp_row in csv.reader(tmp_handle):
-        if not tmp_row or not tmp_row[0].strip():
-          continue
-        tmp_rel = tmp_row[0].strip()
-        tmp_candidate = (tmp_root / tmp_rel).resolve()
-        if not (
-            tmp_candidate == tmp_root or tmp_candidate.is_relative_to(tmp_root)
-        ):
-          continue
-        if tmp_candidate.is_file() or tmp_candidate.is_symlink():
-          tmp_candidate.unlink(missing_ok=True)
-          tmp_parent_dirs.add(tmp_candidate.parent)
+        if tmp_row and tmp_row[0].strip():
+          tmp_rel_paths.append(tmp_row[0].strip())
+    for tmp_rel in tmp_rel_paths:
+      tmp_candidate = (tmp_root / tmp_rel).resolve()
+      if not (
+          tmp_candidate == tmp_root or tmp_candidate.is_relative_to(tmp_root)
+      ):
+        continue
+      if tmp_candidate.is_file() or tmp_candidate.is_symlink():
+        tmp_candidate.unlink(missing_ok=True)
+        tmp_parent_dirs.add(tmp_candidate.parent)
 
   if dist_info_dir.is_dir():
     shutil.rmtree(dist_info_dir, ignore_errors=True)

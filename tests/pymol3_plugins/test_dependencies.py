@@ -520,3 +520,74 @@ def test_shared_transitive_dependency_and_environment_markers(
 
   tmp_installer.cleanup_for_plugin("plug_b")
   assert not (tmp_packages / "shared_dep" / "__init__.py").exists()
+
+
+def test_delete_dist_by_record_closes_record_before_unlinking(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+  """Closes dist-info RECORD handle before unlinking files listed in it.
+
+  Args:
+    tmp_path: Pytest temporary directory.
+    monkeypatch: Pytest monkeypatch helper.
+  """
+  tmp_target = tmp_path / "plugin-packages" / "py3.13"
+  tmp_pkg_dir = tmp_target / "demo_pkg"
+  tmp_dist_info = tmp_target / "demo_pkg-1.0.0.dist-info"
+  tmp_pkg_dir.mkdir(parents=True)
+  tmp_dist_info.mkdir(parents=True)
+  (tmp_pkg_dir / "__init__.py").write_text("VALUE = 1\n", encoding="utf-8")
+  tmp_record_file = tmp_dist_info / "RECORD"
+  tmp_record_file.write_text(
+      "demo_pkg/__init__.py,,\n"
+      "demo_pkg-1.0.0.dist-info/RECORD,,\n",
+      encoding="utf-8",
+  )
+
+  tmp_orig_open = pathlib.Path.open
+  tmp_orig_unlink = pathlib.Path.unlink
+  tmp_opened_records: list[object] = []
+
+  def _tracking_open(self: pathlib.Path, *args: object, **kwargs: object):
+    """Tracks opened handle when reading the target RECORD file.
+
+    Args:
+      self: Path instance being opened.
+      *args: Positional arguments forwarded to Path.open.
+      **kwargs: Keyword arguments forwarded to Path.open.
+
+    Returns:
+      Opened file object.
+    """
+    tmp_handle = tmp_orig_open(self, *args, **kwargs)
+    if self == tmp_record_file:
+      tmp_opened_records.append(tmp_handle)
+    return tmp_handle
+
+  def _checked_unlink(
+      self: pathlib.Path, *args: object, **kwargs: object
+  ) -> None:
+    """Rejects unlinking RECORD while its file handle remains open.
+
+    Args:
+      self: Path instance being unlinked.
+      *args: Positional arguments forwarded to Path.unlink.
+      **kwargs: Keyword arguments forwarded to Path.unlink.
+
+    Raises:
+      PermissionError: When a handle to self is still open, mimicking Win32.
+    """
+    if self == tmp_record_file and any(
+        not getattr(tmp_handle, "closed", True)
+        for tmp_handle in tmp_opened_records
+    ):
+      raise PermissionError("RECORD handle still open during unlink")
+    tmp_orig_unlink(self, *args, **kwargs)
+
+  monkeypatch.setattr(pathlib.Path, "open", _tracking_open)
+  monkeypatch.setattr(pathlib.Path, "unlink", _checked_unlink)
+
+  dependencies._delete_dist_by_record(tmp_target, tmp_dist_info)
+  assert len(tmp_opened_records) == 1
+  assert not (tmp_pkg_dir / "__init__.py").exists()
+  assert not tmp_dist_info.exists()

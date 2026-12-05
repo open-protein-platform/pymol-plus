@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import pathlib
 import sys
+import tempfile
 from collections.abc import Mapping
 
 APP_DIR_NAME = "PyMOL-Open-Source"
@@ -41,16 +42,30 @@ def _resolve_env(env: Mapping[str, str] | None) -> Mapping[str, str]:
   return os.environ if env is None else env
 
 
-def _resolve_home(home: pathlib.Path | None) -> pathlib.Path:
-  """Returns home or pathlib.Path.home() when omitted.
+def _resolve_home(
+    home: pathlib.Path | None,
+    env: Mapping[str, str] | None = None,
+) -> pathlib.Path:
+  """Returns home or resolves the user home directory with sandbox fallbacks.
 
   Args:
     home: Optional home directory override for testing.
+    env: Optional environment variable mapping for fallback lookup.
 
   Returns:
     Resolved home directory path.
   """
-  return pathlib.Path.home() if home is None else home
+  if home is not None:
+    return home
+  try:
+    return pathlib.Path.home()
+  except RuntimeError:
+    tmp_env = _resolve_env(env)
+    for tmp_key in ("HOME", "USERPROFILE", "TEST_TMPDIR", "LOCALAPPDATA"):
+      tmp_value = tmp_env.get(tmp_key, "").strip()
+      if tmp_value:
+        return pathlib.Path(tmp_value)
+    return pathlib.Path(tempfile.gettempdir())
 
 
 def user_data_dir(
@@ -74,19 +89,27 @@ def user_data_dir(
   """
   tmp_platform = _resolve_platform(platform)
   tmp_env = _resolve_env(env)
-  tmp_home = _resolve_home(home)
   if tmp_platform == "win32":
     tmp_local = tmp_env.get("LOCALAPPDATA", "").strip()
     tmp_base = (
         pathlib.Path(tmp_local)
         if tmp_local
-        else tmp_home / "AppData" / "Local"
+        else _resolve_home(home, tmp_env) / "AppData" / "Local"
     )
     return tmp_base / APP_DIR_NAME
   if tmp_platform == "darwin":
-    return tmp_home / "Library" / "Application Support" / APP_DIR_NAME
+    return (
+        _resolve_home(home, tmp_env)
+        / "Library"
+        / "Application Support"
+        / APP_DIR_NAME
+    )
   tmp_xdg = tmp_env.get("XDG_DATA_HOME", "").strip()
-  tmp_base = pathlib.Path(tmp_xdg) if tmp_xdg else tmp_home / ".local" / "share"
+  tmp_base = (
+      pathlib.Path(tmp_xdg)
+      if tmp_xdg
+      else _resolve_home(home, tmp_env) / ".local" / "share"
+  )
   return tmp_base / APP_DIR_NAME
 
 
@@ -107,19 +130,22 @@ def user_cache_dir(
   """
   tmp_platform = _resolve_platform(platform)
   tmp_env = _resolve_env(env)
-  tmp_home = _resolve_home(home)
   if tmp_platform == "win32":
     tmp_local = tmp_env.get("LOCALAPPDATA", "").strip()
     tmp_base = (
         pathlib.Path(tmp_local)
         if tmp_local
-        else tmp_home / "AppData" / "Local"
+        else _resolve_home(home, tmp_env) / "AppData" / "Local"
     )
     return tmp_base / APP_DIR_NAME / "Cache"
   if tmp_platform == "darwin":
-    return tmp_home / "Library" / "Caches" / APP_DIR_NAME
+    return _resolve_home(home, tmp_env) / "Library" / "Caches" / APP_DIR_NAME
   tmp_xdg = tmp_env.get("XDG_CACHE_HOME", "").strip()
-  tmp_base = pathlib.Path(tmp_xdg) if tmp_xdg else tmp_home / ".cache"
+  tmp_base = (
+      pathlib.Path(tmp_xdg)
+      if tmp_xdg
+      else _resolve_home(home, tmp_env) / ".cache"
+  )
   return tmp_base / APP_DIR_NAME
 
 
@@ -231,12 +257,17 @@ def is_shared_pymol_dir(
   Returns:
     True when path lies in ~/.pymol or %APPDATA%\\pymol\\startup.
   """
-  tmp_home = _resolve_home(home)
   tmp_env = _resolve_env(env)
+  tmp_home = _resolve_home(home, tmp_env)
   try:
     tmp_resolved = path.expanduser().resolve()
-  except OSError:
-    tmp_resolved = pathlib.Path(os.path.abspath(os.path.expanduser(str(path))))
+  except (OSError, RuntimeError):
+    try:
+      tmp_resolved = pathlib.Path(
+          os.path.abspath(os.path.expanduser(str(path)))
+      )
+    except RuntimeError:
+      tmp_resolved = pathlib.Path(os.path.abspath(str(path)))
   tmp_candidates = [tmp_home / ".pymol"]
   tmp_appdata = tmp_env.get("APPDATA", "").strip()
   if tmp_appdata:
@@ -244,10 +275,13 @@ def is_shared_pymol_dir(
   for tmp_candidate in tmp_candidates:
     try:
       tmp_shared_root = tmp_candidate.expanduser().resolve()
-    except OSError:
-      tmp_shared_root = pathlib.Path(
-          os.path.abspath(os.path.expanduser(str(tmp_candidate)))
-      )
+    except (OSError, RuntimeError):
+      try:
+        tmp_shared_root = pathlib.Path(
+            os.path.abspath(os.path.expanduser(str(tmp_candidate)))
+        )
+      except RuntimeError:
+        tmp_shared_root = pathlib.Path(os.path.abspath(str(tmp_candidate)))
     if tmp_resolved == tmp_shared_root or tmp_resolved.is_relative_to(
         tmp_shared_root
     ):
