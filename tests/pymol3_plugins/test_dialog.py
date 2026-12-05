@@ -1519,7 +1519,7 @@ def test_select_all_empty_states_and_open_folder_ux(
   assert isinstance(tmp_settings_path, pathlib.Path)
 
   tmp_bundled = tmp_path / "empty_cat.json"
-  tmp_bundled.write_bytes(b'{"version": 1, "plugins": []}\n')
+  tmp_bundled.write_bytes(b'{"schema_version": 1, "plugins": []}\n')
 
   def _failing_opener(_request: object, timeout: float = 15.0) -> None:
     """Raises URLError to exercise immediate progress hide on refresh failure.
@@ -1613,12 +1613,13 @@ def test_batch_install_updates_live_status_and_items_incrementally(
       "def __init_plugin__(app=None):\n  pass\n", encoding="utf-8"
   )
   tmp_seen_statuses: list[str] = []
+  tmp_saw_escape_guard = [False]
   tmp_orig_execute = tmp_svc.execute_install
 
   def _wrapped_execute(
       plan: service.InstallPlan, **kwargs: object
   ) -> service.BatchInstallResult:
-    """Triggers a synthetic dependencies stage before executing plan.
+    """Exercises live status and Escape/close guard while install is active.
 
     Args:
       plan: Resolved InstallPlan.
@@ -1630,11 +1631,19 @@ def test_batch_install_updates_live_status_and_items_incrementally(
     tmp_on_progress = kwargs.get("on_progress")
     tmp_on_wait = kwargs.get("on_wait")
     assert callable(tmp_on_wait)
+    tmp_dialog = tmp_controller.active_confirm_dialog
+    assert tmp_dialog is not None
     if callable(tmp_on_progress):
       tmp_on_progress(0, len(plan.items), "live_one", "dependencies")
-      tmp_dialog = tmp_controller.active_confirm_dialog
-      assert tmp_dialog is not None
       tmp_seen_statuses.append(tmp_dialog.summary_label.text())
+    tmp_dialog.show()
+    tmp_dialog.reject()
+    tmp_saw_escape_guard[0] = (
+        tmp_dialog.isVisible() and plan.staging_dir.exists()
+    )
+    assert tmp_dialog.progress_cancel_button.isEnabled() is False
+    tmp_cancel_check = kwargs.get("cancel_check")
+    assert callable(tmp_cancel_check) and tmp_cancel_check() is True
     return tmp_orig_execute(plan, **kwargs)
 
   tmp_svc.execute_install = _wrapped_execute
@@ -1653,10 +1662,26 @@ def test_batch_install_updates_live_status_and_items_incrementally(
         "dependencies for live_one" in tmp_text
         for tmp_text in tmp_seen_statuses
     )
-    assert tmp_confirm.progress_list.count() == 1
-    assert tmp_confirm.progress_bar.value() == 1
-    assert "1 installed" in tmp_confirm.summary_label.text()
+    assert tmp_saw_escape_guard[0] is True
+    assert "cancelled" in tmp_confirm.summary_label.text().lower()
     tmp_confirm.progress_cancel_button.click()
+
+    tmp_svc.execute_install = tmp_orig_execute
+    tmp_controller.start_install_batch([str(tmp_plugin_one)])
+    tmp_confirm_two = tmp_controller.active_confirm_dialog
+    assert tmp_confirm_two is not None
+    tmp_confirm_two.install_button.click()
+    assert tmp_confirm_two.progress_list.count() == 1
+    assert tmp_confirm_two.progress_bar.value() == 1
+    assert "1 installed" in tmp_confirm_two.summary_label.text()
+    tmp_confirm_two.progress_cancel_button.click()
+
+    tmp_controller._on_show_info("live_one")
+    tmp_info_dialog = tmp_controller.active_info_dialog
+    assert tmp_info_dialog is not None
+    tmp_controller._apply_theme(_theme.LIGHT)
+    tmp_info_dialog.close()
+    assert tmp_controller.active_info_dialog is None
   finally:
     tmp_controller.cleanup()
     tmp_controller.view.close()

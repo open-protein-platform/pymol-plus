@@ -386,3 +386,137 @@ def test_service_rolls_back_and_marks_cancelled_during_dep_install(
   assert tmp_batch.results == ()
   assert ("cancel_dep", "dependencies") in tmp_stages
   assert not (tmp_reg.get_install_dir() / "cancel_dep").exists()
+
+
+def test_shared_transitive_dependency_and_environment_markers(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+  """Keeps shared transitive wheels across plugins and evaluates markers.
+
+  Args:
+    tmp_path: Pytest temporary directory.
+    monkeypatch: Pytest monkeypatch helper.
+  """
+  tmp_bundled = {"numpy": "2.5.4"}
+  assert (
+      dependencies.filter_requirements(
+          ['numpy<2.0; python_version < "3.0"'], tmp_bundled
+      )
+      == []
+  )
+  with pytest.raises(dependencies.DependencyConflictError):
+    dependencies.filter_requirements(
+        ['numpy<2.0; python_version >= "3.0"'], tmp_bundled
+    )
+
+  tmp_wheelhouse = tmp_path / "wheels"
+
+  def _build_wheel_with_requires(
+      dist_name: str,
+      version: str,
+      module_files: dict[str, bytes],
+      requires_dist: tuple[str, ...] = (),
+  ) -> pathlib.Path:
+    """Creates a pure wheel recording Requires-Dist metadata headers.
+
+    Args:
+      dist_name: Distribution name.
+      version: Version string.
+      module_files: Relative module paths to file bytes.
+      requires_dist: Optional Requires-Dist lines to include in METADATA.
+
+    Returns:
+      Generated wheel archive path.
+    """
+    tmp_wheelhouse.mkdir(parents=True, exist_ok=True)
+    tmp_dist_info = f"{dist_name}-{version}.dist-info"
+    tmp_meta_lines = [
+        "Metadata-Version: 2.1",
+        f"Name: {dist_name}",
+        f"Version: {version}",
+        *[f"Requires-Dist: {tmp_req}" for tmp_req in requires_dist],
+    ]
+    tmp_files = dict(module_files)
+    tmp_files[f"{tmp_dist_info}/METADATA"] = (
+        "\n".join(tmp_meta_lines) + "\n"
+    ).encode("utf-8")
+    tmp_files[f"{tmp_dist_info}/WHEEL"] = (
+        b"Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\n"
+        b"Tag: py3-none-any\n"
+    )
+    tmp_rows = [
+        _record_line(tmp_rel, tmp_data)
+        for tmp_rel, tmp_data in tmp_files.items()
+    ]
+    tmp_record = f"{tmp_dist_info}/RECORD"
+    tmp_rows.append(f"{tmp_record},,")
+    tmp_files[tmp_record] = ("\n".join(tmp_rows) + "\n").encode("utf-8")
+    tmp_whl = tmp_wheelhouse / f"{dist_name}-{version}-py3-none-any.whl"
+    with zipfile.ZipFile(tmp_whl, "w") as tmp_zf:
+      for tmp_rel, tmp_data in tmp_files.items():
+        tmp_zf.writestr(tmp_rel, tmp_data)
+    return tmp_whl
+
+  _build_wheel_with_requires(
+      "shared_dep",
+      "1.0.0",
+      {"shared_dep/__init__.py": b"SHARED = 1\n"},
+  )
+  _build_wheel_with_requires(
+      "pkg_a",
+      "1.0.0",
+      {"pkg_a/__init__.py": b"A = 1\n"},
+      requires_dist=("shared_dep>=1.0",),
+  )
+  _build_wheel_with_requires(
+      "pkg_b",
+      "1.0.0",
+      {"pkg_b/__init__.py": b"B = 1\n"},
+      requires_dist=(
+          "shared_dep>=1.0",
+          "optional_only>=1.0; extra == 'dev'",
+      ),
+  )
+
+  def _transitive_runner(command: list[str]) -> tuple[int, str, str]:
+    """Extracts requested wheels plus shared_dep into --target cleanly.
+
+    Args:
+      command: Pip invocation argv list.
+
+    Returns:
+      (returncode, stdout, stderr).
+    """
+    tmp_target = pathlib.Path(command[command.index("--target") + 1])
+    tmp_target.mkdir(parents=True, exist_ok=True)
+    tmp_base_runner = _offline_wheel_runner(tmp_wheelhouse)
+    tmp_code, tmp_out, tmp_error = tmp_base_runner(command)
+    if tmp_code != 0:
+      return tmp_code, tmp_out, tmp_error
+    if not (tmp_target / "shared_dep").exists():
+      tmp_shared_whl = tmp_wheelhouse / "shared_dep-1.0.0-py3-none-any.whl"
+      with zipfile.ZipFile(tmp_shared_whl, "r") as tmp_zf:
+        tmp_zf.extractall(tmp_target)
+    return 0, "Successfully installed", ""
+
+  tmp_packages = tmp_path / "plugin-packages" / "py3.13"
+  tmp_state = tmp_path / "plugin_dependencies.json"
+  monkeypatch.setattr(sys, "path", list(sys.path))
+
+  tmp_installer = dependencies.DependencyInstaller(
+      packages_dir=tmp_packages,
+      state_path=tmp_state,
+      bundled_getter=lambda: tmp_bundled,
+      pip_runner=_transitive_runner,
+  )
+  tmp_res_a = tmp_installer.install_for_plugin("plug_a", ["pkg_a>=1.0"])
+  assert "shared_dep" in tmp_res_a.installed_distributions
+  tmp_res_b = tmp_installer.install_for_plugin("plug_b", ["pkg_b>=1.0"])
+  assert "shared_dep" in tmp_res_b.installed_distributions
+
+  tmp_installer.cleanup_for_plugin("plug_a")
+  assert not (tmp_packages / "pkg_a" / "__init__.py").exists()
+  assert (tmp_packages / "shared_dep" / "__init__.py").is_file()
+
+  tmp_installer.cleanup_for_plugin("plug_b")
+  assert not (tmp_packages / "shared_dep" / "__init__.py").exists()

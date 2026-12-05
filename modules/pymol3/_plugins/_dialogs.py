@@ -16,6 +16,9 @@ from pymol3._plugins import service
 QtCore = pymol.Qt.QtCore
 """QtCore module from PyMOL's active Qt binding."""
 
+QtGui = pymol.Qt.QtGui
+"""QtGui module from PyMOL's active Qt binding."""
+
 QtWidgets = pymol.Qt.QtWidgets
 """QtWidgets module from PyMOL's active Qt binding."""
 
@@ -205,6 +208,33 @@ class BatchConfirmDialog(QtWidgets.QDialog):
     self.install_confirmed.emit()
     if not tmp_connected:
       self.accept()
+
+  def is_install_in_progress(self) -> bool:
+    """Returns True while the batch progress page is actively running.
+
+    Returns:
+      True when displaying progress before completion.
+    """
+    return self._stack.currentIndex() == 1 and not self._progress_done
+
+  def reject(self) -> None:
+    """Requests cancellation instead of dismissing while an install runs."""
+    if self.is_install_in_progress():
+      self._on_progress_button()
+      return
+    super().reject()
+
+  def closeEvent(self, event: QtGui.QCloseEvent) -> None:
+    """Ignores window close while an install runs and requests cancellation.
+
+    Args:
+      event: Qt close event.
+    """
+    if self.is_install_in_progress():
+      self._on_progress_button()
+      event.ignore()
+      return
+    super().closeEvent(event)
 
   def _on_progress_button(self) -> None:
     """Requests cancellation while running, or closes after completion."""
@@ -487,9 +517,19 @@ class PluginInfoDialog(QtWidgets.QDialog):
     )
     """Event filter routing child tooltips to _tooltip_popup."""
     self._tooltip_filter.install_on(self)
-    self.setStyleSheet(
-        _theme.build_plugin_manager_stylesheet(tmp_palette)
-    )
+    self.apply_theme(tmp_scheme)
+
+  def apply_theme(self, scheme: str) -> None:
+    """Applies the dark or light PyMOL+ stylesheet and refreshes scrollbars.
+
+    Args:
+      scheme: _theme.DARK or _theme.LIGHT.
+    """
+    tmp_palette = _theme.palette_for(scheme)
+    self.setStyleSheet(_theme.build_plugin_manager_stylesheet(tmp_palette))
+    self._tooltip_popup.apply_palette(tmp_palette)
+    for tmp_scrollbar in self._scrollbars:
+      tmp_scrollbar.apply_palette(tmp_palette)
 
 
 class ConfirmRemoveDialog(QtWidgets.QDialog):

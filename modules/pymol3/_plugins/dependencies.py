@@ -119,6 +119,68 @@ def _pad_versions(
   )
 
 
+_PY_VERSION_MARKER_RE = re.compile(
+    r"""^\s*python_version\s*(==|!=|>=|<=|>|<)\s*['"]([0-9.]+)['"]\s*$"""
+)
+"""Fallback regex matching simple PEP 508 python_version marker clauses."""
+
+_SYS_PLATFORM_MARKER_RE = re.compile(
+    r"""^\s*sys_platform\s*(==|!=)\s*['"]([^'"]+)['"]\s*$"""
+)
+"""Fallback regex matching simple PEP 508 sys_platform marker clauses."""
+
+_EXTRA_MARKER_RE = re.compile(r"\bextra\s*==")
+"""Regex detecting optional extra environment markers in Requires-Dist."""
+
+
+def _marker_applies(marker_expr: str) -> bool:
+  """Evaluates a PEP 508 environment marker string against this Python host.
+
+  Args:
+    marker_expr: Marker expression after semicolon in a requirement line.
+
+  Returns:
+    True when marker_expr applies on this interpreter with no extras.
+  """
+  tmp_cleaned = marker_expr.strip()
+  if not tmp_cleaned:
+    return True
+  try:
+    tmp_markers_mod = importlib.import_module("packaging.markers")
+    return bool(tmp_markers_mod.Marker(tmp_cleaned).evaluate())
+  except Exception:
+    pass
+
+  if _EXTRA_MARKER_RE.search(tmp_cleaned):
+    return False
+  tmp_py_match = _PY_VERSION_MARKER_RE.match(tmp_cleaned)
+  if tmp_py_match is not None:
+    tmp_op, tmp_rhs_str = tmp_py_match.groups()
+    tmp_current = sys.version_info[:2]
+    tmp_rhs = _pad_versions(
+        _version_tuple(tmp_rhs_str), tmp_current
+    )[0][:2]
+    if tmp_op == "==":
+      return tmp_current == tmp_rhs
+    if tmp_op == "!=":
+      return tmp_current != tmp_rhs
+    if tmp_op == ">=":
+      return tmp_current >= tmp_rhs
+    if tmp_op == "<=":
+      return tmp_current <= tmp_rhs
+    if tmp_op == ">":
+      return tmp_current > tmp_rhs
+    if tmp_op == "<":
+      return tmp_current < tmp_rhs
+  tmp_plat_match = _SYS_PLATFORM_MARKER_RE.match(tmp_cleaned)
+  if tmp_plat_match is not None:
+    tmp_op, tmp_target_plat = tmp_plat_match.groups()
+    if tmp_op == "==":
+      return sys.platform == tmp_target_plat
+    return sys.platform != tmp_target_plat
+  return True
+
+
 def _version_satisfies(installed_version: str, requirement: str) -> bool:
   """Checks whether installed_version satisfies PEP 440 specifier clauses.
 
@@ -214,6 +276,10 @@ def filter_requirements(
     tmp_req = tmp_raw.strip()
     if not tmp_req or tmp_req.startswith("#"):
       continue
+    if ";" in tmp_req:
+      tmp_marker = tmp_req.split(";", 1)[1].strip()
+      if tmp_marker and not _marker_applies(tmp_marker):
+        continue
     tmp_pkg_norm = normalize_dist_name(extract_requirement_name(tmp_req))
     tmp_entry = tmp_bundled_map.get(tmp_pkg_norm)
     if tmp_entry is None:
@@ -411,6 +477,75 @@ def _scan_target_distributions(
       tmp_raw_name = tmp_item.name[: -len(".dist-info")].split("-", 1)[0]
     tmp_found[normalize_dist_name(tmp_raw_name)] = (tmp_raw_name, tmp_item)
   return tmp_found
+
+
+def _read_dist_requires(metadata_path: pathlib.Path) -> tuple[str, ...]:
+  """Reads active normalized dependency names from a METADATA file.
+
+  Args:
+    metadata_path: Path to a distribution's METADATA file.
+
+  Returns:
+    Tuple of normalized distribution names listed in Requires-Dist headers.
+  """
+  if not metadata_path.is_file():
+    return ()
+  tmp_deps: list[str] = []
+  for tmp_line in metadata_path.read_text(
+      encoding="utf-8", errors="replace"
+  ).splitlines():
+    if tmp_line == "":
+      break
+    if not tmp_line.startswith("Requires-Dist:"):
+      continue
+    tmp_spec = tmp_line.split(":", 1)[1].strip()
+    if not tmp_spec:
+      continue
+    if ";" in tmp_spec:
+      tmp_marker = tmp_spec.split(";", 1)[1].strip()
+      if tmp_marker and not _marker_applies(tmp_marker):
+        continue
+    tmp_name = extract_requirement_name(tmp_spec)
+    if tmp_name:
+      tmp_deps.append(normalize_dist_name(tmp_name))
+  return tuple(tmp_deps)
+
+
+def _collect_recorded_distributions(
+    before: Mapping[str, tuple[str, pathlib.Path]],
+    after: Mapping[str, tuple[str, pathlib.Path]],
+    wanted_norms: set[str],
+) -> list[str]:
+  """Collects newly installed plus shared transitive distributions for plugin.
+
+  Args:
+    before: Distributions present in packages_dir before pip ran.
+    after: Distributions present in packages_dir after pip ran.
+    wanted_norms: Normalized direct requirement names for this plugin.
+
+  Returns:
+    Sorted list of canonical distribution names owed by this plugin.
+  """
+  tmp_recorded: list[str] = [
+      tmp_canon
+      for tmp_norm, (tmp_canon, _dir) in after.items()
+      if tmp_norm not in before
+  ]
+  tmp_queue = list(wanted_norms)
+  tmp_visited: set[str] = set()
+  while tmp_queue:
+    tmp_norm = tmp_queue.pop(0)
+    if tmp_norm in tmp_visited:
+      continue
+    tmp_visited.add(tmp_norm)
+    tmp_record = after.get(tmp_norm)
+    if tmp_record is None:
+      continue
+    tmp_recorded.append(tmp_record[0])
+    for tmp_dep_norm in _read_dist_requires(tmp_record[1] / "METADATA"):
+      if tmp_dep_norm in after and tmp_dep_norm not in tmp_visited:
+        tmp_queue.append(tmp_dep_norm)
+  return sorted(set(tmp_recorded))
 
 
 def _delete_dist_by_record(
@@ -637,13 +772,12 @@ class DependencyInstaller:
         normalize_dist_name(extract_requirement_name(tmp_req))
         for tmp_req in tmp_needed
     }
-    tmp_recorded: list[str] = []
-    for tmp_norm, (tmp_canon, _dir) in tmp_after.items():
-      if tmp_norm not in tmp_before or tmp_norm in tmp_wanted_norms:
-        tmp_recorded.append(tmp_canon)
+    tmp_recorded = _collect_recorded_distributions(
+        tmp_before, tmp_after, tmp_wanted_norms
+    )
 
     tmp_state = self._load_state()
-    tmp_state[plugin_name] = sorted(set(tmp_recorded))
+    tmp_state[plugin_name] = tmp_recorded
     self._save_state(tmp_state)
     ensure_packages_on_sys_path(self._packages_dir)
     importlib.invalidate_caches()

@@ -14,6 +14,7 @@ import re
 import shutil
 import stat
 import tarfile
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -615,9 +616,13 @@ def _parse_pymolwiki_title(url_or_title: str) -> str:
     if "title" in tmp_query and tmp_query["title"]:
       tmp_title = tmp_query["title"][0]
     elif "/index.php/" in tmp_parsed.path:
-      tmp_title = tmp_parsed.path.split("/index.php/", 1)[1]
+      tmp_title = urllib.parse.unquote(
+          tmp_parsed.path.split("/index.php/", 1)[1]
+      )
     elif tmp_parsed.path.strip("/"):
-      tmp_title = tmp_parsed.path.strip("/").rsplit("/", 1)[-1]
+      tmp_title = urllib.parse.unquote(
+          tmp_parsed.path.strip("/").rsplit("/", 1)[-1]
+      )
     else:
       raise SourceResolutionError(
           f"Could not parse PyMOLWiki URL: {url_or_title}"
@@ -939,10 +944,9 @@ def resolve_source(
     SourceResolutionError: Download, extraction, checksum, or validation fails.
   """
   staging_parent.mkdir(parents=True, exist_ok=True)
-  tmp_staging = staging_parent / f"stage_{abs(hash(str(source)))}"
-  if tmp_staging.exists():
-    shutil.rmtree(tmp_staging)
-  tmp_staging.mkdir(parents=True, exist_ok=True)
+  tmp_staging = pathlib.Path(
+      tempfile.mkdtemp(dir=str(staging_parent), prefix="stage_")
+  )
   tmp_raw = str(source).strip()
   tmp_kind = _classify_source(tmp_raw, source_kind_hint)
   tmp_sha = ""

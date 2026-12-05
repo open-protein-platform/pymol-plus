@@ -391,3 +391,34 @@ def test_resolve_github_archive_root_package_normalizes_name(
   assert tmp_resolved.name == "my_demo_plugin"
   assert tmp_resolved.is_package is True
   assert (tmp_resolved.staged_path / "widget.ui").is_file()
+
+
+def test_duplicate_resolve_source_isolation_and_percent_pymolwiki_url(
+    tmp_path: pathlib.Path,
+) -> None:
+  """Isolates repeated resolve_source staging and unquotes PyMOLWiki paths.
+
+  Args:
+    tmp_path: Pytest temporary directory.
+  """
+  tmp_local = tmp_path / "dup_plug.py"
+  tmp_local.write_text("# Version: 1.0\n", encoding="utf-8")
+  tmp_parent = tmp_path / "batch_stage"
+  tmp_first = sources.resolve_source(tmp_local, tmp_parent)
+  tmp_second = sources.resolve_source(tmp_local, tmp_parent)
+  assert tmp_first.staged_path != tmp_second.staged_path
+  assert tmp_first.staged_path.is_file()
+  assert tmp_second.staged_path.is_file()
+
+  tmp_routes = {
+      "https://pymolwiki.org/index.php?title=My_Tool&action=raw": (
+          b"<source lang='python'>\n# Version: 1.1\n</source>"
+      ),
+  }
+  tmp_wiki = sources.resolve_source(
+      "https://pymolwiki.org/index.php/My%20Tool",
+      tmp_parent,
+      opener=_make_opener(tmp_routes),
+  )
+  assert tmp_wiki.name == "My_Tool"
+  assert tmp_wiki.version == "1.1"

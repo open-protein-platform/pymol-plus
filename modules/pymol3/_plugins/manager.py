@@ -210,6 +210,10 @@ class PluginManagerViewController(QtCore.QObject):
     """Active removal confirmation dialog, if open."""
     self._active_plan: service.InstallPlan | None = None
     """Plan currently shown in _active_confirm_dialog."""
+    self._install_in_progress: bool = False
+    """True while execute_install is running synchronously on GUI thread."""
+    self._install_cancel_callback: Callable[[], None] | None = None
+    """Callback requesting cancellation of the active batch install."""
     self._worker_thread: QtCore.QThread | None = None
     """Background resolution thread, if active."""
     self._worker: _ResolveWorker | None = None
@@ -439,6 +443,8 @@ class PluginManagerViewController(QtCore.QObject):
     self._view.apply_theme(scheme)
     if self._active_confirm_dialog is not None:
       self._active_confirm_dialog.apply_theme(scheme)
+    if self._active_info_dialog is not None:
+      self._active_info_dialog.apply_theme(scheme)
     if self._active_remove_dialog is not None:
       self._active_remove_dialog.apply_theme(scheme)
 
@@ -499,6 +505,10 @@ class PluginManagerViewController(QtCore.QObject):
       self._catalog_thread.wait(3000)
       self._catalog_thread = None
       self._catalog_worker = None
+    if self._install_in_progress:
+      if self._install_cancel_callback is not None:
+        self._install_cancel_callback()
+      return
     if self._active_plan is not None:
       self._active_plan.cleanup()
       self._active_plan = None
@@ -619,6 +629,12 @@ class PluginManagerViewController(QtCore.QObject):
     Args:
       plan: Resolved InstallPlan.
     """
+    tmp_sender = self.sender()
+    if (
+        isinstance(tmp_sender, _ResolveWorker)
+        and tmp_sender is not self._worker
+    ):
+      return
     self._worker_thread = None
     self._worker = None
     if isinstance(plan, service.InstallPlan):
@@ -630,6 +646,12 @@ class PluginManagerViewController(QtCore.QObject):
     Args:
       error_text: Error string emitted by _ResolveWorker.
     """
+    tmp_sender = self.sender()
+    if (
+        isinstance(tmp_sender, _ResolveWorker)
+        and tmp_sender is not self._worker
+    ):
+      return
     self._worker_thread = None
     self._worker = None
     self._view.show_notice(f"Could not prepare plugin install: {error_text}")
@@ -657,6 +679,10 @@ class PluginManagerViewController(QtCore.QObject):
 
   def _on_confirm_rejected(self) -> None:
     """Cleans up staged files when the confirmation sheet is cancelled."""
+    if self._install_in_progress:
+      if self._install_cancel_callback is not None:
+        self._install_cancel_callback()
+      return
     if self._active_plan is not None:
       self._active_plan.cleanup()
       self._active_plan = None
@@ -689,9 +715,9 @@ class PluginManagerViewController(QtCore.QObject):
       return
 
     tmp_cancelled = [False]
-    tmp_dialog.cancel_requested.connect(
-        lambda: tmp_cancelled.__setitem__(0, True)
-    )
+    self._install_in_progress = True
+    self._install_cancel_callback = lambda: tmp_cancelled.__setitem__(0, True)
+    tmp_dialog.cancel_requested.connect(self._install_cancel_callback)
     tmp_dialog.switch_to_progress(len(tmp_plan.items))
 
     def _on_progress(
@@ -722,13 +748,17 @@ class PluginManagerViewController(QtCore.QObject):
       tmp_dialog.append_progress(item_result)
       QtCore.QCoreApplication.processEvents()
 
-    tmp_result = self._service.execute_install(
-        tmp_plan,
-        on_progress=_on_progress,
-        on_wait=QtCore.QCoreApplication.processEvents,
-        on_item_done=_on_item_done,
-        cancel_check=lambda: tmp_cancelled[0],
-    )
+    try:
+      tmp_result = self._service.execute_install(
+          tmp_plan,
+          on_progress=_on_progress,
+          on_wait=QtCore.QCoreApplication.processEvents,
+          on_item_done=_on_item_done,
+          cancel_check=lambda: tmp_cancelled[0],
+      )
+    finally:
+      self._install_in_progress = False
+      self._install_cancel_callback = None
     self._active_plan = None
     if tmp_dialog.progress_list.count() == 0:
       for tmp_item_res in tmp_result.results:
@@ -801,6 +831,14 @@ class PluginManagerViewController(QtCore.QObject):
     self._service.set_autoload_batch([name], enabled)
     self.refresh()
 
+  def _on_info_finished(self) -> None:
+    """Clears active_info_dialog reference once PluginInfoDialog closes."""
+    if (
+        self._active_info_dialog is not None
+        and self.sender() is self._active_info_dialog
+    ):
+      self._active_info_dialog = None
+
   def _on_show_info(self, name: str) -> None:
     """Opens PluginInfoDialog for name.
 
@@ -814,6 +852,7 @@ class PluginManagerViewController(QtCore.QObject):
         tmp_plugin, parent=self._view, scheme=self._view._scheme
     )
     self._active_info_dialog = tmp_dialog
+    tmp_dialog.finished.connect(self._on_info_finished)
     tmp_dialog.setWindowModality(QtCore.Qt.WindowModality.WindowModal)
     tmp_dialog.open()
 
@@ -891,6 +930,7 @@ class PluginManagerViewController(QtCore.QObject):
     tmp_worker.finished.connect(tmp_thread.quit)
     tmp_worker.failed.connect(tmp_thread.quit)
     tmp_thread.finished.connect(tmp_worker.deleteLater)
+    tmp_thread.finished.connect(tmp_thread.deleteLater)
     self._catalog_thread = tmp_thread
     self._catalog_worker = tmp_worker
     tmp_thread.start()
@@ -903,6 +943,12 @@ class PluginManagerViewController(QtCore.QObject):
     Args:
       snapshot: Loaded CatalogSnapshot from catalog client.
     """
+    tmp_sender = self.sender()
+    if (
+        isinstance(tmp_sender, _CatalogRefreshWorker)
+        and tmp_sender is not self._catalog_worker
+    ):
+      return
     self._catalog_thread = None
     self._catalog_worker = None
     self._catalog_snapshot = snapshot
@@ -929,6 +975,12 @@ class PluginManagerViewController(QtCore.QObject):
     Args:
       message: Human-readable catalog refresh error description.
     """
+    tmp_sender = self.sender()
+    if (
+        isinstance(tmp_sender, _CatalogRefreshWorker)
+        and tmp_sender is not self._catalog_worker
+    ):
+      return
     self._catalog_thread = None
     self._catalog_worker = None
     self._view.set_catalog_refreshing(False, linger_ms=0)

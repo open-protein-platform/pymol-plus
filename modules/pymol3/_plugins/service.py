@@ -266,6 +266,9 @@ def _atomic_copy_payload(
 
   try:
     if resolved.is_package:
+      tmp_old_file = install_dir / f"{resolved.name}.py"
+      if tmp_old_file.exists() or tmp_old_file.is_symlink():
+        tracker._delete_plugin_files(str(tmp_old_file))
       shutil.copytree(
           resolved.staged_path,
           tmp_stage_copy,
@@ -274,12 +277,19 @@ def _atomic_copy_payload(
       if tmp_target.exists():
         shutil.rmtree(tmp_target)
       os.replace(tmp_stage_copy, tmp_target)
+      tracker._clear_plugin_bytecode(str(tmp_target / "__init__.py"))
       return tmp_target / "__init__.py"
 
+    tmp_old_dir = install_dir / resolved.name
+    if tmp_old_dir.is_dir():
+      tracker._delete_plugin_files(str(tmp_old_dir / "__init__.py"))
+      if tmp_old_dir.exists():
+        shutil.rmtree(tmp_old_dir, ignore_errors=True)
     shutil.copy2(resolved.staged_path, tmp_stage_copy)
     if tmp_target.exists():
       tmp_target.unlink()
     os.replace(tmp_stage_copy, tmp_target)
+    tracker._clear_plugin_bytecode(str(tmp_target))
     return tmp_target
   finally:
     if tmp_stage_copy.exists():

@@ -381,3 +381,61 @@ def test_uninstall_batch_restart_pending_autoload_and_export_import(
     assert tmp_after["local_only"].status == "restart_pending"
   finally:
     tmp_svc.tracker.uninstall_hooks()
+
+
+def test_reinstall_switches_cleanly_between_file_and_package_layouts(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+  """Replacing <name>.py with <name>/ or vice versa leaves no stale sibling.
+
+  Args:
+    monkeypatch: Pytest monkeypatch helper.
+    tmp_path: Pytest temporary directory.
+  """
+  tmp_svc, tmp_install_dir = _make_service(monkeypatch, tmp_path)
+  try:
+    tmp_file_v1 = tmp_path / "src_file" / "morph_plug.py"
+    tmp_file_v1.parent.mkdir(parents=True)
+    tmp_file_v1.write_text(
+        "# Version: 1.0\n"
+        "from pymol import cmd\n"
+        "def __init_plugin__(app=None):\n"
+        "  cmd.extend('morph_ver', lambda: 'single_v1')\n",
+        encoding="utf-8",
+    )
+    tmp_res_v1 = tmp_svc.execute_install(tmp_svc.plan_install([tmp_file_v1]))
+    assert tmp_res_v1.results[0].ok is True
+    assert (tmp_install_dir / "morph_plug.py").is_file()
+    assert pymol.cmd.keyword["morph_ver"][0]() == "single_v1"
+
+    tmp_pkg_v2 = tmp_path / "src_pkg" / "morph_plug"
+    tmp_pkg_v2.mkdir(parents=True)
+    (tmp_pkg_v2 / "__init__.py").write_text(
+        "# Version: 2.0\n"
+        "from pymol import cmd\n"
+        "def __init_plugin__(app=None):\n"
+        "  cmd.extend('morph_ver', lambda: 'package_v2')\n",
+        encoding="utf-8",
+    )
+    tmp_res_v2 = tmp_svc.execute_install(tmp_svc.plan_install([tmp_pkg_v2]))
+    assert tmp_res_v2.results[0].ok is True
+    assert (tmp_install_dir / "morph_plug" / "__init__.py").is_file()
+    assert not (tmp_install_dir / "morph_plug.py").exists()
+    assert pymol.cmd.keyword["morph_ver"][0]() == "package_v2"
+
+    tmp_file_v3 = tmp_path / "src_file_v3" / "morph_plug.py"
+    tmp_file_v3.parent.mkdir(parents=True)
+    tmp_file_v3.write_text(
+        "# Version: 3.0\n"
+        "from pymol import cmd\n"
+        "def __init_plugin__(app=None):\n"
+        "  cmd.extend('morph_ver', lambda: 'single_v3')\n",
+        encoding="utf-8",
+    )
+    tmp_res_v3 = tmp_svc.execute_install(tmp_svc.plan_install([tmp_file_v3]))
+    assert tmp_res_v3.results[0].ok is True
+    assert (tmp_install_dir / "morph_plug.py").is_file()
+    assert not (tmp_install_dir / "morph_plug").exists()
+    assert pymol.cmd.keyword["morph_ver"][0]() == "single_v3"
+  finally:
+    tmp_svc.tracker.uninstall_hooks()
