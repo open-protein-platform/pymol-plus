@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
+# Author: Hannah Kullik
 """Runtime plugin load tracker and restart-free uninstaller."""
 
 from __future__ import annotations

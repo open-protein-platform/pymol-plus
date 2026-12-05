@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
+# Author: Hannah Kullik
 """Qt views and supporting dialogs for the PyMOL+ Plugin Manager."""
 
 from __future__ import annotations

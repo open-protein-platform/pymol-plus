@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
+# Author: Hannah Kullik
 """Dialog-free batch install, uninstall, and plugin-list service."""
 
 from __future__ import annotations

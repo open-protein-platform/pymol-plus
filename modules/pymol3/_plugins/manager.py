@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
+# Author: Hannah Kullik
 """Controller wiring PluginManagerView, background resolution, and service."""
 
 from __future__ import annotations

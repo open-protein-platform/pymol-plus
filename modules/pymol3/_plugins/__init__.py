@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
+# Author: Hannah Kullik
 """PyMOL+ Plugin Manager feature registration.
 
 Importing this module registers the feature with pymol3.app without

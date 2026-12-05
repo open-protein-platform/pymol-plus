@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
+# Author: Hannah Kullik
 """Source resolution, safe archive extraction, and remote plugin fetchers."""
 
 from __future__ import annotations

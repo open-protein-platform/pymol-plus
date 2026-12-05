@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
+# Author: Hannah Kullik
 """Tests for vector icons and the Plugin Manager theme stylesheet."""
 
 from __future__ import annotations

@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
+# Author: Hannah Kullik
 """Shared semantic Dark/Light theme tokens and scoped stylesheets for PyMOL+."""
 
 from __future__ import annotations

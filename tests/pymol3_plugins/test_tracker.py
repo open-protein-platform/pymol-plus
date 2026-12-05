@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
+# Author: Hannah Kullik
 """Tests for plugin load tracking, startup-path hooks, and live uninstall."""
 
 from __future__ import annotations

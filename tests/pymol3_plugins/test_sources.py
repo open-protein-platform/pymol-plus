@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
+# Author: Hannah Kullik
 """Tests for plugin source resolution, PyMOLWiki/GitHub fetching, and safety."""
 
 from __future__ import annotations

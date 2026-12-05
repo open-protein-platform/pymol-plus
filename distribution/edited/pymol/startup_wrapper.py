@@ -1,3 +1,4 @@
+# Authors: Martin Urban, Hannah Kullik
 import importlib
 import os
 import sys

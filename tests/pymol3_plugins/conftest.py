@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
+# Author: Hannah Kullik
 """Opt-in Qt and isolated plugin-system fixtures for Plugin Manager tests."""
 
 from __future__ import annotations

@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
+# Author: Hannah Kullik
 """Offscreen Qt tests for PluginManagerView, Controller, and dialogs."""
 
 from __future__ import annotations

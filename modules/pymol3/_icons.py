@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
+# Author: Hannah Kullik
 """Resolution-independent QPainter vector icons for PyMOL+ panels."""
 
 from __future__ import annotations

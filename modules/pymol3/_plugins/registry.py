@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
+# Author: Hannah Kullik
 """Persistent provenance, settings, and deferred cleanup store for plugins."""
 
 from __future__ import annotations

@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
+# Author: Hannah Kullik
 """Integration tests for pymol3._plugins feature registration and GUI switch."""
 
 from __future__ import annotations

@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
+# Authors: Martin Urban, Hannah Kullik
 """The switch between PyMOL+'s new GUI and PyMOL's classic GUI.
 
 The PyMOL+ GUI features register here; the app's Qt GUI calls ``start``

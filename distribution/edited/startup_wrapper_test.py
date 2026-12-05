@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
+# Authors: Martin Urban, Hannah Kullik
 """startup_wrapper turns --new-gui and --classic-gui into PYMOL_PLUS_GUI.
 
 PyMOL itself must never receive the two options: it ends its own

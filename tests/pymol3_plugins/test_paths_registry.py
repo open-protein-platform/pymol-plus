@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
+# Author: Hannah Kullik
 """Tests for PyMOL+ plugin paths and provenance registry."""
 
 from __future__ import annotations

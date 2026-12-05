@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
+# Author: Hannah Kullik
 """Per-OS user-data, cache, plugin, and package paths for PyMOL+.
 
 All paths derive purely from the Python standard library so both the app's

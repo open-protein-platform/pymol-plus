@@ -1,3 +1,4 @@
+# Authors: Martin Urban, Hannah Kullik
 """Runs pytest on the tests beside this file; extra arguments go to pytest.
 
     bazel test //tests                                # all tests
