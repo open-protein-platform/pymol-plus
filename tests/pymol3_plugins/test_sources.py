@@ -357,3 +357,37 @@ def test_resolve_github_release_fallback_blob_and_sha256(
         expected_sha256="0" * 64,
         opener=tmp_opener,
     )
+
+
+def test_resolve_github_archive_root_package_normalizes_name(
+    tmp_path: pathlib.Path,
+) -> None:
+  """Normalizes hyphenated GitHub archive wrapper directory package names.
+
+  Args:
+    tmp_path: Pytest temporary directory.
+  """
+  tmp_demo_zip = _zip_bytes(
+      {
+          "my-demo-plugin-7ed305eab4c9381a/__init__.py": (
+              b"# Version: 1.0\ndef __init_plugin__(app=None):\n  pass\n"
+          ),
+          "my-demo-plugin-7ed305eab4c9381a/widget.ui": b"<ui/>\n",
+      }
+  )
+  tmp_sha = hashlib.sha256(tmp_demo_zip).hexdigest()
+  tmp_url = (
+      "https://github.com/org/my-demo-plugin/archive/"
+      "7ed305eab4c9381a.zip"
+  )
+  tmp_opener = _make_opener({tmp_url: tmp_demo_zip})
+  tmp_resolved = sources.resolve_source(
+      tmp_url,
+      tmp_path / "stage_norm",
+      expected_sha256=tmp_sha,
+      source_kind_hint="github",
+      opener=tmp_opener,
+  )
+  assert tmp_resolved.name == "my_demo_plugin"
+  assert tmp_resolved.is_package is True
+  assert (tmp_resolved.staged_path / "widget.ui").is_file()

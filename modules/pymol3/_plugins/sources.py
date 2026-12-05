@@ -52,6 +52,12 @@ _PYMOLWIKI_REDIRECT_RE = re.compile(
 _NAME_PREFIX_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)")
 """Regex extracting a leading Python identifier from a versioned filename."""
 
+_ARCHIVE_SUFFIX_RE = re.compile(
+    r"(?:-[0-9a-f]{7,40}|-v?\d+(?:\.\d+)*|-(?:main|master))$",
+    re.IGNORECASE,
+)
+"""Regex stripping trailing GitHub archive commit, tag, or branch suffixes."""
+
 
 class SourceResolutionError(Exception):
   """Raised when a plugin source cannot be fetched, unpacked, or validated."""
@@ -135,6 +141,26 @@ def _derive_name_from_stem(stem: str) -> str:
         f"Invalid plugin module name derived from {stem!r}."
     )
   return validate_plugin_name(tmp_match.group(1))
+
+
+def _sanitize_package_name(raw_name: str, fallback_name: str = "") -> str:
+  """Derives a valid Python package name from an archive directory name.
+
+  Args:
+    raw_name: Extracted directory name (for example repo-name-abcdef1234).
+    fallback_name: Optional explicit module name override.
+
+  Returns:
+    Validated Python identifier module name.
+
+  Raises:
+    SourceResolutionError: Derived name is not a valid Python identifier.
+  """
+  if fallback_name.strip():
+    return validate_plugin_name(fallback_name)
+  tmp_stripped = _ARCHIVE_SUFFIX_RE.sub("", raw_name.strip())
+  tmp_normalized = re.sub(r"[-.\s]+", "_", tmp_stripped).strip("_")
+  return validate_plugin_name(tmp_normalized)
 
 
 def _ensure_within_root(
@@ -364,7 +390,7 @@ def locate_plugin_in_tree(
     SourceResolutionError: No unambiguous plugin payload is found.
   """
   if (root_dir / "__init__.py").is_file():
-    tmp_name = validate_plugin_name(fallback_name or root_dir.name)
+    tmp_name = _sanitize_package_name(root_dir.name, fallback_name)
     return (
         tmp_name,
         root_dir,
@@ -379,7 +405,7 @@ def locate_plugin_in_tree(
   ]
   if len(tmp_direct_pkgs) == 1:
     tmp_pkg = tmp_direct_pkgs[0]
-    tmp_name = validate_plugin_name(tmp_pkg.name)
+    tmp_name = _sanitize_package_name(tmp_pkg.name)
     return tmp_name, tmp_pkg, True, _gather_requirements(root_dir, tmp_pkg)
   if len(tmp_direct_pkgs) > 1:
     raise SourceResolutionError(
@@ -972,7 +998,7 @@ def resolve_source(
       tmp_reqs: tuple[str, ...] = ()
       tmp_entry = tmp_scan_target
     else:
-      tmp_fallback = (
+      tmp_fallback = catalog_name or (
           pathlib.Path(tmp_raw).name if not tmp_raw.startswith("http") else ""
       )
       tmp_name, tmp_staged_path, tmp_is_pkg, tmp_reqs = locate_plugin_in_tree(

@@ -118,6 +118,7 @@ app_bundle(
         "//distribution/edited:pmg_qt/pymol_gl_widget.py": "pmg_qt/pymol_gl_widget.py",
         "//distribution/edited:pmg_qt/pymol_qt_gui.py": "pmg_qt/pymol_qt_gui.py",
         "//distribution/edited:pymol/startup_wrapper.py": "pymol/startup_wrapper.py",
+        "//distribution/plugin_catalog:catalog.json": "pymol3/_plugins/catalog.json",
         "//distribution:alternative_design/alt_logo.png": "pymol/data/pymol/icons/alt_logo.png",
     } | select({
         "@platforms//os:windows": {"//distribution:os_specific/windows/splash.png": "pymol/data/pymol/splash.png"},

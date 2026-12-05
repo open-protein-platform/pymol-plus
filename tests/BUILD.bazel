@@ -37,6 +37,7 @@ py_test(
     size = "medium",
     srcs = ["pytest_main.py"],
     data = [
+        "//distribution/plugin_catalog:catalog.json",
         "//modules/chempy:champ_extension_for_run",
         "//modules/pymol:cmd_extension_for_run",
         "//modules/pymol:runtime_data_for_run",
@@ -68,6 +69,7 @@ py_test(
     size = "medium",
     srcs = ["pytest_main.py"],
     data = [
+        "//distribution/plugin_catalog:catalog.json",
         "//modules/chempy:champ_extension_for_run",
         "//modules/pymol:cmd_extension_for_run",
         "//modules/pymol:runtime_data_for_run",
