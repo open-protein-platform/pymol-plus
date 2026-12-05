@@ -192,6 +192,27 @@ def registry_file(
   )
 
 
+def catalog_cache_file(
+    platform: str | None = None,
+    env: Mapping[str, str] | None = None,
+    home: pathlib.Path | None = None,
+) -> pathlib.Path:
+  """Returns the cache path storing the fetched remote plugin catalog JSON.
+
+  Args:
+    platform: Optional sys.platform override.
+    env: Optional environment variable mapping override.
+    home: Optional user home directory override.
+
+  Returns:
+    Path to <user_cache_dir>/plugin_catalog.json.
+  """
+  return (
+      user_cache_dir(platform=platform, env=env, home=home)
+      / "plugin_catalog.json"
+  )
+
+
 def is_shared_pymol_dir(
     path: pathlib.Path,
     env: Mapping[str, str] | None = None,

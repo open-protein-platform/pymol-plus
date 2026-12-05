@@ -16,6 +16,7 @@ from collections.abc import Sequence
 import pymol.plugins
 from pmg_tk import startup
 from pymol.plugins import installation
+from pymol3._plugins import catalog
 from pymol3._plugins import paths
 from pymol3._plugins import registry
 from pymol3._plugins import sources
@@ -50,6 +51,7 @@ class PluginStatusEntry:
     restart_reasons: Pending cleanup reasons when status is
       "restart_pending".
     catalog_name: Catalog entry identifier if installed from the catalog.
+    update_available_version: Newer catalog version string if available.
   """
 
   name: str
@@ -64,6 +66,7 @@ class PluginStatusEntry:
   load_error: str | None = None
   restart_reasons: tuple[str, ...] = ()
   catalog_name: str = ""
+  update_available_version: str = ""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -177,10 +180,16 @@ class ParsedPluginList:
   Attributes:
     installable_sources: Remote/catalog sources ready for batch install.
     skipped_local: Names of local-only plugins that cannot be reinstalled.
+    source_hints: Optional resolution hints keyed by installable source URL.
+    catalog_entries: Matched CatalogEntry objects referenced in the list.
   """
 
   installable_sources: tuple[str, ...]
   skipped_local: tuple[str, ...]
+  source_hints: dict[str, dict[str, object]] = dataclasses.field(
+      default_factory=dict
+  )
+  catalog_entries: tuple[catalog.CatalogEntry, ...] = ()
 
 
 def _shared_folder_note(install_dir: pathlib.Path) -> str | None:
@@ -287,13 +296,15 @@ class PluginService:
       plugin_registry: registry.PluginRegistry | None = None,
       plugin_tracker: tracker.PluginTracker | None = None,
       opener: Callable[..., object] | None = None,
+      catalog_client: catalog.CatalogClient | None = None,
   ) -> None:
-    """Initializes the service with registry, runtime tracker, and URL opener.
+    """Initializes the service with registry, tracker, opener, and catalog.
 
     Args:
       plugin_registry: Optional provenance/settings registry.
       plugin_tracker: Optional load tracker / uninstaller.
       opener: Optional mockable urlopen callable for network requests.
+      catalog_client: Optional curated CatalogClient.
     """
     self._registry = (
         registry.PluginRegistry()
@@ -309,6 +320,12 @@ class PluginService:
     """Runtime load tracker and live uninstaller."""
     self._opener = opener
     """Optional custom URL opener for tests."""
+    self._catalog_client = (
+        catalog.CatalogClient(opener=opener)
+        if catalog_client is None
+        else catalog_client
+    )
+    """Curated catalog client with caching and offline fallback."""
     self._restart_pending: dict[str, PluginStatusEntry] = {}
     """Plugins removed this session that still await an app restart."""
 
@@ -321,6 +338,28 @@ class PluginService:
   def tracker(self) -> tracker.PluginTracker:
     """Underlying PluginTracker instance."""
     return self._tracker
+
+  @property
+  def catalog_client(self) -> catalog.CatalogClient:
+    """Underlying curated CatalogClient instance."""
+    return self._catalog_client
+
+  def load_catalog(
+      self, force_refresh: bool = False, allow_network: bool = True
+  ) -> catalog.CatalogSnapshot:
+    """Loads the curated catalog from cache, HTTPS remote, or offline copy.
+
+    Args:
+      force_refresh: Bypass TTL cache when True.
+      allow_network: Permit remote HTTPS fetch when True.
+
+    Returns:
+      CatalogSnapshot describing entries and offline/cache provenance.
+    """
+    tmp_url = self._registry.load().catalog_url
+    return self._catalog_client.load(
+        tmp_url, force_refresh=force_refresh, allow_network=allow_network
+    )
 
   def get_install_dir(self) -> pathlib.Path:
     """Returns the currently configured target directory for new plugins.
@@ -392,8 +431,14 @@ class PluginService:
     """
     return pymol.plugins.plugins.get(name)
 
-  def list_installed(self) -> list[PluginStatusEntry]:
+  def list_installed(
+      self,
+      catalog_entries: Sequence[catalog.CatalogEntry] = (),
+  ) -> list[PluginStatusEntry]:
     """Returns sorted status rows for active and restart-pending plugins.
+
+    Args:
+      catalog_entries: Optional catalog entries to detect available updates.
 
     Returns:
       List of PluginStatusEntry rows sorted case-insensitively by name.
@@ -404,6 +449,9 @@ class PluginService:
       tmp_default_resolved = tmp_default_dir.resolve()
     except OSError:
       tmp_default_resolved = tmp_default_dir
+    tmp_catalog_map = {
+        tmp_entry.name: tmp_entry for tmp_entry in catalog_entries
+    }
 
     tmp_entries: dict[str, PluginStatusEntry] = dict(self._restart_pending)
     for tmp_name, tmp_plugin in pymol.plugins.plugins.items():
@@ -442,6 +490,15 @@ class PluginService:
       tmp_catalog_name = (
           tmp_record.catalog_name if tmp_record is not None else ""
       )
+      tmp_update_version = ""
+      tmp_cat_key = tmp_catalog_name or (
+          tmp_name if tmp_source_kind == "catalog" else ""
+      )
+      tmp_cat_entry = tmp_catalog_map.get(tmp_cat_key)
+      if tmp_cat_entry is not None and catalog.is_update_available(
+          tmp_version, tmp_cat_entry.version
+      ):
+        tmp_update_version = tmp_cat_entry.version
       tmp_entries[tmp_name] = PluginStatusEntry(
           name=tmp_name,
           version=tmp_version,
@@ -454,9 +511,66 @@ class PluginService:
           loaded=bool(tmp_plugin.loaded),
           load_error=tmp_error,
           catalog_name=tmp_catalog_name,
+          update_available_version=tmp_update_version,
       )
 
     return sorted(tmp_entries.values(), key=lambda tmp_e: tmp_e.name.lower())
+
+  def find_updates(
+      self, catalog_entries: Sequence[catalog.CatalogEntry]
+  ) -> list[catalog.CatalogEntry]:
+    """Returns catalog entries offering updates for installed plugins.
+
+    Args:
+      catalog_entries: Available curated catalog entries.
+
+    Returns:
+      List of CatalogEntry objects whose version exceeds installed versions.
+    """
+    tmp_catalog_map = {
+        tmp_entry.name: tmp_entry for tmp_entry in catalog_entries
+    }
+    tmp_updates: list[catalog.CatalogEntry] = []
+    for tmp_row in self.list_installed(catalog_entries=catalog_entries):
+      if (
+          tmp_row.status == "restart_pending"
+          or not tmp_row.update_available_version
+      ):
+        continue
+      tmp_key = tmp_row.catalog_name or tmp_row.name
+      tmp_entry = tmp_catalog_map.get(tmp_key)
+      if tmp_entry is not None:
+        tmp_updates.append(tmp_entry)
+    return tmp_updates
+
+  def plan_catalog_install(
+      self,
+      entries: Sequence[catalog.CatalogEntry],
+      install_dir: pathlib.Path | None = None,
+  ) -> InstallPlan:
+    """Stages and verifies curated catalog entries for batch confirmation.
+
+    Args:
+      entries: Selected CatalogEntry objects.
+      install_dir: Optional target folder override.
+
+    Returns:
+      Prepared InstallPlan with SHA-256 verification and requirements.
+    """
+    tmp_hints: dict[str, dict[str, object]] = {}
+    tmp_sources: list[str] = []
+    for tmp_entry in entries:
+      tmp_sources.append(tmp_entry.url)
+      tmp_hints[tmp_entry.url] = {
+          "expected_sha256": tmp_entry.sha256,
+          "source_kind": "catalog",
+          "catalog_name": tmp_entry.name,
+          "version": tmp_entry.version,
+          "requirements": tmp_entry.requirements,
+      }
+    return self.plan_install(
+        tmp_sources, install_dir=install_dir, source_hints=tmp_hints
+    )
 
   def _plugin_folder(self, filename: str) -> pathlib.Path:
     """Computes the startup directory owning filename.
@@ -476,7 +590,7 @@ class PluginService:
       self,
       sources_input: Sequence[str | pathlib.Path],
       install_dir: pathlib.Path | None = None,
-      source_hints: dict[str, dict[str, str]] | None = None,
+      source_hints: dict[str, dict[str, object]] | None = None,
   ) -> InstallPlan:
     """Resolves every source in a batch and prepares one confirmation plan.
 
@@ -484,7 +598,7 @@ class PluginService:
       sources_input: Local paths, folders, archives, or remote URLs.
       install_dir: Target folder override, or None for configured install dir.
       source_hints: Optional per-source metadata (expected_sha256,
-        source_kind, catalog_name).
+        source_kind, catalog_name, version, requirements).
 
     Returns:
       InstallPlan holding resolved items, warnings, errors, and staging dir.
@@ -506,11 +620,31 @@ class PluginService:
         tmp_resolved = sources.resolve_source(
             tmp_source_str,
             tmp_staging,
-            expected_sha256=tmp_hint.get("expected_sha256", ""),
-            source_kind_hint=tmp_hint.get("source_kind", ""),
-            catalog_name=tmp_hint.get("catalog_name", ""),
+            expected_sha256=str(tmp_hint.get("expected_sha256", "")),
+            source_kind_hint=str(tmp_hint.get("source_kind", "")),
+            catalog_name=str(tmp_hint.get("catalog_name", "")),
             opener=self._opener,
         )
+        tmp_hint_version = str(tmp_hint.get("version", "")).strip()
+        tmp_hint_reqs_raw = tmp_hint.get("requirements", ())
+        tmp_hint_reqs = (
+            tuple(str(tmp_requirement) for tmp_requirement in tmp_hint_reqs_raw)
+            if isinstance(tmp_hint_reqs_raw, (list, tuple))
+            else ()
+        )
+        tmp_merged_reqs = tuple(
+            dict.fromkeys((*tmp_hint_reqs, *tmp_resolved.requirements))
+        )
+        tmp_effective_version = tmp_resolved.version or tmp_hint_version
+        if (
+            tmp_effective_version != tmp_resolved.version
+            or tmp_merged_reqs != tmp_resolved.requirements
+        ):
+          tmp_resolved = dataclasses.replace(
+              tmp_resolved,
+              version=tmp_effective_version,
+              requirements=tmp_merged_reqs,
+          )
         tmp_installed_ver, tmp_warnings = _build_warnings(
             tmp_resolved, tmp_seen_names
         )
@@ -859,11 +993,17 @@ class PluginService:
     )
     return tmp_exported
 
-  def parse_plugin_list(self, src_path: pathlib.Path) -> ParsedPluginList:
+  def parse_plugin_list(
+      self,
+      src_path: pathlib.Path,
+      catalog_entries: Sequence[catalog.CatalogEntry] = (),
+  ) -> ParsedPluginList:
     """Parses an exported plugin list JSON file into sources and local skips.
 
     Args:
       src_path: Path to an exported .json plugin list.
+      catalog_entries: Optional catalog entries to resolve exported catalog
+        names against latest verified URLs and SHA-256 digests.
 
     Returns:
       ParsedPluginList separating reinstallable sources and local skips.
@@ -881,14 +1021,33 @@ class PluginService:
     if not isinstance(tmp_plugins, list):
       raise ValueError("Plugin list JSON missing 'plugins' array.")
 
+    tmp_catalog_map = {
+        tmp_entry.name: tmp_entry for tmp_entry in catalog_entries
+    }
     tmp_sources: list[str] = []
     tmp_skipped: list[str] = []
+    tmp_hints: dict[str, dict[str, object]] = {}
+    tmp_matched_catalog: list[catalog.CatalogEntry] = []
     for tmp_entry in tmp_plugins:
       if not isinstance(tmp_entry, dict):
         continue
       tmp_kind = str(tmp_entry.get("source_kind", "local"))
       tmp_ref = str(tmp_entry.get("source_ref", "")).strip()
       tmp_name = str(tmp_entry.get("name", "")).strip()
+      tmp_cat_name = str(tmp_entry.get("catalog_name", "")).strip()
+      if tmp_kind == "catalog":
+        tmp_cat_entry = tmp_catalog_map.get(tmp_cat_name or tmp_name)
+        if tmp_cat_entry is not None:
+          tmp_sources.append(tmp_cat_entry.url)
+          tmp_matched_catalog.append(tmp_cat_entry)
+          tmp_hints[tmp_cat_entry.url] = {
+              "expected_sha256": tmp_cat_entry.sha256,
+              "source_kind": "catalog",
+              "catalog_name": tmp_cat_entry.name,
+              "version": tmp_cat_entry.version,
+              "requirements": tmp_cat_entry.requirements,
+          }
+          continue
       if tmp_kind == "local" or not tmp_ref:
         tmp_skipped.append(tmp_name or tmp_ref or "unknown")
         continue
@@ -896,4 +1055,6 @@ class PluginService:
     return ParsedPluginList(
         installable_sources=tuple(tmp_sources),
         skipped_local=tuple(tmp_skipped),
+        source_hints=tmp_hints,
+        catalog_entries=tuple(tmp_matched_catalog),
     )
