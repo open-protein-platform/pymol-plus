@@ -179,6 +179,10 @@ def test_build_plugin_manager_stylesheet_dark_and_light() -> None:
     assert "QToolButton[variant='info']" in tmp_qss
     assert "QToolButton[variant='danger']:hover" in tmp_qss
     assert f"border-color: {tmp_palette.danger};" in tmp_qss
+    assert (
+        "#pymol3_plugin_batch_dialog QPushButton[variant='primary']"
+        in tmp_qss
+    )
     assert "QPushButton[variant='danger']" in tmp_qss
     assert "QTabBar::tab:selected" in tmp_qss
     assert "#startup_paths_list" in tmp_qss

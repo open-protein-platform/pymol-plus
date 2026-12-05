@@ -3091,16 +3091,17 @@ class BatchConfirmDialog(QtWidgets.QDialog):
     tmp_btns.addStretch(1)
     self.cancel_confirm_button = QtWidgets.QPushButton("Cancel", tmp_page)
     """Cancels the batch before copying begins."""
-    self.cancel_confirm_button.clicked.connect(self.reject)
-    self.install_button = _make_icon_button(
-        tmp_page,
-        _icons.draw_download,
-        "Install",
-        palette,
-        self._icon_buttons,
-        variant="primary",
+    self.cancel_confirm_button.setCursor(
+        QtCore.Qt.CursorShape.PointingHandCursor
     )
-    """Primary icon button starting batch installation."""
+    self.cancel_confirm_button.clicked.connect(self.reject)
+    self.install_button = QtWidgets.QPushButton("Install", tmp_page)
+    """Primary button starting batch installation."""
+    self.install_button.setProperty("variant", "primary")
+    self.install_button.setToolTip("Install")
+    self.install_button.setAccessibleName("Install")
+    self.install_button.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+    self.install_button.setDefault(True)
     self.install_button.clicked.connect(self._on_install_clicked)
     tmp_btns.addWidget(self.cancel_confirm_button)
     tmp_btns.addWidget(self.install_button)

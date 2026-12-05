@@ -330,10 +330,11 @@ def test_batch_confirm_dialog_shows_location_button_warnings_and_progress(
     assert tmp_dialog.location_edit.height() == view.CONTROL_HEIGHT
     assert tmp_dialog.location_button.toolTip() == "Change location"
     assert tmp_dialog.location_button.accessibleName() == "Change location"
-    assert isinstance(tmp_dialog.install_button, qt.QtWidgets.QToolButton)
-    assert tmp_dialog.install_button.text() == ""
+    assert isinstance(tmp_dialog.install_button, qt.QtWidgets.QPushButton)
+    assert tmp_dialog.install_button.text() == "Install"
     assert tmp_dialog.install_button.toolTip() == "Install"
-    assert not tmp_dialog.install_button.icon().isNull()
+    assert tmp_dialog.install_button.property("variant") == "primary"
+    assert tmp_dialog.install_button.icon().isNull() is True
     assert tmp_dialog.shared_note_label.isHidden() is False
 
     tmp_dialog.switch_to_progress(1)
