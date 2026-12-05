@@ -42,6 +42,10 @@ class DependencyConflictError(DependencyError):
   """Raised when a plugin requirement conflicts with a bundled package."""
 
 
+class DependencyCancelledError(DependencyError):
+  """Raised when a running pip dependency install is cancelled."""
+
+
 @dataclasses.dataclass(frozen=True)
 class DependencyInstallResult:
   """Result returned after resolving and installing a plugin's pip packages.
@@ -327,28 +331,54 @@ def ensure_packages_on_sys_path(
   return tmp_dir
 
 
-def _default_pip_runner(command: list[str]) -> tuple[int, str, str]:
-  """Runs pip cleanly as a child process without flashing console windows.
+def _default_pip_runner(
+    command: list[str],
+    on_wait: Callable[[], None] | None = None,
+    cancel_check: Callable[[], bool] | None = None,
+    poll_interval: float = 0.05,
+) -> tuple[int, str, str]:
+  """Runs pip as a child process while polling for cancellation and events.
 
   Args:
     command: Full argv list invoking python -m pip.
+    on_wait: Optional callback invoked periodically while pip is running.
+    cancel_check: Optional predicate; True terminates the child process.
+    poll_interval: Seconds between subprocess completion checks.
 
   Returns:
     (returncode, stdout, stderr).
+
+  Raises:
+    DependencyCancelledError: When cancel_check returns True before exit.
   """
   tmp_run_options: dict[str, object] = {}
   if sys.platform == "win32":
     tmp_no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     if tmp_no_window:
       tmp_run_options["creationflags"] = tmp_no_window
-  tmp_proc = subprocess.run(
+  tmp_proc = subprocess.Popen(
       command,
-      capture_output=True,
+      stdout=subprocess.PIPE,
+      stderr=subprocess.PIPE,
       text=True,
-      check=False,
       **tmp_run_options,
   )
-  return (tmp_proc.returncode, tmp_proc.stdout, tmp_proc.stderr)
+  tmp_step = max(0.01, float(poll_interval))
+  while True:
+    if cancel_check is not None and cancel_check():
+      tmp_proc.terminate()
+      try:
+        tmp_proc.communicate(timeout=2.0)
+      except subprocess.TimeoutExpired:
+        tmp_proc.kill()
+        tmp_proc.communicate()
+      raise DependencyCancelledError("Dependency installation cancelled.")
+    try:
+      tmp_out, tmp_error = tmp_proc.communicate(timeout=tmp_step)
+      return (tmp_proc.returncode, tmp_out, tmp_error)
+    except subprocess.TimeoutExpired:
+      if on_wait is not None:
+        on_wait()
 
 
 def _scan_target_distributions(
@@ -516,21 +546,30 @@ class DependencyInstaller:
         tmp_path.unlink(missing_ok=True)
 
   def install_for_plugin(
-      self, plugin_name: str, requirements: Sequence[str]
+      self,
+      plugin_name: str,
+      requirements: Sequence[str],
+      on_wait: Callable[[], None] | None = None,
+      cancel_check: Callable[[], bool] | None = None,
   ) -> DependencyInstallResult:
     """Installs missing wheel-only requirements for plugin_name.
 
     Args:
       plugin_name: Installing plugin name.
       requirements: Pip requirement lines declared by plugin or catalog.
+      on_wait: Optional callback invoked periodically while pip runs.
+      cancel_check: Optional predicate; True cancels dependency install.
 
     Returns:
       DependencyInstallResult naming recorded dists and skipped bundled ones.
 
     Raises:
+      DependencyCancelledError: Cancelled via cancel_check before completion.
       DependencyConflictError: Requirement conflicts with a bundled package.
       DependencyError: pip fails to resolve or install binary wheels.
     """
+    if cancel_check is not None and cancel_check():
+      raise DependencyCancelledError("Dependency installation cancelled.")
     tmp_reqs = [
         tmp_requirement.strip()
         for tmp_requirement in requirements
@@ -577,7 +616,18 @@ class DependencyInstaller:
           "--only-binary=:all:",
           *tmp_needed,
       ]
-      tmp_code, tmp_out, tmp_error = self._pip_runner(tmp_cmd)
+      if self._pip_runner is _default_pip_runner:
+        tmp_code, tmp_out, tmp_error = _default_pip_runner(
+            tmp_cmd, on_wait=on_wait, cancel_check=cancel_check
+        )
+      else:
+        tmp_code, tmp_out, tmp_error = self._pip_runner(tmp_cmd)
+        if on_wait is not None:
+          on_wait()
+        if cancel_check is not None and cancel_check():
+          raise DependencyCancelledError(
+              "Dependency installation cancelled."
+          )
       if tmp_code != 0:
         tmp_detail = (tmp_error or tmp_out or "pip install failed").strip()
         raise DependencyError(tmp_detail)

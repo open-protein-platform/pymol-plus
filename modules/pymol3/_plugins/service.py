@@ -714,6 +714,8 @@ class PluginService:
       plan: InstallPlan,
       on_progress: Callable[[int, int, str, str], None] | None = None,
       cancel_check: Callable[[], bool] | None = None,
+      on_wait: Callable[[], None] | None = None,
+      on_item_done: Callable[[InstallItemResult], None] | None = None,
   ) -> BatchInstallResult:
     """Installs and loads all valid items in plan, continuing past errors.
 
@@ -721,6 +723,8 @@ class PluginService:
       plan: Prepared InstallPlan from plan_install.
       on_progress: Optional callback (index, total, name_or_source, status).
       cancel_check: Optional callable checked between plugins; True aborts.
+      on_wait: Optional periodic callback while pip installs wheels.
+      on_item_done: Optional callback notified after each completed item.
 
     Returns:
       BatchInstallResult summarizing each plugin outcome.
@@ -740,20 +744,34 @@ class PluginService:
         if on_progress is not None:
           on_progress(tmp_index, tmp_total, tmp_label, "installing")
         if tmp_item.error is not None or tmp_item.resolved is None:
-          tmp_results.append(
-              InstallItemResult(
-                  source=tmp_item.source,
-                  name=tmp_label,
-                  ok=False,
-                  message=tmp_item.error or "Resolution failed",
-                  warnings=tmp_item.warnings,
-              )
+          tmp_outcome = InstallItemResult(
+              source=tmp_item.source,
+              name=tmp_label,
+              ok=False,
+              message=tmp_item.error or "Resolution failed",
+              warnings=tmp_item.warnings,
           )
+          tmp_results.append(tmp_outcome)
+          if on_item_done is not None:
+            on_item_done(tmp_outcome)
           continue
-        tmp_outcome = self._install_one(
-            tmp_item, plan.install_dir, tmp_load_new
-        )
+        try:
+          tmp_outcome = self._install_one(
+              tmp_item,
+              plan.install_dir,
+              tmp_load_new,
+              on_wait=on_wait,
+              cancel_check=cancel_check,
+              on_progress=on_progress,
+              item_index=tmp_index,
+              total_items=tmp_total,
+          )
+        except dependencies.DependencyCancelledError:
+          tmp_cancelled = True
+          break
         tmp_results.append(tmp_outcome)
+        if on_item_done is not None:
+          on_item_done(tmp_outcome)
         if on_progress is not None:
           on_progress(
               tmp_index + 1,
@@ -796,6 +814,11 @@ class PluginService:
       item: PlannedPlugin,
       install_dir: pathlib.Path,
       load_new_at_start: bool,
+      on_wait: Callable[[], None] | None = None,
+      cancel_check: Callable[[], bool] | None = None,
+      on_progress: Callable[[int, int, str, str], None] | None = None,
+      item_index: int = 0,
+      total_items: int = 1,
   ) -> InstallItemResult:
     """Copies, registers, and loads one resolved plugin.
 
@@ -803,9 +826,17 @@ class PluginService:
       item: Planned item with valid resolved payload.
       install_dir: Target directory.
       load_new_at_start: Default autoload value for new plugins.
+      on_wait: Optional periodic callback while pip installs wheels.
+      cancel_check: Optional cancellation predicate checked during pip.
+      on_progress: Optional progress callback notified before pip stage.
+      item_index: Zero-based batch index for progress reporting.
+      total_items: Total item count in batch.
 
     Returns:
       InstallItemResult for this plugin.
+
+    Raises:
+      dependencies.DependencyCancelledError: Rolled back and aborted.
     """
     assert item.resolved is not None
     tmp_resolved = item.resolved
@@ -829,9 +860,22 @@ class PluginService:
 
     try:
       if tmp_resolved.requirements:
+        if on_progress is not None:
+          on_progress(
+              item_index, total_items, tmp_resolved.name, "dependencies"
+          )
         self._dependencies.install_for_plugin(
-            tmp_resolved.name, tmp_resolved.requirements
+            tmp_resolved.name,
+            tmp_resolved.requirements,
+            on_wait=on_wait,
+            cancel_check=cancel_check,
         )
+    except dependencies.DependencyCancelledError:
+      if tmp_mod_file.name == "__init__.py":
+        shutil.rmtree(tmp_mod_file.parent, ignore_errors=True)
+      else:
+        tmp_mod_file.unlink(missing_ok=True)
+      raise
     except dependencies.DependencyError as exception:
       if tmp_mod_file.name == "__init__.py":
         shutil.rmtree(tmp_mod_file.parent, ignore_errors=True)

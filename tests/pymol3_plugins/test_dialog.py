@@ -1584,3 +1584,80 @@ def test_select_all_empty_states_and_open_folder_ux(
     tmp_controller.cleanup()
     tmp_controller.view.close()
     tmp_controller.view.deleteLater()
+
+
+def test_batch_install_updates_live_status_and_items_incrementally(
+    isolated_plugin_gui: dict[str, object], tmp_path: pathlib.Path
+) -> None:
+  """Verifies live dependency status text and per-item progress appending.
+
+  Args:
+    isolated_plugin_gui: Isolated Qt + PyMOL plugin fixture.
+    tmp_path: Pytest temporary directory.
+  """
+  _ensure_qt()
+  tmp_reg = isolated_plugin_gui["registry"]
+  tmp_trk = isolated_plugin_gui["tracker"]
+  tmp_window = isolated_plugin_gui["window"]
+  tmp_settings_path = isolated_plugin_gui["settings_path"]
+  assert isinstance(tmp_reg, service.registry.PluginRegistry)
+  assert isinstance(tmp_trk, tracker.PluginTracker)
+  assert isinstance(tmp_settings_path, pathlib.Path)
+
+  tmp_svc = service.PluginService(
+      plugin_registry=tmp_reg,
+      plugin_tracker=tmp_trk,
+  )
+  tmp_plugin_one = tmp_path / "live_one.py"
+  tmp_plugin_one.write_text(
+      "def __init_plugin__(app=None):\n  pass\n", encoding="utf-8"
+  )
+  tmp_seen_statuses: list[str] = []
+  tmp_orig_execute = tmp_svc.execute_install
+
+  def _wrapped_execute(
+      plan: service.InstallPlan, **kwargs: object
+  ) -> service.BatchInstallResult:
+    """Triggers a synthetic dependencies stage before executing plan.
+
+    Args:
+      plan: Resolved InstallPlan.
+      kwargs: Forwarded callbacks from controller.
+
+    Returns:
+      BatchInstallResult from PluginService.execute_install.
+    """
+    tmp_on_progress = kwargs.get("on_progress")
+    tmp_on_wait = kwargs.get("on_wait")
+    assert callable(tmp_on_wait)
+    if callable(tmp_on_progress):
+      tmp_on_progress(0, len(plan.items), "live_one", "dependencies")
+      tmp_dialog = tmp_controller.active_confirm_dialog
+      assert tmp_dialog is not None
+      tmp_seen_statuses.append(tmp_dialog.summary_label.text())
+    return tmp_orig_execute(plan, **kwargs)
+
+  tmp_svc.execute_install = _wrapped_execute
+  tmp_controller = manager.PluginManagerViewController(
+      plugin_service=tmp_svc,
+      parent=tmp_window,
+      settings_factory=_make_settings_factory(tmp_settings_path),
+      use_worker_thread=False,
+  )
+  try:
+    tmp_controller.start_install_batch([str(tmp_plugin_one)])
+    tmp_confirm = tmp_controller.active_confirm_dialog
+    assert tmp_confirm is not None
+    tmp_confirm.install_button.click()
+    assert any(
+        "dependencies for live_one" in tmp_text
+        for tmp_text in tmp_seen_statuses
+    )
+    assert tmp_confirm.progress_list.count() == 1
+    assert tmp_confirm.progress_bar.value() == 1
+    assert "1 installed" in tmp_confirm.summary_label.text()
+    tmp_confirm.progress_cancel_button.click()
+  finally:
+    tmp_controller.cleanup()
+    tmp_controller.view.close()
+    tmp_controller.view.deleteLater()

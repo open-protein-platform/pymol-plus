@@ -695,26 +695,44 @@ class PluginManagerViewController(QtCore.QObject):
     tmp_dialog.switch_to_progress(len(tmp_plan.items))
 
     def _on_progress(
-        _idx: int, _total: int, _name: str, _status: str
+        _idx: int, _total: int, name: str, status: str
     ) -> None:
-      """Keeps Qt events responsive between batch items.
+      """Updates live status caption and pumps Qt events during install.
 
       Args:
         _idx: Current item index (unused).
         _total: Total batch size (unused).
-        _name: Item name (unused).
-        _status: Progress stage label (unused).
+        name: Plugin name or source label.
+        status: Progress stage label (installing, dependencies, done, failed).
       """
+      if status == "dependencies":
+        tmp_dialog.set_progress_status(
+            f"Installing dependencies for {name}…"
+        )
+      elif status == "installing":
+        tmp_dialog.set_progress_status(f"Installing {name}…")
+      QtCore.QCoreApplication.processEvents()
+
+    def _on_item_done(item_result: service.InstallItemResult) -> None:
+      """Appends each completed plugin outcome incrementally to the dialog.
+
+      Args:
+        item_result: Outcome for one plugin item.
+      """
+      tmp_dialog.append_progress(item_result)
       QtCore.QCoreApplication.processEvents()
 
     tmp_result = self._service.execute_install(
         tmp_plan,
         on_progress=_on_progress,
+        on_wait=QtCore.QCoreApplication.processEvents,
+        on_item_done=_on_item_done,
         cancel_check=lambda: tmp_cancelled[0],
     )
     self._active_plan = None
-    for tmp_item_res in tmp_result.results:
-      tmp_dialog.append_progress(tmp_item_res)
+    if tmp_dialog.progress_list.count() == 0:
+      for tmp_item_res in tmp_result.results:
+        tmp_dialog.append_progress(tmp_item_res)
     tmp_dialog.finish_progress(tmp_result)
     self._view.url_input.clear()
     self.refresh()

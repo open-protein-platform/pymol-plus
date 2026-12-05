@@ -274,3 +274,115 @@ def test_service_installs_deps_before_load_and_rolls_back_conflicts(
 
   tmp_svc.uninstall_batch(["dep_good"])
   assert not (tmp_packages / "ok_dep" / "__init__.py").exists()
+
+
+def test_default_pip_runner_polls_on_wait_and_cancels_cleanly() -> None:
+  """Verifies _default_pip_runner pumps on_wait and terminates on cancel."""
+  tmp_wait_count = [0]
+
+  def _on_wait() -> None:
+    """Counts event-pump wakeups during child subprocess execution."""
+    tmp_wait_count[0] += 1
+
+  tmp_code, tmp_out, tmp_error = dependencies._default_pip_runner(
+      [sys.executable, "-c", "import time, sys; time.sleep(0.18); print('ok')"],
+      on_wait=_on_wait,
+      poll_interval=0.02,
+  )
+  assert tmp_code == 0
+  assert "ok" in tmp_out
+  assert tmp_error == ""
+  assert tmp_wait_count[0] >= 2
+
+  tmp_polls = [0]
+
+  def _cancel_after_two() -> bool:
+    """Requests cancellation after two polling ticks.
+
+    Returns:
+      True once two polling cycles have elapsed.
+    """
+    tmp_polls[0] += 1
+    return tmp_polls[0] > 2
+
+  with pytest.raises(dependencies.DependencyCancelledError):
+    dependencies._default_pip_runner(
+        [sys.executable, "-c", "import time; time.sleep(5.0)"],
+        on_wait=_on_wait,
+        cancel_check=_cancel_after_two,
+        poll_interval=0.02,
+    )
+
+
+def test_service_rolls_back_and_marks_cancelled_during_dep_install(
+    isolated_plugin_gui: dict[str, object],
+    tmp_path: pathlib.Path,
+) -> None:
+  """Cancelling mid-dependency rolls back copied files and stops the batch.
+
+  Args:
+    isolated_plugin_gui: Isolated Qt + PyMOL plugin fixture.
+    tmp_path: Pytest temporary directory.
+  """
+  tmp_wheelhouse = tmp_path / "wheels"
+  _build_pure_wheel(
+      tmp_wheelhouse,
+      "ok_dep",
+      "1.0.0",
+      {"ok_dep/__init__.py": b"MESSAGE = 'from_dep'\n"},
+  )
+  tmp_packages = tmp_path / "plugin-packages" / "py3.13"
+  tmp_state = tmp_path / "plugin_dependencies.json"
+
+  tmp_installer = dependencies.DependencyInstaller(
+      packages_dir=tmp_packages,
+      state_path=tmp_state,
+      bundled_getter=lambda: {"numpy": "2.5.4"},
+      pip_runner=_offline_wheel_runner(tmp_wheelhouse),
+  )
+
+  tmp_reg = isolated_plugin_gui["registry"]
+  tmp_trk = isolated_plugin_gui["tracker"]
+  assert isinstance(tmp_reg, registry.PluginRegistry)
+  assert isinstance(tmp_trk, tracker.PluginTracker)
+  tmp_svc = service.PluginService(
+      plugin_registry=tmp_reg,
+      plugin_tracker=tmp_trk,
+      dependency_installer=tmp_installer,
+  )
+
+  tmp_plugin_dir = tmp_path / "cancel_dep"
+  tmp_plugin_dir.mkdir()
+  (tmp_plugin_dir / "requirements.txt").write_text(
+      "ok_dep>=1.0\n", encoding="utf-8"
+  )
+  (tmp_plugin_dir / "__init__.py").write_text(
+      "def __init_plugin__(app=None):\n  pass\n", encoding="utf-8"
+  )
+
+  tmp_stages: list[tuple[str, str]] = []
+  tmp_should_cancel = [False]
+
+  def _on_progress(_idx: int, _total: int, name: str, status: str) -> None:
+    """Records progress stages and requests cancel on dependency step.
+
+    Args:
+      _idx: Batch item index (unused).
+      _total: Batch item count (unused).
+      name: Plugin name.
+      status: Stage identifier.
+    """
+    tmp_stages.append((name, status))
+    if status == "dependencies":
+      tmp_should_cancel[0] = True
+
+  tmp_plan = tmp_svc.plan_install([tmp_plugin_dir])
+  tmp_batch = tmp_svc.execute_install(
+      tmp_plan,
+      on_progress=_on_progress,
+      cancel_check=lambda: tmp_should_cancel[0],
+  )
+  assert tmp_batch.cancelled is True
+  assert tmp_batch.results == ()
+  assert ("cancel_dep", "dependencies") in tmp_stages
+  assert not (tmp_reg.get_install_dir() / "cancel_dep").exists()
