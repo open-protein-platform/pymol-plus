@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import pathlib
+from collections.abc import Callable
 from collections.abc import Sequence
 
 import pymol.Qt
@@ -802,6 +803,10 @@ class PluginManagerView(QtWidgets.QDialog):
     """Rendered installed plugin rows keyed by plugin name."""
     self._default_location_path = ""
     """Fallback location shown when install dir is reset."""
+    self._remove_folder_confirm: Callable[
+        [QtWidgets.QWidget, str], bool
+    ] = self._default_remove_folder_confirm
+    """Confirmation callback invoked before removing a startup folder."""
 
     tmp_palette = _theme.palette_for(self._scheme)
     tmp_root = QtWidgets.QVBoxLayout(self)
@@ -1463,13 +1468,55 @@ class PluginManagerView(QtWidgets.QDialog):
     self._update_startup_path_buttons()
     self._emit_startup_paths()
 
+  def set_remove_folder_confirm(
+      self, callback: Callable[[QtWidgets.QWidget, str], bool]
+  ) -> None:
+    """Overrides the confirmation callback used before folder removal.
+
+    Args:
+      callback: Callable taking (parent, folder_path) and returning bool.
+    """
+    self._remove_folder_confirm = callback
+
+  def _default_remove_folder_confirm(
+      self, parent: QtWidgets.QWidget, folder_path: str
+  ) -> bool:
+    """Asks the user before removing a startup plugin folder.
+
+    Args:
+      parent: Parent dialog widget.
+      folder_path: Startup directory path selected for removal.
+
+    Returns:
+      True when the user confirms removal.
+    """
+    tmp_dialog = ConfirmRemoveDialog(
+        [folder_path],
+        parent=parent,
+        scheme=self._scheme,
+        title="Remove Plugin Folder",
+        heading="Remove plugin folder?",
+        message=(
+            "Do you really want to remove this folder from the startup "
+            "search path? Files on disk will not be deleted."
+        ),
+        confirm_label="Remove",
+    )
+    return tmp_dialog.exec() == QtWidgets.QDialog.DialogCode.Accepted
+
   def _remove_startup_path(self) -> None:
-    """Removes the selected startup folder from the list."""
+    """Confirms and removes the selected startup folder from the list."""
     tmp_row = self.startup_paths_list.currentRow()
-    if tmp_row >= 0:
-      self.startup_paths_list.takeItem(tmp_row)
-      self._update_startup_path_buttons()
-      self._emit_startup_paths()
+    if tmp_row < 0:
+      return
+    tmp_item = self.startup_paths_list.item(tmp_row)
+    if tmp_item is None:
+      return
+    if not self._remove_folder_confirm(self, tmp_item.text()):
+      return
+    self.startup_paths_list.takeItem(tmp_row)
+    self._update_startup_path_buttons()
+    self._emit_startup_paths()
 
   def _reset_catalog_url(self) -> None:
     """Resets the catalog URL field to registry.DEFAULT_CATALOG_URL."""
@@ -1933,3 +1980,144 @@ class PluginInfoDialog(QtWidgets.QDialog):
     self.setStyleSheet(
         _theme.build_plugin_manager_stylesheet(_theme.palette_for(tmp_scheme))
     )
+
+
+class ConfirmRemoveDialog(QtWidgets.QDialog):
+  """Confirmation dialog asking before removing plugins or folders."""
+
+  def __init__(
+      self,
+      items: Sequence[str],
+      parent: QtWidgets.QWidget | None = None,
+      scheme: str | None = None,
+      title: str | None = None,
+      heading: str | None = None,
+      message: str | None = None,
+      confirm_label: str = "Remove",
+  ) -> None:
+    """Builds the styled removal confirmation dialog for items.
+
+    Args:
+      items: Names or paths queued for removal.
+      parent: Optional parent widget.
+      scheme: Optional dark or light scheme override.
+      title: Optional window title override.
+      heading: Optional bold heading override.
+      message: Optional body prompt override.
+      confirm_label: Label shown on the danger confirm button.
+    """
+    super().__init__(parent)
+    self.setObjectName("pymol3_plugin_remove_dialog")
+    tmp_count = len(items)
+    tmp_default_title = "Remove Plugin" if tmp_count == 1 else "Remove Plugins"
+    tmp_default_heading = (
+        "Remove plugin?" if tmp_count == 1 else f"Remove {tmp_count} plugins?"
+    )
+    tmp_default_message = (
+        "Do you really want to remove this plugin? "
+        "Its files will be deleted from disk."
+        if tmp_count == 1
+        else f"Do you really want to remove these {tmp_count} plugins? "
+        "Their files will be deleted from disk."
+    )
+    self.setWindowTitle(tmp_default_title if title is None else title)
+    self.setMinimumWidth(420)
+    self.resize(460, 260)
+
+    self._scheme = _theme.detect_color_scheme() if scheme is None else scheme
+    """Active theme scheme for icon and stylesheet updates."""
+
+    tmp_layout = QtWidgets.QVBoxLayout(self)
+    tmp_layout.setContentsMargins(16, 16, 16, 16)
+    tmp_layout.setSpacing(12)
+
+    tmp_header_row = QtWidgets.QHBoxLayout()
+    tmp_header_row.setSpacing(10)
+    self._icon_label = QtWidgets.QLabel(self)
+    """Trash icon badge highlighting destructive removal."""
+    self._icon_label.setFixedSize(24, 24)
+    self._icon_label.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+    tmp_header_row.addWidget(
+        self._icon_label, 0, QtCore.Qt.AlignmentFlag.AlignTop
+    )
+
+    tmp_text_col = QtWidgets.QVBoxLayout()
+    tmp_text_col.setSpacing(4)
+    self.heading_label = QtWidgets.QLabel(
+        tmp_default_heading if heading is None else heading, self
+    )
+    """Bold confirmation heading."""
+    self.heading_label.setProperty("role", "remove_heading")
+    self.heading_label.setWordWrap(True)
+    tmp_text_col.addWidget(self.heading_label)
+
+    self.message_label = QtWidgets.QLabel(
+        tmp_default_message if message is None else message, self
+    )
+    """Explanatory prompt asking whether to proceed."""
+    self.message_label.setProperty("role", "muted")
+    self.message_label.setWordWrap(True)
+    tmp_text_col.addWidget(self.message_label)
+    tmp_header_row.addLayout(tmp_text_col, 1)
+    tmp_layout.addLayout(tmp_header_row)
+
+    tmp_scroll = QtWidgets.QScrollArea(self)
+    tmp_scroll.setWidgetResizable(True)
+    tmp_scroll.setMaximumHeight(160)
+    tmp_scroll.setHorizontalScrollBarPolicy(
+        QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded
+    )
+    tmp_scroll.setVerticalScrollBarPolicy(
+        QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded
+    )
+
+    self.list_card = QtWidgets.QFrame(tmp_scroll)
+    """Card listing all items to be removed without truncation."""
+    self.list_card.setObjectName("plugin_remove_list_card")
+    tmp_list_layout = QtWidgets.QVBoxLayout(self.list_card)
+    tmp_list_layout.setContentsMargins(12, 8, 12, 8)
+    tmp_list_layout.setSpacing(4)
+    for tmp_entry in items:
+      tmp_label = QtWidgets.QLabel(str(tmp_entry), self.list_card)
+      tmp_label.setWordWrap(True)
+      tmp_label.setTextInteractionFlags(
+          QtCore.Qt.TextInteractionFlag.TextSelectableByMouse
+      )
+      tmp_label.setToolTip(str(tmp_entry))
+      tmp_list_layout.addWidget(tmp_label)
+    tmp_scroll.setWidget(self.list_card)
+    tmp_layout.addWidget(tmp_scroll, 1)
+
+    tmp_button_row = QtWidgets.QHBoxLayout()
+    tmp_button_row.setSpacing(8)
+    tmp_button_row.addStretch(1)
+    self.cancel_button = QtWidgets.QPushButton("Cancel", self)
+    """Safe default button cancelling removal."""
+    self.cancel_button.setDefault(True)
+    self.cancel_button.setAutoDefault(True)
+    self.cancel_button.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+    self.cancel_button.clicked.connect(self.reject)
+    tmp_button_row.addWidget(self.cancel_button)
+
+    self.confirm_button = QtWidgets.QPushButton(confirm_label, self)
+    """Danger confirmation button proceeding with removal."""
+    self.confirm_button.setProperty("variant", "danger")
+    self.confirm_button.setAutoDefault(False)
+    self.confirm_button.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+    self.confirm_button.clicked.connect(self.accept)
+    tmp_button_row.addWidget(self.confirm_button)
+    tmp_layout.addLayout(tmp_button_row)
+
+    self.apply_theme(self._scheme)
+
+  def apply_theme(self, scheme: str) -> None:
+    """Applies the dark or light stylesheet and repaints the warning icon.
+
+    Args:
+      scheme: _theme.DARK or _theme.LIGHT.
+    """
+    self._scheme = scheme
+    tmp_palette = _theme.palette_for(scheme)
+    self.setStyleSheet(_theme.build_plugin_manager_stylesheet(tmp_palette))
+    tmp_icon = _icons.make_icon(_icons.draw_trash, 20, tmp_palette.danger)
+    self._icon_label.setPixmap(tmp_icon.pixmap(QtCore.QSize(20, 20)))

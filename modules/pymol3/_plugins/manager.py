@@ -88,6 +88,8 @@ class PluginManagerViewController(QtCore.QObject):
       save_file_picker: Callable[[QtWidgets.QWidget, str, str], str]
       | None = None,
       network_prompt: Callable[[QtWidgets.QWidget], bool] | None = None,
+      uninstall_confirm: Callable[[QtWidgets.QWidget, Sequence[str]], bool]
+      | None = None,
       use_worker_thread: bool = True,
   ) -> None:
     """Initializes the controller, view, theme binding, and dialog hooks.
@@ -101,6 +103,7 @@ class PluginManagerViewController(QtCore.QObject):
       open_file_picker: Optional (parent, title, filter) -> path picker.
       save_file_picker: Optional (parent, title, filter) -> path picker.
       network_prompt: Optional (parent) -> bool confirmation callback.
+      uninstall_confirm: Optional (parent, names) -> bool confirmation callback.
       use_worker_thread: When True, resolve sources on a QThread.
     """
     super().__init__(parent)
@@ -134,6 +137,10 @@ class PluginManagerViewController(QtCore.QObject):
     """Save-file picker callback."""
     self._network_prompt = network_prompt or self._default_network_prompt
     """First-time network confirmation callback."""
+    self._uninstall_confirm = (
+        uninstall_confirm or self._default_uninstall_confirm
+    )
+    """Confirmation callback invoked before deleting selected plugins."""
     self._use_worker_thread = use_worker_thread
     """Whether source resolution runs off the GUI thread."""
 
@@ -141,6 +148,8 @@ class PluginManagerViewController(QtCore.QObject):
     """Active confirmation/progress dialog, if open."""
     self._active_info_dialog: view.PluginInfoDialog | None = None
     """Active plugin info dialog, if open."""
+    self._active_remove_dialog: view.ConfirmRemoveDialog | None = None
+    """Active removal confirmation dialog, if open."""
     self._active_plan: service.InstallPlan | None = None
     """Plan currently shown in _active_confirm_dialog."""
     self._worker_thread: QtCore.QThread | None = None
@@ -173,6 +182,11 @@ class PluginManagerViewController(QtCore.QObject):
   def active_info_dialog(self) -> view.PluginInfoDialog | None:
     """Currently open PluginInfoDialog, or None."""
     return self._active_info_dialog
+
+  @property
+  def active_remove_dialog(self) -> view.ConfirmRemoveDialog | None:
+    """Currently open ConfirmRemoveDialog, or None."""
+    return self._active_remove_dialog
 
   def _default_dir_picker(
       self, parent: QtWidgets.QWidget, title: str, initial: str
@@ -259,6 +273,27 @@ class PluginManagerViewController(QtCore.QObject):
     )
     return tmp_answer == QtWidgets.QMessageBox.StandardButton.Yes
 
+  def _default_uninstall_confirm(
+      self, parent: QtWidgets.QWidget, names: Sequence[str]
+  ) -> bool:
+    """Opens a modal confirmation dialog before removing selected plugins.
+
+    Args:
+      parent: Parent dialog widget.
+      names: Plugin names selected for removal.
+
+    Returns:
+      True when the user confirms removal.
+    """
+    tmp_dialog = view.ConfirmRemoveDialog(
+        names, parent=parent, scheme=self._view._scheme
+    )
+    self._active_remove_dialog = tmp_dialog
+    try:
+      return tmp_dialog.exec() == QtWidgets.QDialog.DialogCode.Accepted
+    finally:
+      self._active_remove_dialog = None
+
   def _sync_from_qsettings(self) -> None:
     """Synchronizes install location and network flag with QSettings."""
     tmp_settings = self._settings_factory()
@@ -315,6 +350,8 @@ class PluginManagerViewController(QtCore.QObject):
     self._view.apply_theme(scheme)
     if self._active_confirm_dialog is not None:
       self._active_confirm_dialog.apply_theme(scheme)
+    if self._active_remove_dialog is not None:
+      self._active_remove_dialog.apply_theme(scheme)
 
   def show(self) -> None:
     """Refreshes rows/settings and shows/raises the Plugin Manager dialog."""
@@ -549,6 +586,8 @@ class PluginManagerViewController(QtCore.QObject):
       names: Selected plugin names.
     """
     if not names:
+      return
+    if not self._uninstall_confirm(self._view, names):
       return
     tmp_batch = self._service.uninstall_batch(names)
     self.refresh()

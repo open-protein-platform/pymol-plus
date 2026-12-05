@@ -370,11 +370,30 @@ def test_controller_drop_batch_install_location_change_and_uninstall(
   tmp_d4.mkdir()
   (tmp_d4 / "__init__.py").write_text("# Version: 3.0\n", encoding="utf-8")
 
+  tmp_allow_uninstall = [False]
+  tmp_confirm_calls: list[list[str]] = []
+
+  def _confirm_uninstall(
+      _parent: qt.QtWidgets.QWidget, names: list[str]
+  ) -> bool:
+    """Records uninstall confirmation calls and returns the flag.
+
+    Args:
+      _parent: Parent dialog (unused).
+      names: Plugin names proposed for removal.
+
+    Returns:
+      True when tmp_allow_uninstall allows removal.
+    """
+    tmp_confirm_calls.append(list(names))
+    return tmp_allow_uninstall[0]
+
   tmp_controller = manager.PluginManagerViewController(
       plugin_service=tmp_svc,
       parent=tmp_window,
       settings_factory=_make_settings_factory(tmp_settings_path),
       directory_picker=lambda _parent, _title, _init: str(tmp_custom_dir),
+      uninstall_confirm=_confirm_uninstall,
       use_worker_thread=False,
   )
   try:
@@ -439,6 +458,21 @@ def test_controller_drop_batch_install_location_change_and_uninstall(
     )
     tmp_controller.view.batch_uninstall_button.click()
 
+    assert len(tmp_confirm_calls) == 1
+    assert sorted(tmp_confirm_calls[0]) == [
+        "drop_one",
+        "drop_three",
+        "drop_two",
+    ]
+    assert "drop_one" in tmp_controller.view.row_widgets
+    assert "drop_two" in tmp_controller.view.row_widgets
+    assert "drop_three" in tmp_controller.view.row_widgets
+    assert (tmp_custom_dir / "drop_one.py").is_file()
+
+    tmp_allow_uninstall[0] = True
+    tmp_controller.view.batch_uninstall_button.click()
+
+    assert len(tmp_confirm_calls) == 2
     assert "drop_one" not in tmp_controller.view.row_widgets
     assert "drop_two" not in tmp_controller.view.row_widgets
     assert "drop_one_cmd" not in pymol.cmd.keyword
@@ -537,6 +571,7 @@ def test_controller_export_import_network_prompt_and_settings_location(
       save_file_picker=lambda _parent, _title, _flt: str(tmp_export_file),
       open_file_picker=lambda _parent, _title, _flt: str(tmp_export_file),
       network_prompt=_allow_network,
+      uninstall_confirm=lambda _parent, _names: True,
       use_worker_thread=False,
   )
   try:
@@ -570,3 +605,86 @@ def test_controller_export_import_network_prompt_and_settings_location(
     tmp_controller.cleanup()
     tmp_controller.view.close()
     tmp_controller.view.deleteLater()
+
+
+def test_confirm_remove_dialog_single_multiple_and_themes() -> None:
+  """Verifies ConfirmRemoveDialog wording, item cards, buttons, and themes."""
+  _ensure_qt()
+  tmp_single = view.ConfirmRemoveDialog(["alpha_tool"])
+  try:
+    assert tmp_single.objectName() == "pymol3_plugin_remove_dialog"
+    assert "Remove Plugin" in tmp_single.windowTitle()
+    assert "this plugin" in tmp_single.message_label.text().lower()
+    tmp_single_labels = tmp_single.list_card.findChildren(qt.QtWidgets.QLabel)
+    assert any(
+        tmp_label.wordWrap() and "alpha_tool" in tmp_label.text()
+        for tmp_label in tmp_single_labels
+    )
+    assert tmp_single.cancel_button.isDefault() is True
+    assert tmp_single.confirm_button.property("variant") == "danger"
+    tmp_single.cancel_button.click()
+    assert tmp_single.result() == qt.QtWidgets.QDialog.DialogCode.Rejected
+  finally:
+    tmp_single.close()
+    tmp_single.deleteLater()
+
+  tmp_multi = view.ConfirmRemoveDialog(
+      ["alpha_tool", "beta_tool", "gamma_tool"]
+  )
+  try:
+    assert "Remove Plugins" in tmp_multi.windowTitle()
+    assert "3" in tmp_multi.message_label.text()
+    tmp_multi_text = "\n".join(
+        tmp_label.text()
+        for tmp_label in tmp_multi.list_card.findChildren(qt.QtWidgets.QLabel)
+    )
+    assert "alpha_tool" in tmp_multi_text
+    assert "beta_tool" in tmp_multi_text
+    assert "gamma_tool" in tmp_multi_text
+    for tmp_scheme in (_theme.DARK, _theme.LIGHT):
+      tmp_multi.apply_theme(tmp_scheme)
+      tmp_multi.grab()
+    tmp_multi.confirm_button.click()
+    assert tmp_multi.result() == qt.QtWidgets.QDialog.DialogCode.Accepted
+  finally:
+    tmp_multi.close()
+    tmp_multi.deleteLater()
+
+
+def test_settings_startup_path_remove_confirmation(
+    tmp_path: pathlib.Path,
+) -> None:
+  """Requires confirmation before removing a startup plugin folder.
+
+  Args:
+    tmp_path: Pytest temporary directory.
+  """
+  _ensure_qt()
+  tmp_view = view.PluginManagerView()
+  tmp_emitted: list[list[str]] = []
+  tmp_first = str(tmp_path / "dir_one")
+  tmp_second = str(tmp_path / "dir_two")
+  try:
+    tmp_view.startup_paths_changed.connect(
+        lambda paths: tmp_emitted.append(list(paths))
+    )
+    tmp_view.set_settings(
+        tmp_first,
+        [tmp_first, tmp_second],
+        "https://example.com/cat.json",
+        True,
+    )
+    tmp_view.startup_paths_list.setCurrentRow(0)
+
+    tmp_view.set_remove_folder_confirm(lambda _parent, _path: False)
+    tmp_view.path_remove_button.click()
+    assert tmp_view.startup_paths_list.count() == 2
+    assert tmp_emitted == []
+
+    tmp_view.set_remove_folder_confirm(lambda _parent, _path: True)
+    tmp_view.path_remove_button.click()
+    assert tmp_view.startup_paths_list.count() == 1
+    assert tmp_emitted == [[tmp_second]]
+  finally:
+    tmp_view.close()
+    tmp_view.deleteLater()
