@@ -85,9 +85,18 @@ def test_plugin_manager_view_tabs_rows_filter_and_themes(
   try:
     assert tmp_view.objectName() == "pymol3_plugin_manager"
     assert tmp_view.tabs.count() == 3
+    assert tmp_view.tabs.documentMode() is True
     assert tmp_view.tabs.tabText(0) == "Installed"
     assert tmp_view.tabs.tabText(1) == "Catalog"
     assert tmp_view.tabs.tabText(2) == "Settings"
+
+    assert tmp_view.drop_zone.maximumHeight() <= 52
+    assert tmp_view.install_files_button.parent() is not tmp_view.drop_zone
+    assert tmp_view.install_urls_button.isEnabled() is False
+    tmp_view.url_input.setPlainText("https://example.com/demo.py")
+    assert tmp_view.install_urls_button.isEnabled() is True
+    tmp_view.url_input.clear()
+    assert tmp_view.install_urls_button.isEnabled() is False
 
     assert tmp_view.location_edit.isReadOnly() is True
     assert tmp_view.location_edit.height() == view.CONTROL_HEIGHT
@@ -169,6 +178,7 @@ def test_plugin_manager_view_tabs_rows_filter_and_themes(
     assert isinstance(tmp_alpha_row.info_button, qt.QtWidgets.QToolButton)
     assert tmp_alpha_row.info_button.text() == ""
     assert tmp_alpha_row.info_button.toolTip() == "Plugin info"
+    assert tmp_alpha_row.info_button.property("variant") == "info"
     assert not tmp_alpha_row.info_button.icon().isNull()
     assert tmp_beta_row.status_label.text() == "Removed, restart to finish"
     assert tmp_beta_row.details_label is not None
@@ -177,14 +187,32 @@ def test_plugin_manager_view_tabs_rows_filter_and_themes(
     assert tmp_long_error in tmp_beta_row.details_label.text()
 
     tmp_view.set_settings(
-        tmp_long_path, [tmp_long_path], "https://example.com/cat.json", True
+        tmp_long_path,
+        [tmp_long_path, str(tmp_path / "extra_plugins")],
+        "https://example.com/cat.json",
+        True,
     )
     assert tmp_view.location_edit.toolTip() == tmp_long_path
+    assert (
+        tmp_view.startup_paths_list.objectName() == "startup_paths_list"
+    )
     assert (
         tmp_view.startup_paths_list.horizontalScrollBarPolicy()
         == qt.QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded
     )
     assert tmp_view.startup_paths_list.item(0).toolTip() == tmp_long_path
+    assert not tmp_view.startup_paths_list.item(0).icon().isNull()
+    assert tmp_view.path_up_button.isEnabled() is False
+    assert tmp_view.path_down_button.isEnabled() is False
+    assert tmp_view.path_remove_button.isEnabled() is False
+    tmp_view.startup_paths_list.setCurrentRow(0)
+    assert tmp_view.path_up_button.isEnabled() is False
+    assert tmp_view.path_down_button.isEnabled() is True
+    assert tmp_view.path_remove_button.isEnabled() is True
+    tmp_view.startup_paths_list.setCurrentRow(1)
+    assert tmp_view.path_up_button.isEnabled() is True
+    assert tmp_view.path_down_button.isEnabled() is False
+    assert tmp_view.path_remove_button.isEnabled() is True
 
     tmp_view.filter_edit.setText("alpha")
     assert tmp_view.row_widgets["alpha_tool"].isHidden() is False
@@ -390,6 +418,20 @@ def test_controller_drop_batch_install_location_change_and_uninstall(
     tmp_info_dialog = tmp_controller.active_info_dialog
     assert tmp_info_dialog is not None
     assert tmp_info_dialog.objectName() == "pymol3_plugin_info_dialog"
+    assert tmp_info_dialog.meta_card.objectName() == "plugin_info_meta_card"
+    tmp_value_labels = tmp_info_dialog.meta_card.findChildren(
+        qt.QtWidgets.QLabel
+    )
+    assert any(
+        tmp_label.wordWrap()
+        and str(tmp_custom_dir / "drop_one.py") in tmp_label.text()
+        for tmp_label in tmp_value_labels
+    )
+    for tmp_scheme in (_theme.DARK, _theme.LIGHT):
+      tmp_info_dialog.setStyleSheet(
+          _theme.build_plugin_manager_stylesheet(_theme.palette_for(tmp_scheme))
+      )
+      tmp_info_dialog.grab()
     tmp_info_dialog.accept()
 
     tmp_controller.view.set_selected_plugins(

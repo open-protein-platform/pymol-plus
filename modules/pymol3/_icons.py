@@ -514,23 +514,30 @@ def draw_list_import(
   """
   painter.save()
   _configure_stroke(painter, rectangle, color, stroke_scale=0.085)
+  tmp_path = QtGui.QPainterPath()
+  tmp_path.moveTo(_point(rectangle, 0.52, 0.84))
+  tmp_path.lineTo(_point(rectangle, 0.18, 0.84))
+  tmp_path.lineTo(_point(rectangle, 0.18, 0.16))
+  tmp_path.lineTo(_point(rectangle, 0.66, 0.16))
+  tmp_path.lineTo(_point(rectangle, 0.66, 0.34))
+  painter.drawPath(tmp_path)
   painter.drawLine(
-      _point(rectangle, 0.20, 0.26), _point(rectangle, 0.80, 0.26)
+      _point(rectangle, 0.28, 0.34), _point(rectangle, 0.54, 0.34)
   )
   painter.drawLine(
-      _point(rectangle, 0.20, 0.50), _point(rectangle, 0.52, 0.50)
+      _point(rectangle, 0.28, 0.50), _point(rectangle, 0.54, 0.50)
   )
   painter.drawLine(
-      _point(rectangle, 0.20, 0.74), _point(rectangle, 0.52, 0.74)
+      _point(rectangle, 0.28, 0.66), _point(rectangle, 0.48, 0.66)
   )
   painter.drawLine(
-      _point(rectangle, 0.82, 0.62), _point(rectangle, 0.58, 0.62)
+      _point(rectangle, 0.74, 0.42), _point(rectangle, 0.74, 0.82)
   )
   painter.drawLine(
-      _point(rectangle, 0.68, 0.50), _point(rectangle, 0.58, 0.62)
+      _point(rectangle, 0.62, 0.70), _point(rectangle, 0.74, 0.82)
   )
   painter.drawLine(
-      _point(rectangle, 0.68, 0.74), _point(rectangle, 0.58, 0.62)
+      _point(rectangle, 0.86, 0.70), _point(rectangle, 0.74, 0.82)
   )
   painter.restore()
 

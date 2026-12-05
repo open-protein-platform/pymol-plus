@@ -82,7 +82,14 @@ def test_build_plugin_manager_stylesheet_dark_and_light() -> None:
     assert "#pymol3_plugin_batch_dialog" in tmp_qss
     assert "#pymol3_plugin_info_dialog" in tmp_qss
     assert "QToolButton[variant='primary']" in tmp_qss
+    assert "QToolButton[variant='primary']:disabled" in tmp_qss
+    assert "QToolButton[variant='info']" in tmp_qss
+    assert "QTabBar::tab:selected" in tmp_qss
+    assert "#startup_paths_list" in tmp_qss
+    assert "#plugin_info_meta_card" in tmp_qss
+    assert "QToolTip" in tmp_qss
     assert "QScrollBar:vertical" in tmp_qss
     assert "QScrollBar:horizontal" in tmp_qss
     assert tmp_palette.surface_panel in tmp_qss
     assert tmp_palette.accent in tmp_qss
+    assert tmp_palette.info in tmp_qss

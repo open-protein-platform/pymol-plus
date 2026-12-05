@@ -81,7 +81,7 @@ def _icon_color_for_variant(
 
   Args:
     palette: Active theme palette.
-    variant: Button variant (default, primary, or danger).
+    variant: Button variant (default, primary, danger, or info).
 
   Returns:
     Color token string from palette.
@@ -90,6 +90,8 @@ def _icon_color_for_variant(
     return palette.text_on_accent
   if variant == "danger":
     return palette.danger
+  if variant == "info":
+    return palette.info
   return palette.text_primary
 
 
@@ -111,7 +113,7 @@ def _make_icon_button(
     tooltip: Operation label shown on hover and used as accessible name.
     palette: Active theme palette.
     registry_list: List collecting themed icon buttons for theme refreshes.
-    variant: Visual variant (default, primary, or danger).
+    variant: Visual variant (default, primary, danger, or info).
 
   Returns:
     Configured icon-only QToolButton.
@@ -536,6 +538,18 @@ class _DropZoneFrame(QtWidgets.QFrame):
     self.setObjectName("plugin_drop_zone")
     self.setAcceptDrops(True)
 
+  def _set_drag_active(self, active: bool) -> None:
+    """Updates drag_active property and repolishes the frame style.
+
+    Args:
+      active: Whether a valid drag hover is active.
+    """
+    self.setProperty("drag_active", active)
+    tmp_style = self.style()
+    if tmp_style is not None:
+      tmp_style.unpolish(self)
+      tmp_style.polish(self)
+
   def dragEnterEvent(self, event: QtGui.QDragEnterEvent) -> None:
     """Accepts drag events carrying local plugin files or folders.
 
@@ -543,9 +557,19 @@ class _DropZoneFrame(QtWidgets.QFrame):
       event: Qt drag-enter event.
     """
     if _extract_dropped_paths(event.mimeData()):
+      self._set_drag_active(True)
       event.acceptProposedAction()
       return
     event.ignore()
+
+  def dragLeaveEvent(self, event: QtGui.QDragLeaveEvent) -> None:
+    """Clears active drag highlight when pointer leaves the drop zone.
+
+    Args:
+      event: Qt drag-leave event.
+    """
+    self._set_drag_active(False)
+    super().dragLeaveEvent(event)
 
   def dropEvent(self, event: QtGui.QDropEvent) -> None:
     """Emits dropped local plugin paths and accepts the drop.
@@ -553,6 +577,7 @@ class _DropZoneFrame(QtWidgets.QFrame):
     Args:
       event: Qt drop event.
     """
+    self._set_drag_active(False)
     tmp_paths = _extract_dropped_paths(event.mimeData())
     if tmp_paths:
       self.dropped.emit(tmp_paths)
@@ -692,6 +717,7 @@ class PluginRowWidget(QtWidgets.QFrame):
         "Plugin info",
         tmp_palette,
         self._icon_buttons,
+        variant="info",
     )
     """Icon button opening plugin metadata and docstring."""
     self.info_button.setEnabled(entry.status != "restart_pending")
@@ -821,6 +847,8 @@ class PluginManagerView(QtWidgets.QDialog):
 
     self.tabs = QtWidgets.QTabWidget(self)
     """Primary tab widget holding Installed, Catalog, and Settings."""
+    self.tabs.setDocumentMode(True)
+    self.tabs.tabBar().setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
     tmp_root.addWidget(self.tabs, 1)
 
     self._build_installed_tab(tmp_palette)
@@ -838,19 +866,23 @@ class PluginManagerView(QtWidgets.QDialog):
     tmp_layout = QtWidgets.QVBoxLayout(tmp_tab)
     tmp_layout.setSpacing(10)
 
+    tmp_top_bar = QtWidgets.QHBoxLayout()
+    tmp_top_bar.setSpacing(6)
     self.drop_zone = _DropZoneFrame(tmp_tab)
     """Drag-and-drop install bar."""
+    self.drop_zone.setFixedHeight(46)
     self.drop_zone.dropped.connect(self.files_dropped.emit)
     tmp_dz_layout = QtWidgets.QHBoxLayout(self.drop_zone)
-    tmp_dz_layout.setContentsMargins(12, 8, 12, 8)
-    tmp_dz_layout.setSpacing(6)
+    tmp_dz_layout.setContentsMargins(12, 4, 12, 4)
     tmp_dz_label = QtWidgets.QLabel(
         "Drop .py, .zip, or plugin folders here", self.drop_zone
     )
     tmp_dz_label.setProperty("role", "muted")
-    tmp_dz_label.setWordWrap(True)
+    tmp_dz_label.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+    tmp_dz_layout.addWidget(tmp_dz_label, 1)
+
     self.install_files_button = _make_icon_button(
-        self.drop_zone,
+        tmp_tab,
         _icons.draw_file_plus,
         "Install from files",
         palette,
@@ -861,7 +893,7 @@ class PluginManagerView(QtWidgets.QDialog):
         lambda _checked=False: self.install_files_requested.emit()
     )
     self.export_list_button = _make_icon_button(
-        self.drop_zone,
+        tmp_tab,
         _icons.draw_upload,
         "Export plugin list",
         palette,
@@ -872,7 +904,7 @@ class PluginManagerView(QtWidgets.QDialog):
         lambda _checked=False: self.export_list_requested.emit()
     )
     self.import_list_button = _make_icon_button(
-        self.drop_zone,
+        tmp_tab,
         _icons.draw_list_import,
         "Install from list",
         palette,
@@ -882,11 +914,17 @@ class PluginManagerView(QtWidgets.QDialog):
     self.import_list_button.clicked.connect(
         lambda _checked=False: self.import_list_requested.emit()
     )
-    tmp_dz_layout.addWidget(tmp_dz_label, 1)
-    tmp_dz_layout.addWidget(self.install_files_button)
-    tmp_dz_layout.addWidget(self.export_list_button)
-    tmp_dz_layout.addWidget(self.import_list_button)
-    tmp_layout.addWidget(self.drop_zone)
+    tmp_top_bar.addWidget(self.drop_zone, 1)
+    tmp_top_bar.addWidget(
+        self.install_files_button, 0, QtCore.Qt.AlignmentFlag.AlignVCenter
+    )
+    tmp_top_bar.addWidget(
+        self.export_list_button, 0, QtCore.Qt.AlignmentFlag.AlignVCenter
+    )
+    tmp_top_bar.addWidget(
+        self.import_list_button, 0, QtCore.Qt.AlignmentFlag.AlignVCenter
+    )
+    tmp_layout.addLayout(tmp_top_bar)
 
     tmp_url_row = QtWidgets.QHBoxLayout()
     tmp_url_row.setSpacing(6)
@@ -912,6 +950,8 @@ class PluginManagerView(QtWidgets.QDialog):
         variant="primary",
     )
     """Primary icon button launching batch install for pasted URLs."""
+    self.install_urls_button.setEnabled(False)
+    self.url_input.textChanged.connect(self._update_url_install_button)
     self.install_urls_button.clicked.connect(self._emit_install_urls)
     tmp_url_row.addWidget(self.url_input, 1)
     tmp_url_row.addWidget(
@@ -1107,6 +1147,9 @@ class PluginManagerView(QtWidgets.QDialog):
     tmp_path_row.setSpacing(6)
     self.startup_paths_list = QtWidgets.QListWidget(tmp_tab)
     """List of PyMOL startup plugin search directories."""
+    self.startup_paths_list.setObjectName("startup_paths_list")
+    self.startup_paths_list.setSpacing(2)
+    self.startup_paths_list.setIconSize(QtCore.QSize(14, 14))
     self.startup_paths_list.setHorizontalScrollBarPolicy(
         QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded
     )
@@ -1154,6 +1197,10 @@ class PluginManagerView(QtWidgets.QDialog):
     self.path_up_button.clicked.connect(lambda: self._move_startup_path(-1))
     self.path_down_button.clicked.connect(lambda: self._move_startup_path(1))
     self.path_remove_button.clicked.connect(self._remove_startup_path)
+    self.startup_paths_list.currentRowChanged.connect(
+        lambda _row: self._update_startup_path_buttons()
+    )
+    self._update_startup_path_buttons()
     for tmp_button in (
         self.path_add_button,
         self.path_up_button,
@@ -1220,6 +1267,11 @@ class PluginManagerView(QtWidgets.QDialog):
       event.acceptProposedAction()
       return
     event.ignore()
+
+  def _update_url_install_button(self) -> None:
+    """Enables the URL install button only when url_input has text."""
+    tmp_has_text = bool(self.url_input.toPlainText().strip())
+    self.install_urls_button.setEnabled(tmp_has_text)
 
   def _emit_install_urls(self) -> None:
     """Splits non-empty lines from url_input and emits them."""
@@ -1340,6 +1392,8 @@ class PluginManagerView(QtWidgets.QDialog):
       tmp_item = QtWidgets.QListWidgetItem(tmp_path)
       tmp_item.setToolTip(tmp_path)
       self.startup_paths_list.addItem(tmp_item)
+    self._refresh_startup_path_icons(_theme.palette_for(self._scheme))
+    self._update_startup_path_buttons()
     self.catalog_url_edit.setText(catalog_url)
     self.catalog_url_edit.setToolTip(catalog_url)
     self.catalog_url_edit.setCursorPosition(0)
@@ -1355,15 +1409,42 @@ class PluginManagerView(QtWidgets.QDialog):
     ]
     self.startup_paths_changed.emit(tmp_paths)
 
+  def _update_startup_path_buttons(self) -> None:
+    """Updates Up, Down, and Remove buttons for the selected startup path."""
+    tmp_row = self.startup_paths_list.currentRow()
+    tmp_count = self.startup_paths_list.count()
+    self.path_up_button.setEnabled(tmp_row > 0)
+    self.path_down_button.setEnabled(0 <= tmp_row < tmp_count - 1)
+    self.path_remove_button.setEnabled(0 <= tmp_row < tmp_count)
+
+  def _refresh_startup_path_icons(
+      self, palette: _theme.ThemePalette
+  ) -> None:
+    """Repaints folder icons on startup path entries using palette.
+
+    Args:
+      palette: Active dark or light ThemePalette.
+    """
+    tmp_folder_icon = _icons.make_icon(
+        _icons.draw_folder, 14, palette.text_secondary
+    )
+    for tmp_index in range(self.startup_paths_list.count()):
+      self.startup_paths_list.item(tmp_index).setIcon(tmp_folder_icon)
+
   def _add_startup_path(self) -> None:
     """Prompts for an additional startup plugin directory and adds it."""
     tmp_chosen = QtWidgets.QFileDialog.getExistingDirectory(
         self, "Add plugin folder", self.location_edit.text()
     )
     if tmp_chosen:
+      tmp_palette = _theme.palette_for(self._scheme)
       tmp_item = QtWidgets.QListWidgetItem(tmp_chosen)
       tmp_item.setToolTip(tmp_chosen)
+      tmp_item.setIcon(
+          _icons.make_icon(_icons.draw_folder, 14, tmp_palette.text_secondary)
+      )
       self.startup_paths_list.addItem(tmp_item)
+      self._update_startup_path_buttons()
       self._emit_startup_paths()
 
   def _move_startup_path(self, delta: int) -> None:
@@ -1379,6 +1460,7 @@ class PluginManagerView(QtWidgets.QDialog):
     tmp_item = self.startup_paths_list.takeItem(tmp_row)
     self.startup_paths_list.insertItem(tmp_next, tmp_item)
     self.startup_paths_list.setCurrentRow(tmp_next)
+    self._update_startup_path_buttons()
     self._emit_startup_paths()
 
   def _remove_startup_path(self) -> None:
@@ -1386,6 +1468,7 @@ class PluginManagerView(QtWidgets.QDialog):
     tmp_row = self.startup_paths_list.currentRow()
     if tmp_row >= 0:
       self.startup_paths_list.takeItem(tmp_row)
+      self._update_startup_path_buttons()
       self._emit_startup_paths()
 
   def _reset_catalog_url(self) -> None:
@@ -1422,6 +1505,7 @@ class PluginManagerView(QtWidgets.QDialog):
     self.setStyleSheet(_theme.build_plugin_manager_stylesheet(tmp_palette))
     _refresh_icon_buttons(self._icon_buttons, tmp_palette)
     self.load_new_checkbox.apply_palette(tmp_palette)
+    self._refresh_startup_path_icons(tmp_palette)
     for tmp_row in self.row_widgets.values():
       tmp_row.apply_palette(tmp_palette)
 
@@ -1586,8 +1670,10 @@ class BatchConfirmDialog(QtWidgets.QDialog):
 
   def _on_install_clicked(self) -> None:
     """Emits confirmation or accepts dialog when no external handler runs."""
+    tmp_signal = QtCore.QMetaMethod.fromSignal(self.install_confirmed)
+    tmp_connected = self.isSignalConnected(tmp_signal)
     self.install_confirmed.emit()
-    if self.receivers(self.install_confirmed) == 0:
+    if not tmp_connected:
       self.accept()
 
   def _on_progress_button(self) -> None:
@@ -1762,48 +1848,69 @@ class PluginInfoDialog(QtWidgets.QDialog):
     tmp_layout.setContentsMargins(14, 14, 14, 14)
     tmp_layout.setSpacing(10)
 
-    tmp_table = QtWidgets.QTableWidget(0, 2, self)
-    tmp_table.verticalHeader().hide()
-    tmp_table.horizontalHeader().hide()
-    tmp_table.horizontalHeader().setStretchLastSection(True)
-    tmp_table.setWordWrap(True)
-    tmp_table.setHorizontalScrollBarPolicy(
-        QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded
-    )
-    tmp_table.setVerticalScrollBarPolicy(
-        QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded
-    )
-
-    def _add_row(label: str, value: str) -> None:
-      """Appends a non-editable key/value row to the metadata table.
-
-      Args:
-        label: Field name.
-        value: Field value.
-      """
-      tmp_row = tmp_table.rowCount()
-      tmp_table.insertRow(tmp_row)
-      for tmp_col, tmp_text in enumerate((label, value)):
-        tmp_cell = QtWidgets.QTableWidgetItem(tmp_text)
-        tmp_cell.setToolTip(tmp_text)
-        tmp_cell.setFlags(
-            tmp_cell.flags() & ~QtCore.Qt.ItemFlag.ItemIsEditable
-        )
-        tmp_table.setItem(tmp_row, tmp_col, tmp_cell)
-
-    _add_row("Name", str(plugin_info.name))
+    tmp_rows: list[tuple[str, str]] = [("Name", str(plugin_info.name))]
     if not getattr(plugin_info, "is_temporary", False):
-      _add_row("Python Module Name", str(plugin_info.mod_name))
-      _add_row("Filename", str(plugin_info.filename))
+      tmp_rows.append(("Python Module Name", str(plugin_info.mod_name)))
+      tmp_rows.append(("Filename", str(plugin_info.filename)))
     for tmp_key, tmp_value in plugin_info.get_metadata().items():
-      _add_row(str(tmp_key), str(tmp_value))
+      tmp_rows.append((str(tmp_key), str(tmp_value)))
     if getattr(plugin_info, "loaded", False) and getattr(
         plugin_info, "commands", None
     ):
-      _add_row("Commands", ", ".join(plugin_info.commands))
-    tmp_table.resizeColumnsToContents()
-    tmp_table.resizeRowsToContents()
-    tmp_layout.addWidget(tmp_table)
+      tmp_rows.append(("Commands", ", ".join(plugin_info.commands)))
+
+    tmp_meta_scroll = QtWidgets.QScrollArea(self)
+    tmp_meta_scroll.setWidgetResizable(True)
+    tmp_meta_scroll.setMaximumHeight(210)
+    tmp_meta_scroll.setHorizontalScrollBarPolicy(
+        QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded
+    )
+    tmp_meta_scroll.setVerticalScrollBarPolicy(
+        QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded
+    )
+
+    self.meta_card = QtWidgets.QFrame(tmp_meta_scroll)
+    """Styled metadata card displaying non-truncated plugin properties."""
+    self.meta_card.setObjectName("plugin_info_meta_card")
+    tmp_card_layout = QtWidgets.QVBoxLayout(self.meta_card)
+    tmp_card_layout.setContentsMargins(14, 10, 14, 10)
+    tmp_card_layout.setSpacing(6)
+
+    for tmp_index, (tmp_label, tmp_value) in enumerate(tmp_rows):
+      if tmp_index > 0:
+        tmp_divider = QtWidgets.QFrame(self.meta_card)
+        tmp_divider.setObjectName("plugin_info_divider")
+        tmp_divider.setFixedHeight(1)
+        tmp_card_layout.addWidget(tmp_divider)
+
+      tmp_row_widget = QtWidgets.QWidget(self.meta_card)
+      tmp_row_layout = QtWidgets.QHBoxLayout(tmp_row_widget)
+      tmp_row_layout.setContentsMargins(0, 2, 0, 2)
+      tmp_row_layout.setSpacing(12)
+
+      tmp_key_label = QtWidgets.QLabel(tmp_label, tmp_row_widget)
+      tmp_key_label.setProperty("role", "meta_key")
+      tmp_key_label.setFixedWidth(148)
+      tmp_key_label.setAlignment(
+          QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignTop
+      )
+
+      tmp_value_label = QtWidgets.QLabel(tmp_value, tmp_row_widget)
+      tmp_value_label.setProperty("role", "meta_value")
+      tmp_value_label.setWordWrap(True)
+      tmp_value_label.setTextInteractionFlags(
+          QtCore.Qt.TextInteractionFlag.TextSelectableByMouse
+      )
+      tmp_value_label.setToolTip(tmp_value)
+
+      tmp_row_layout.addWidget(
+          tmp_key_label, 0, QtCore.Qt.AlignmentFlag.AlignTop
+      )
+      tmp_row_layout.addWidget(tmp_value_label, 1)
+      tmp_card_layout.addWidget(tmp_row_widget)
+
+    tmp_meta_scroll.setWidget(self.meta_card)
+    tmp_layout.addWidget(tmp_meta_scroll)
 
     tmp_doc = plugin_info.get_docstring() or "No documentation available."
     tmp_browser = QtWidgets.QTextBrowser(self)
