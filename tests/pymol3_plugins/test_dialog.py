@@ -13,6 +13,7 @@ import urllib.error
 import zipfile
 
 import pymol.cmd
+from pymol3 import _icons
 from pymol3 import _theme
 from pymol3._plugins import catalog
 from pymol3._plugins import manager
@@ -1023,3 +1024,160 @@ def test_controller_catalog_install_offline_tamper_and_update_flows(
     tmp_controller.cleanup()
     tmp_controller.view.close()
     tmp_controller.view.deleteLater()
+
+
+def test_list_surfaces_uniform_licences_focus_icons_and_tooltips() -> None:
+  """Verifies list containers, badges, focus delegate, icons, and tooltips."""
+  _ensure_qt()
+  tmp_view = view.PluginManagerView()
+  try:
+    assert tmp_view.installed_list_frame.objectName() == "plugin_list_surface"
+    assert tmp_view.catalog_list_frame.objectName() == "plugin_list_surface"
+    assert tmp_view.installed_scroll.parent() is tmp_view.installed_list_frame
+    assert tmp_view.catalog_scroll.parent() is tmp_view.catalog_list_frame
+
+    tmp_entries = [
+        catalog.CatalogEntry(
+            name="mit_plug",
+            title="MIT Plugin",
+            description="Short MIT plugin.",
+            version="1.0.0",
+            licence="MIT",
+            homepage="https://example.com/mit",
+            url="https://example.com/mit.py",
+            sha256="a" * 64,
+            requirements=(),
+            tested_with="3.2.0.3+2",
+        ),
+        catalog.CatalogEntry(
+            name="hpnd_plug",
+            title="HPND Plugin",
+            description="Short HPND plugin.",
+            version="1.0.0",
+            licence="HPND",
+            homepage="https://example.com/hpnd",
+            url="https://example.com/hpnd.py",
+            sha256="b" * 64,
+            requirements=(),
+            tested_with="3.2.0.3+2",
+        ),
+        catalog.CatalogEntry(
+            name="bsd_plug",
+            title="BSD Plugin",
+            description="Short BSD-2-Clause plugin.",
+            version="1.0.0",
+            licence="BSD-2-Clause",
+            homepage="https://example.com/bsd",
+            url="https://example.com/bsd.py",
+            sha256="c" * 64,
+            requirements=(),
+            tested_with="3.2.0.3+2",
+        ),
+    ]
+    tmp_view.set_catalog_entries(tmp_entries, installed_entries=[])
+    tmp_badges = [
+        tmp_view.catalog_row_widgets[tmp_name].licence_badge
+        for tmp_name in ("mit_plug", "hpnd_plug", "bsd_plug")
+    ]
+    for tmp_badge in tmp_badges:
+      assert tmp_badge.property("badge") == "licence"
+      assert tmp_badge.alignment() == qt.QtCore.Qt.AlignmentFlag.AlignCenter
+      assert (
+          tmp_badge.sizePolicy().horizontalPolicy()
+          == qt.QtWidgets.QSizePolicy.Policy.Fixed
+      )
+      assert (
+          tmp_badge.sizePolicy().verticalPolicy()
+          == qt.QtWidgets.QSizePolicy.Policy.Fixed
+      )
+    tmp_heights = {tmp_badge.sizeHint().height() for tmp_badge in tmp_badges}
+    assert len(tmp_heights) == 1
+
+    tmp_view.set_settings(
+        "/tmp/plugins",
+        ["/tmp/plugins", "/tmp/extra_plugins"],
+        "https://example.com/catalog.json",
+        True,
+    )
+    tmp_delegate = tmp_view.startup_paths_list.itemDelegate()
+    assert isinstance(tmp_delegate, view._StartupPathItemDelegate)
+    tmp_opt = qt.QtWidgets.QStyleOptionViewItem()
+    tmp_opt.state = (
+        qt.QtWidgets.QStyle.StateFlag.State_Selected
+        | qt.QtWidgets.QStyle.StateFlag.State_HasFocus
+    )
+    tmp_index = tmp_view.startup_paths_list.model().index(0, 0)
+    tmp_delegate.initStyleOption(tmp_opt, tmp_index)
+    assert not (tmp_opt.state & qt.QtWidgets.QStyle.StateFlag.State_HasFocus)
+
+    assert isinstance(tmp_view.batch_autoload_on_button, view._IconToolButton)
+    assert tmp_view.batch_autoload_on_button._drawer is _icons.draw_autoload_on
+    assert isinstance(
+        tmp_view.batch_autoload_off_button, view._IconToolButton
+    )
+    assert (
+        tmp_view.batch_autoload_off_button._drawer is _icons.draw_autoload_off
+    )
+    assert isinstance(tmp_view.batch_update_button, view._IconToolButton)
+    assert tmp_view.batch_update_button._drawer is _icons.draw_update
+    assert isinstance(
+        tmp_view.catalog_update_all_button, view._IconToolButton
+    )
+    assert (
+        tmp_view.catalog_update_all_button._drawer is _icons.draw_update_all
+    )
+
+    tmp_popup = tmp_view._tooltip_popup
+    assert isinstance(tmp_popup, view._ModernToolTip)
+    assert tmp_popup.testAttribute(
+        qt.QtCore.Qt.WidgetAttribute.WA_TranslucentBackground
+    )
+    assert bool(
+        tmp_popup.windowFlags() & qt.QtCore.Qt.WindowType.FramelessWindowHint
+    )
+
+    tmp_view.show()
+    tmp_help = qt.QtGui.QHelpEvent(
+        qt.QtCore.QEvent.Type.ToolTip,
+        qt.QtCore.QPoint(5, 5),
+        tmp_view.batch_update_button.mapToGlobal(qt.QtCore.QPoint(5, 5)),
+    )
+    qt.QtWidgets.QApplication.sendEvent(tmp_view.batch_update_button, tmp_help)
+    assert tmp_popup.isVisible() is True
+    assert tmp_popup.text() == "Update"
+    qt.QtWidgets.QApplication.sendEvent(
+        tmp_view.batch_update_button,
+        qt.QtCore.QEvent(qt.QtCore.QEvent.Type.Leave),
+    )
+    assert tmp_popup.isVisible() is False
+
+    tmp_view.tabs.setCurrentIndex(2)
+    tmp_item_bounds = tmp_view.startup_paths_list.visualItemRect(
+        tmp_view.startup_paths_list.item(0)
+    )
+    tmp_item_help = qt.QtGui.QHelpEvent(
+        qt.QtCore.QEvent.Type.ToolTip,
+        tmp_item_bounds.center(),
+        tmp_view.startup_paths_list.viewport().mapToGlobal(
+            tmp_item_bounds.center()
+        ),
+    )
+    qt.QtWidgets.QApplication.sendEvent(
+        tmp_view.startup_paths_list.viewport(), tmp_item_help
+    )
+    assert tmp_popup.isVisible() is True
+    assert tmp_popup.text() == "/tmp/plugins"
+
+    tmp_view.apply_theme(_theme.LIGHT)
+    tmp_view.grab()
+  finally:
+    tmp_view.close()
+    tmp_view.deleteLater()
+
+  tmp_remove = view.ConfirmRemoveDialog(["demo_plugin"], scheme=_theme.DARK)
+  try:
+    assert isinstance(tmp_remove._tooltip_popup, view._ModernToolTip)
+    assert isinstance(tmp_remove._tooltip_filter, view._ModernToolTipFilter)
+  finally:
+    tmp_remove.close()
+    tmp_remove.deleteLater()

@@ -98,16 +98,217 @@ def _icon_color_for_variant(
   return palette.text_primary
 
 
+class _IconToolButton(QtWidgets.QToolButton):
+  """Icon-only tool button painting pixel-snapped borders and vector icons."""
+
+  def __init__(
+      self,
+      parent: QtWidgets.QWidget,
+      drawer: _icons.IconDrawer,
+      palette: _theme.ThemePalette,
+      variant: str = "default",
+  ) -> None:
+    """Initializes the vector-backed tool button with crisp frame painting.
+
+    Args:
+      parent: Parent widget owning the button.
+      drawer: Vector icon drawing callback.
+      palette: Active dark or light ThemePalette.
+      variant: Visual variant (default, primary, danger, or info).
+    """
+    super().__init__(parent)
+    self._drawer = drawer
+    """Vector icon drawing callback."""
+    self._palette = palette
+    """Active dark or light ThemePalette."""
+    self._variant = variant
+    """Button visual variant (default, primary, danger, or info)."""
+    self._hovered = False
+    """Tracks pointer hover state for smooth border and fill transitions."""
+    self.set_icon_spec(drawer, palette, variant)
+
+  def set_icon_spec(
+      self,
+      drawer: _icons.IconDrawer,
+      palette: _theme.ThemePalette,
+      variant: str,
+  ) -> None:
+    """Updates the button drawer, palette, and variant and refreshes icon.
+
+    Args:
+      drawer: Vector icon drawing callback.
+      palette: Active dark or light ThemePalette.
+      variant: Visual variant (default, primary, danger, or info).
+    """
+    self._drawer = drawer
+    self._palette = palette
+    self._variant = variant
+    self.setIcon(
+        _icons.make_icon(
+            drawer,
+            _ICON_SIZE,
+            _icon_color_for_variant(palette, variant),
+        )
+    )
+    self.update()
+
+  def enterEvent(self, event: QtCore.QEvent) -> None:
+    """Marks button hovered and repaints.
+
+    Args:
+      event: Qt enter event.
+    """
+    self._hovered = True
+    self.update()
+    super().enterEvent(event)
+
+  def leaveEvent(self, event: QtCore.QEvent) -> None:
+    """Clears hover state and repaints.
+
+    Args:
+      event: Qt leave event.
+    """
+    self._hovered = False
+    self.update()
+    super().leaveEvent(event)
+
+  def focusInEvent(self, event: QtGui.QFocusEvent) -> None:
+    """Repaints solid focus outline when keyboard focus enters.
+
+    Args:
+      event: Qt focus-in event.
+    """
+    self.update()
+    super().focusInEvent(event)
+
+  def focusOutEvent(self, event: QtGui.QFocusEvent) -> None:
+    """Clears focus outline repaint when keyboard focus leaves.
+
+    Args:
+      event: Qt focus-out event.
+    """
+    self.update()
+    super().focusOutEvent(event)
+
+  def paintEvent(self, _event: QtGui.QPaintEvent) -> None:
+    """Paints a pixel-snapped rounded border, fill, and centered icon.
+
+    Args:
+      _event: Qt paint event (unused).
+    """
+    tmp_painter = QtGui.QPainter(self)
+    tmp_painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
+    tmp_enabled = self.isEnabled()
+    tmp_pressed = self.isDown()
+    tmp_focused = self.hasFocus() and tmp_enabled
+
+    if self._variant == "primary":
+      if not tmp_enabled:
+        tmp_fill = _theme.parse_color(self._palette.surface_placeholder)
+        tmp_border = _theme.parse_color(self._palette.border_subtle)
+      elif tmp_pressed:
+        tmp_fill = _theme.parse_color(self._palette.accent_pressed)
+        tmp_border = _theme.parse_color(self._palette.accent_pressed)
+      elif self._hovered:
+        tmp_fill = _theme.parse_color(self._palette.accent_hover)
+        tmp_border = _theme.parse_color(self._palette.accent_hover)
+      else:
+        tmp_fill = _theme.parse_color(self._palette.accent)
+        tmp_border = _theme.parse_color(self._palette.accent)
+      if tmp_focused:
+        tmp_border = _theme.parse_color(self._palette.text_on_accent)
+    elif self._variant == "info":
+      tmp_fill = _theme.parse_color(
+          self._palette.surface_card_hover
+          if self._hovered and tmp_enabled
+          else self._palette.info_subtle
+      )
+      tmp_border = _theme.parse_color(
+          self._palette.accent
+          if tmp_focused
+          else (
+              self._palette.info
+              if self._hovered and tmp_enabled
+              else self._palette.info_border
+          )
+      )
+    elif self._variant == "danger":
+      tmp_fill = _theme.parse_color(
+          self._palette.danger_subtle
+          if self._hovered and tmp_enabled
+          else (
+              self._palette.surface_card
+              if tmp_enabled
+              else self._palette.surface_panel
+          )
+      )
+      tmp_border = _theme.parse_color(
+          self._palette.accent
+          if tmp_focused
+          else (
+              self._palette.danger_border
+              if tmp_enabled
+              else self._palette.border_subtle
+          )
+      )
+    else:
+      if not tmp_enabled:
+        tmp_fill = _theme.parse_color(self._palette.surface_panel)
+        tmp_border = _theme.parse_color(self._palette.border_subtle)
+      elif tmp_pressed or self._hovered:
+        tmp_fill = _theme.parse_color(self._palette.surface_card_hover)
+        tmp_border = _theme.parse_color(
+            self._palette.accent
+            if tmp_focused
+            else self._palette.border_strong
+        )
+      else:
+        tmp_fill = _theme.parse_color(self._palette.surface_card)
+        tmp_border = _theme.parse_color(
+            self._palette.accent
+            if tmp_focused
+            else self._palette.border_strong
+        )
+
+    tmp_scale = _icons.painter_device_scale(tmp_painter)
+    tmp_pen_px = max(1, round(1.0 * tmp_scale))
+    tmp_pen_width = tmp_pen_px / tmp_scale
+    tmp_inset = tmp_pen_width * 0.5
+    tmp_rectangle = QtCore.QRectF(
+        tmp_inset,
+        tmp_inset,
+        max(1.0, self.width() - tmp_pen_width),
+        max(1.0, self.height() - tmp_pen_width),
+    )
+    tmp_pen = QtGui.QPen(tmp_border, tmp_pen_width)
+    tmp_pen.setJoinStyle(QtCore.Qt.PenJoinStyle.RoundJoin)
+    tmp_painter.setPen(tmp_pen)
+    tmp_painter.setBrush(tmp_fill)
+    tmp_painter.drawRoundedRect(tmp_rectangle, 6.5, 6.5)
+
+    tmp_icon_x = round((self.width() - _ICON_SIZE) * 0.5)
+    tmp_icon_y = round((self.height() - _ICON_SIZE) * 0.5)
+    tmp_icon_rect = QtCore.QRectF(
+        float(tmp_icon_x),
+        float(tmp_icon_y),
+        float(_ICON_SIZE),
+        float(_ICON_SIZE),
+    )
+    tmp_icon_color = _icon_color_for_variant(self._palette, self._variant)
+    if not tmp_enabled:
+      tmp_painter.setOpacity(0.42)
+    self._drawer(tmp_painter, tmp_icon_rect, tmp_icon_color)
+    tmp_painter.end()
+
+
 def _make_icon_button(
     parent: QtWidgets.QWidget,
     drawer: _icons.IconDrawer,
     tooltip: str,
     palette: _theme.ThemePalette,
-    registry_list: list[
-        tuple[QtWidgets.QToolButton, _icons.IconDrawer, str]
-    ],
+    registry_list: list[tuple[_IconToolButton, _icons.IconDrawer, str]],
     variant: str = "default",
-) -> QtWidgets.QToolButton:
+) -> _IconToolButton:
   """Builds a uniform icon-only QToolButton and registers it for theming.
 
   Args:
@@ -119,9 +320,9 @@ def _make_icon_button(
     variant: Visual variant (default, primary, danger, or info).
 
   Returns:
-    Configured icon-only QToolButton.
+    Configured icon-only _IconToolButton.
   """
-  tmp_button = QtWidgets.QToolButton(parent)
+  tmp_button = _IconToolButton(parent, drawer, palette, variant=variant)
   tmp_button.setText("")
   tmp_button.setToolTip(tooltip)
   tmp_button.setAccessibleName(tooltip)
@@ -131,19 +332,12 @@ def _make_icon_button(
   tmp_button.setAutoRaise(False)
   if variant != "default":
     tmp_button.setProperty("variant", variant)
-  tmp_button.setIcon(
-      _icons.make_icon(
-          drawer, _ICON_SIZE, _icon_color_for_variant(palette, variant)
-      )
-  )
   registry_list.append((tmp_button, drawer, variant))
   return tmp_button
 
 
 def _refresh_icon_buttons(
-    registry_list: list[
-        tuple[QtWidgets.QToolButton, _icons.IconDrawer, str]
-    ],
+    registry_list: list[tuple[_IconToolButton, _icons.IconDrawer, str]],
     palette: _theme.ThemePalette,
 ) -> None:
   """Repaints registered icon buttons when the color scheme changes.
@@ -153,13 +347,7 @@ def _refresh_icon_buttons(
     palette: Newly active theme palette.
   """
   for tmp_button, tmp_drawer, tmp_variant in registry_list:
-    tmp_button.setIcon(
-        _icons.make_icon(
-            tmp_drawer,
-            _ICON_SIZE,
-            _icon_color_for_variant(palette, tmp_variant),
-        )
-    )
+    tmp_button.set_icon_spec(tmp_drawer, palette, tmp_variant)
 
 
 def _configure_line_edit(
@@ -183,10 +371,8 @@ def _configure_line_edit(
 def _make_location_row(
     parent: QtWidgets.QWidget,
     palette: _theme.ThemePalette,
-    registry_list: list[
-        tuple[QtWidgets.QToolButton, _icons.IconDrawer, str]
-    ],
-) -> tuple[QtWidgets.QHBoxLayout, QtWidgets.QLineEdit, QtWidgets.QToolButton]:
+    registry_list: list[tuple[_IconToolButton, _icons.IconDrawer, str]],
+) -> tuple[QtWidgets.QHBoxLayout, QtWidgets.QLineEdit, _IconToolButton]:
   """Builds a read-only path field paired with a Change location icon button.
 
   Args:
@@ -322,14 +508,25 @@ class ModernCheckBox(QtWidgets.QCheckBox):
     else:
       tmp_fill = _theme.parse_color(self._palette.surface_input)
       tmp_border = _theme.parse_color(
-          self._palette.accent_border
-          if self._hovered
-          else self._palette.border_strong
+          self._palette.accent
+          if self.hasFocus() and self.isEnabled()
+          else (
+              self._palette.accent_border
+              if self._hovered
+              else self._palette.border_strong
+          )
       )
 
     tmp_painter.setPen(QtGui.QPen(tmp_border, 1.5))
     tmp_painter.setBrush(tmp_fill)
     tmp_painter.drawRoundedRect(tmp_box, 4.0, 4.0)
+    if self.hasFocus() and self.isEnabled() and tmp_checked:
+      tmp_ring = tmp_box.adjusted(-1.0, -1.0, 1.0, 1.0)
+      tmp_painter.setPen(
+          QtGui.QPen(_theme.parse_color(self._palette.accent_border), 1.0)
+      )
+      tmp_painter.setBrush(QtCore.Qt.BrushStyle.NoBrush)
+      tmp_painter.drawRoundedRect(tmp_ring, 5.0, 5.0)
 
     if tmp_checked:
       tmp_check_pen = QtGui.QPen(
@@ -488,7 +685,11 @@ class ToggleSwitch(QtWidgets.QAbstractButton):
           else self._palette.focus_ring
       )
 
-    tmp_painter.setPen(QtCore.Qt.PenStyle.NoPen)
+    tmp_painter.setPen(
+        QtGui.QPen(_theme.parse_color(self._palette.accent), 1.0)
+        if self.hasFocus() and self.isEnabled()
+        else QtCore.Qt.PenStyle.NoPen
+    )
     tmp_painter.setBrush(tmp_track_color)
     tmp_radius = self._TRACK_HEIGHT * 0.5
     tmp_painter.drawRoundedRect(tmp_track, tmp_radius, tmp_radius)
@@ -502,6 +703,7 @@ class ToggleSwitch(QtWidgets.QAbstractButton):
     tmp_knob = QtCore.QRectF(
         tmp_knob_x, tmp_track.top() + 2.0, tmp_knob_size, tmp_knob_size
     )
+    tmp_painter.setPen(QtCore.Qt.PenStyle.NoPen)
     tmp_painter.setBrush(_theme.parse_color(self._palette.text_on_accent))
     tmp_painter.drawEllipse(tmp_knob)
 
@@ -523,6 +725,379 @@ class ToggleSwitch(QtWidgets.QAbstractButton):
           tmp_text,
       )
     tmp_painter.end()
+
+
+class _ModernToolTip(QtWidgets.QWidget):
+  """Frameless translucent rounded tooltip popup without opaque corners."""
+
+  def __init__(
+      self,
+      parent: QtWidgets.QWidget | None = None,
+      palette: _theme.ThemePalette | None = None,
+  ) -> None:
+    """Initializes the translucent floating tooltip widget.
+
+    Args:
+      parent: Optional owner widget for automatic cleanup.
+      palette: Optional initial ThemePalette.
+    """
+    super().__init__(
+        parent,
+        QtCore.Qt.WindowType.ToolTip
+        | QtCore.Qt.WindowType.FramelessWindowHint
+        | QtCore.Qt.WindowType.WindowTransparentForInput,
+    )
+    self.setAttribute(QtCore.Qt.WidgetAttribute.WA_TranslucentBackground, True)
+    self.setAttribute(QtCore.Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+    self._palette = (
+        _theme.palette_for(_theme.detect_color_scheme())
+        if palette is None
+        else palette
+    )
+    """Active color palette for translucent backdrop and border."""
+    tmp_layout = QtWidgets.QVBoxLayout(self)
+    tmp_layout.setContentsMargins(10, 6, 10, 6)
+    tmp_layout.setSpacing(0)
+    self._label = QtWidgets.QLabel("", self)
+    """Tooltip message label rendered on the translucent rounded surface."""
+    self._label.setWordWrap(True)
+    self._label.setMaximumWidth(340)
+    tmp_font = self._label.font()
+    tmp_font.setPointSize(9)
+    self._label.setFont(tmp_font)
+    tmp_layout.addWidget(self._label)
+    self.apply_palette(self._palette)
+
+  def text(self) -> str:
+    """Returns the currently configured tooltip text.
+
+    Returns:
+      Current tooltip string.
+    """
+    return self._label.text()
+
+  def apply_palette(self, palette: _theme.ThemePalette) -> None:
+    """Updates tooltip surface and foreground colors for palette.
+
+    Args:
+      palette: Newly active ThemePalette.
+    """
+    self._palette = palette
+    self._label.setStyleSheet(
+        f"color: {palette.text_primary}; background: transparent; border: none;"
+    )
+    self.update()
+
+  def show_text(self, text: str, global_pos: QtCore.QPoint) -> None:
+    """Displays the translucent tooltip near global_pos clamped to screen.
+
+    Args:
+      text: Tooltip message string.
+      global_pos: Cursor or anchor point in global screen coordinates.
+    """
+    tmp_trimmed = text.strip()
+    if not tmp_trimmed:
+      self.hide()
+      return
+    self._label.setText(tmp_trimmed)
+    self.adjustSize()
+    tmp_size = self.sizeHint()
+    self.resize(tmp_size)
+    tmp_x = global_pos.x() + 12
+    tmp_y = global_pos.y() + 18
+    tmp_screen = QtWidgets.QApplication.screenAt(global_pos)
+    if tmp_screen is None:
+      tmp_screen = QtWidgets.QApplication.primaryScreen()
+    if tmp_screen is not None:
+      tmp_bounds = tmp_screen.availableGeometry()
+      if tmp_x + tmp_size.width() > tmp_bounds.right() - 4:
+        tmp_x = max(
+            tmp_bounds.left() + 4,
+            global_pos.x() - tmp_size.width() - 8,
+        )
+      if tmp_y + tmp_size.height() > tmp_bounds.bottom() - 4:
+        tmp_y = max(
+            tmp_bounds.top() + 4,
+            global_pos.y() - tmp_size.height() - 10,
+        )
+    self.move(tmp_x, tmp_y)
+    self.show()
+    self.update()
+
+  def paintEvent(self, _event: QtGui.QPaintEvent) -> None:
+    """Paints an antialiased translucent rounded rectangle without corners.
+
+    Args:
+      _event: Qt paint event (unused).
+    """
+    tmp_painter = QtGui.QPainter(self)
+    tmp_painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
+    tmp_scale = _icons.painter_device_scale(tmp_painter)
+    tmp_pen_px = max(1, round(1.0 * tmp_scale))
+    tmp_pen_width = tmp_pen_px / tmp_scale
+    tmp_inset = tmp_pen_width * 0.5
+    tmp_rectangle = QtCore.QRectF(
+        tmp_inset,
+        tmp_inset,
+        max(1.0, self.width() - tmp_pen_width),
+        max(1.0, self.height() - tmp_pen_width),
+    )
+    tmp_pen = QtGui.QPen(
+        _theme.parse_color(self._palette.tooltip_border), tmp_pen_width
+    )
+    tmp_painter.setPen(tmp_pen)
+    tmp_painter.setBrush(_theme.parse_color(self._palette.tooltip_bg))
+    tmp_painter.drawRoundedRect(tmp_rectangle, 7.0, 7.0)
+    tmp_painter.end()
+
+
+class _ModernToolTipFilter(QtCore.QObject):
+  """Event filter routing widget and item tooltips to _ModernToolTip."""
+
+  _HIDE_EVENTS = (
+      QtCore.QEvent.Type.Leave,
+      QtCore.QEvent.Type.MouseButtonPress,
+      QtCore.QEvent.Type.Wheel,
+      QtCore.QEvent.Type.KeyPress,
+      QtCore.QEvent.Type.FocusOut,
+      QtCore.QEvent.Type.Hide,
+      QtCore.QEvent.Type.WindowDeactivate,
+      QtCore.QEvent.Type.Close,
+  )
+  """Qt event types that dismiss an active floating tooltip."""
+
+  def __init__(
+      self,
+      popup: _ModernToolTip,
+      parent: QtCore.QObject | None = None,
+  ) -> None:
+    """Initializes the tooltip event filter targeting popup.
+
+    Args:
+      popup: Shared _ModernToolTip instance.
+      parent: Optional parent QObject.
+    """
+    super().__init__(parent)
+    self._popup = popup
+    """Target translucent tooltip widget."""
+
+  def install_on(self, root: QtWidgets.QWidget) -> None:
+    """Installs this filter on root and all current child widgets.
+
+    Args:
+      root: Subtree root widget to cover.
+    """
+    if root is self._popup:
+      return
+    root.installEventFilter(self)
+    for tmp_child in root.findChildren(QtWidgets.QWidget):
+      if tmp_child is not self._popup:
+        tmp_child.installEventFilter(self)
+
+  def _resolve_tooltip(
+      self, target: QtCore.QObject, help_event: QtGui.QHelpEvent
+  ) -> str:
+    """Resolves tooltip text from a widget or QAbstractItemView item.
+
+    Args:
+      target: Widget receiving the ToolTip help event.
+      help_event: Qt help event with local and global cursor positions.
+
+    Returns:
+      Tooltip text string, or empty string when none applies.
+    """
+    if isinstance(target, QtWidgets.QWidget):
+      tmp_parent = target.parent()
+      if isinstance(tmp_parent, QtWidgets.QAbstractItemView):
+        tmp_index = tmp_parent.indexAt(help_event.pos())
+        if tmp_index.isValid():
+          tmp_data = tmp_index.data(QtCore.Qt.ItemDataRole.ToolTipRole)
+          if tmp_data:
+            return str(tmp_data)
+      if target.toolTip():
+        return target.toolTip()
+    return ""
+
+  def eventFilter(
+      self, watched: QtCore.QObject, event: QtCore.QEvent
+  ) -> bool:
+    """Intercepts ToolTip, ChildAdded, and dismissal events cleanly.
+
+    Args:
+      watched: Filtered QObject.
+      event: Incoming Qt event.
+
+    Returns:
+      True when event is handled and native QToolTip should not show.
+    """
+    tmp_type = event.type()
+    if tmp_type == QtCore.QEvent.Type.ChildAdded and isinstance(
+        event, QtCore.QChildEvent
+    ):
+      tmp_child = event.child()
+      if isinstance(tmp_child, QtWidgets.QWidget):
+        self.install_on(tmp_child)
+      return False
+    if tmp_type == QtCore.QEvent.Type.ToolTip and isinstance(
+        event, QtGui.QHelpEvent
+    ):
+      tmp_text = self._resolve_tooltip(watched, event)
+      QtWidgets.QToolTip.hideText()
+      if tmp_text:
+        self._popup.show_text(tmp_text, event.globalPos())
+      else:
+        self._popup.hide()
+      return True
+    if tmp_type in self._HIDE_EVENTS:
+      self._popup.hide()
+    return False
+
+
+class _StartupPathItemDelegate(QtWidgets.QStyledItemDelegate):
+  """Custom item delegate removing dotted focus and painting solid cards."""
+
+  def __init__(
+      self,
+      parent: QtWidgets.QWidget | None = None,
+      palette: _theme.ThemePalette | None = None,
+  ) -> None:
+    """Initializes the startup folder row delegate.
+
+    Args:
+      parent: Optional owner widget.
+      palette: Optional active ThemePalette.
+    """
+    super().__init__(parent)
+    self._palette = (
+        _theme.palette_for(_theme.detect_color_scheme())
+        if palette is None
+        else palette
+    )
+    """Active theme palette for card borders, text, and folder icon."""
+
+  def apply_palette(self, palette: _theme.ThemePalette) -> None:
+    """Updates palette tokens for subsequent item repaints.
+
+    Args:
+      palette: Newly active ThemePalette.
+    """
+    self._palette = palette
+
+  def initStyleOption(
+      self,
+      option: QtWidgets.QStyleOptionViewItem,
+      index: QtCore.QModelIndex,
+  ) -> None:
+    """Populates style option while stripping Qt's dotted State_HasFocus.
+
+    Args:
+      option: Mutable Qt item style option.
+      index: Model index of the row being styled.
+    """
+    super().initStyleOption(option, index)
+    option.state &= ~QtWidgets.QStyle.StateFlag.State_HasFocus
+
+  def sizeHint(
+      self,
+      option: QtWidgets.QStyleOptionViewItem,
+      index: QtCore.QModelIndex,
+  ) -> QtCore.QSize:
+    """Returns consistent crisp row height for startup folder entries.
+
+    Args:
+      option: Qt item style option.
+      index: Model index of the row.
+
+    Returns:
+      Logical row QSize with 34 px height.
+    """
+    tmp_base = super().sizeHint(option, index)
+    return QtCore.QSize(tmp_base.width(), max(34, tmp_base.height()))
+
+  def paint(
+      self,
+      painter: QtGui.QPainter,
+      option: QtWidgets.QStyleOptionViewItem,
+      index: QtCore.QModelIndex,
+  ) -> None:
+    """Paints solid rounded selection/hover states, icon, and folder path.
+
+    Args:
+      painter: Active Qt painter.
+      option: Styled view item option.
+      index: Model index for the startup folder item.
+    """
+    painter.save()
+    painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
+    tmp_selected = bool(
+        option.state & QtWidgets.QStyle.StateFlag.State_Selected
+    )
+    tmp_hovered = bool(
+        option.state & QtWidgets.QStyle.StateFlag.State_MouseOver
+    )
+    tmp_widget = option.widget
+    tmp_focused = bool(tmp_widget is not None and tmp_widget.hasFocus())
+
+    tmp_scale = _icons.painter_device_scale(painter)
+    tmp_pen_px = max(1, round(1.0 * tmp_scale))
+    tmp_pen_width = tmp_pen_px / tmp_scale
+    tmp_inset = 1.0 + tmp_pen_width * 0.5
+    tmp_rectangle = QtCore.QRectF(option.rect).adjusted(
+        tmp_inset, tmp_inset, -tmp_inset, -tmp_inset
+    )
+
+    if tmp_selected:
+      tmp_border = _theme.parse_color(
+          self._palette.accent if tmp_focused else self._palette.accent_border
+      )
+      painter.setPen(QtGui.QPen(tmp_border, tmp_pen_width))
+      painter.setBrush(_theme.parse_color(self._palette.accent_subtle))
+      painter.drawRoundedRect(tmp_rectangle, 6.0, 6.0)
+    elif tmp_hovered:
+      painter.setPen(
+          QtGui.QPen(
+              _theme.parse_color(self._palette.border_subtle), tmp_pen_width
+          )
+      )
+      painter.setBrush(_theme.parse_color(self._palette.surface_card_hover))
+      painter.drawRoundedRect(tmp_rectangle, 6.0, 6.0)
+
+    tmp_icon_rect = QtCore.QRectF(
+        tmp_rectangle.left() + 9.0,
+        tmp_rectangle.center().y() - 7.0,
+        14.0,
+        14.0,
+    )
+    tmp_icon_color = (
+        self._palette.text_primary
+        if tmp_selected
+        else self._palette.text_secondary
+    )
+    _icons.draw_folder(painter, tmp_icon_rect, tmp_icon_color)
+
+    tmp_text_left = tmp_icon_rect.right() + 8.0
+    tmp_text_rect = QtCore.QRectF(
+        tmp_text_left,
+        tmp_rectangle.top(),
+        max(0.0, tmp_rectangle.right() - tmp_text_left - 8.0),
+        tmp_rectangle.height(),
+    )
+    tmp_raw_text = str(index.data(QtCore.Qt.ItemDataRole.DisplayRole) or "")
+    tmp_elided = option.fontMetrics.elidedText(
+        tmp_raw_text,
+        QtCore.Qt.TextElideMode.ElideMiddle,
+        round(tmp_text_rect.width()),
+    )
+    painter.setPen(_theme.parse_color(self._palette.text_primary))
+    painter.drawText(
+        tmp_text_rect,
+        int(
+            QtCore.Qt.AlignmentFlag.AlignLeft
+            | QtCore.Qt.AlignmentFlag.AlignVCenter
+        ),
+        tmp_elided,
+    )
+    painter.restore()
 
 
 class _DropZoneFrame(QtWidgets.QFrame):
@@ -624,7 +1199,7 @@ class PluginRowWidget(QtWidgets.QFrame):
         else palette
     )
     self._icon_buttons: list[
-        tuple[QtWidgets.QToolButton, _icons.IconDrawer, str]
+        tuple[_IconToolButton, _icons.IconDrawer, str]
     ] = []
     """Themed icon buttons inside this row."""
 
@@ -652,20 +1227,31 @@ class PluginRowWidget(QtWidgets.QFrame):
     tmp_font = self.name_label.font()
     tmp_font.setBold(True)
     self.name_label.setFont(tmp_font)
-    self.name_label.setWordWrap(True)
-    tmp_top_line.addWidget(self.name_label)
+    self.name_label.setWordWrap(False)
+    tmp_top_line.addWidget(
+        self.name_label, 0, QtCore.Qt.AlignmentFlag.AlignVCenter
+    )
 
     tmp_ver_text = f"v{entry.version}" if entry.version else ""
     self.version_label = QtWidgets.QLabel(tmp_ver_text, self)
     """Version caption label."""
     self.version_label.setProperty("role", "muted")
-    tmp_top_line.addWidget(self.version_label)
+    tmp_top_line.addWidget(
+        self.version_label, 0, QtCore.Qt.AlignmentFlag.AlignVCenter
+    )
 
     tmp_source_text = _SOURCE_LABELS.get(entry.source_kind, "File")
     self.source_badge = QtWidgets.QLabel(tmp_source_text, self)
     """Source provenance badge."""
     self.source_badge.setProperty("badge", "muted")
-    tmp_top_line.addWidget(self.source_badge)
+    self.source_badge.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+    self.source_badge.setSizePolicy(
+        QtWidgets.QSizePolicy.Policy.Fixed,
+        QtWidgets.QSizePolicy.Policy.Fixed,
+    )
+    tmp_top_line.addWidget(
+        self.source_badge, 0, QtCore.Qt.AlignmentFlag.AlignVCenter
+    )
 
     tmp_status_text, tmp_badge_kind = _STATUS_LABELS.get(
         entry.status, ("Not loaded", "muted")
@@ -673,13 +1259,27 @@ class PluginRowWidget(QtWidgets.QFrame):
     self.status_label = QtWidgets.QLabel(tmp_status_text, self)
     """Status badge label."""
     self.status_label.setProperty("badge", tmp_badge_kind)
-    tmp_top_line.addWidget(self.status_label)
+    self.status_label.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+    self.status_label.setSizePolicy(
+        QtWidgets.QSizePolicy.Policy.Fixed,
+        QtWidgets.QSizePolicy.Policy.Fixed,
+    )
+    tmp_top_line.addWidget(
+        self.status_label, 0, QtCore.Qt.AlignmentFlag.AlignVCenter
+    )
     if entry.update_available_version:
       tmp_update_badge = QtWidgets.QLabel(
           f"Update v{entry.update_available_version}", self
       )
       tmp_update_badge.setProperty("badge", "info")
-      tmp_top_line.addWidget(tmp_update_badge)
+      tmp_update_badge.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+      tmp_update_badge.setSizePolicy(
+          QtWidgets.QSizePolicy.Policy.Fixed,
+          QtWidgets.QSizePolicy.Policy.Fixed,
+      )
+      tmp_top_line.addWidget(
+          tmp_update_badge, 0, QtCore.Qt.AlignmentFlag.AlignVCenter
+      )
     tmp_top_line.addStretch(1)
     tmp_info_col.addLayout(tmp_top_line)
 
@@ -804,18 +1404,29 @@ class CatalogRowWidget(QtWidgets.QFrame):
     tmp_font = self.title_label.font()
     tmp_font.setBold(True)
     self.title_label.setFont(tmp_font)
-    self.title_label.setWordWrap(True)
-    tmp_top.addWidget(self.title_label)
+    self.title_label.setWordWrap(False)
+    tmp_top.addWidget(
+        self.title_label, 0, QtCore.Qt.AlignmentFlag.AlignVCenter
+    )
 
     self.version_label = QtWidgets.QLabel(f"v{entry.version}", self)
     """Catalog version label."""
     self.version_label.setProperty("role", "muted")
-    tmp_top.addWidget(self.version_label)
+    tmp_top.addWidget(
+        self.version_label, 0, QtCore.Qt.AlignmentFlag.AlignVCenter
+    )
 
     self.licence_badge = QtWidgets.QLabel(entry.licence, self)
     """Plugin SPDX or open-source licence badge."""
-    self.licence_badge.setProperty("badge", "muted")
-    tmp_top.addWidget(self.licence_badge)
+    self.licence_badge.setProperty("badge", "licence")
+    self.licence_badge.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+    self.licence_badge.setSizePolicy(
+        QtWidgets.QSizePolicy.Policy.Fixed,
+        QtWidgets.QSizePolicy.Policy.Fixed,
+    )
+    tmp_top.addWidget(
+        self.licence_badge, 0, QtCore.Qt.AlignmentFlag.AlignVCenter
+    )
 
     self.status_badge: QtWidgets.QLabel | None = None
     """Badge indicating Installed or Update available status."""
@@ -824,11 +1435,25 @@ class CatalogRowWidget(QtWidgets.QFrame):
           f"Update available (v{entry.version})", self
       )
       self.status_badge.setProperty("badge", "info")
-      tmp_top.addWidget(self.status_badge)
+      self.status_badge.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+      self.status_badge.setSizePolicy(
+          QtWidgets.QSizePolicy.Policy.Fixed,
+          QtWidgets.QSizePolicy.Policy.Fixed,
+      )
+      tmp_top.addWidget(
+          self.status_badge, 0, QtCore.Qt.AlignmentFlag.AlignVCenter
+      )
     elif installed_version is not None:
       self.status_badge = QtWidgets.QLabel("Installed", self)
       self.status_badge.setProperty("badge", "accent")
-      tmp_top.addWidget(self.status_badge)
+      self.status_badge.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+      self.status_badge.setSizePolicy(
+          QtWidgets.QSizePolicy.Policy.Fixed,
+          QtWidgets.QSizePolicy.Policy.Fixed,
+      )
+      tmp_top.addWidget(
+          self.status_badge, 0, QtCore.Qt.AlignmentFlag.AlignVCenter
+      )
 
     self.tested_badge: QtWidgets.QLabel | None = None
     """Optional badge shown when tested_with predates this PyMOL+ build."""
@@ -837,7 +1462,14 @@ class CatalogRowWidget(QtWidgets.QFrame):
           "Not tested with this version", self
       )
       self.tested_badge.setProperty("badge", "muted")
-      tmp_top.addWidget(self.tested_badge)
+      self.tested_badge.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+      self.tested_badge.setSizePolicy(
+          QtWidgets.QSizePolicy.Policy.Fixed,
+          QtWidgets.QSizePolicy.Policy.Fixed,
+      )
+      tmp_top.addWidget(
+          self.tested_badge, 0, QtCore.Qt.AlignmentFlag.AlignVCenter
+      )
 
     tmp_top.addStretch(1)
     tmp_info_col.addLayout(tmp_top)
@@ -953,7 +1585,7 @@ class PluginManagerView(QtWidgets.QDialog):
     self._scheme = _theme.detect_color_scheme()
     """Active theme scheme (dark or light)."""
     self._icon_buttons: list[
-        tuple[QtWidgets.QToolButton, _icons.IconDrawer, str]
+        tuple[_IconToolButton, _icons.IconDrawer, str]
     ] = []
     """Registered icon buttons refreshed when the theme changes."""
     self.row_widgets: dict[str, PluginRowWidget] = {}
@@ -968,6 +1600,10 @@ class PluginManagerView(QtWidgets.QDialog):
     """Confirmation callback invoked before removing a startup folder."""
 
     tmp_palette = _theme.palette_for(self._scheme)
+    self._tooltip_popup = _ModernToolTip(self, palette=tmp_palette)
+    """Translucent rounded floating tooltip popup for PluginManagerView."""
+    self._tooltip_filter = _ModernToolTipFilter(self._tooltip_popup, self)
+    """Event filter routing child tooltips to _tooltip_popup."""
     tmp_root = QtWidgets.QVBoxLayout(self)
     tmp_root.setContentsMargins(14, 14, 14, 14)
     tmp_root.setSpacing(10)
@@ -1018,6 +1654,7 @@ class PluginManagerView(QtWidgets.QDialog):
     self._build_installed_tab(tmp_palette)
     self._build_catalog_tab(tmp_palette)
     self._build_settings_tab(tmp_palette)
+    self._tooltip_filter.install_on(self)
     self.apply_theme(self._scheme)
 
   def _build_installed_tab(self, palette: _theme.ThemePalette) -> None:
@@ -1138,7 +1775,7 @@ class PluginManagerView(QtWidgets.QDialog):
 
     self.batch_autoload_on_button = _make_icon_button(
         tmp_tab,
-        _icons.draw_check_all,
+        _icons.draw_autoload_on,
         "Load at start on",
         palette,
         self._icon_buttons,
@@ -1151,7 +1788,7 @@ class PluginManagerView(QtWidgets.QDialog):
     )
     self.batch_autoload_off_button = _make_icon_button(
         tmp_tab,
-        _icons.draw_power_off,
+        _icons.draw_autoload_off,
         "Load at start off",
         palette,
         self._icon_buttons,
@@ -1196,8 +1833,18 @@ class PluginManagerView(QtWidgets.QDialog):
     tmp_filter_row.addWidget(self.batch_uninstall_button)
     tmp_layout.addLayout(tmp_filter_row)
 
-    self.installed_scroll = QtWidgets.QScrollArea(tmp_tab)
+    self.installed_list_frame = QtWidgets.QFrame(tmp_tab)
+    """Rounded container frame framing the installed plugins list view."""
+    self.installed_list_frame.setObjectName("plugin_list_surface")
+    tmp_inst_frame_layout = QtWidgets.QVBoxLayout(self.installed_list_frame)
+    tmp_inst_frame_layout.setContentsMargins(6, 6, 6, 6)
+    tmp_inst_frame_layout.setSpacing(0)
+
+    self.installed_scroll = QtWidgets.QScrollArea(self.installed_list_frame)
     """Scroll container holding installed plugin rows."""
+    self.installed_scroll.setObjectName("plugin_list_scroll")
+    self.installed_scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
+    self.installed_scroll.viewport().setAutoFillBackground(False)
     self.installed_scroll.setWidgetResizable(True)
     self.installed_scroll.setVerticalScrollBarPolicy(
         QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded
@@ -1207,15 +1854,17 @@ class PluginManagerView(QtWidgets.QDialog):
     )
     self._installed_container = QtWidgets.QWidget(self.installed_scroll)
     """Inner container widget inside installed_scroll."""
+    self._installed_container.setObjectName("plugin_list_container")
     self._installed_list_layout = QtWidgets.QVBoxLayout(
         self._installed_container
     )
     """Vertical layout holding PluginRowWidget cards."""
-    self._installed_list_layout.setContentsMargins(0, 0, 4, 0)
+    self._installed_list_layout.setContentsMargins(2, 2, 4, 2)
     self._installed_list_layout.setSpacing(6)
     self._installed_list_layout.addStretch(1)
     self.installed_scroll.setWidget(self._installed_container)
-    tmp_layout.addWidget(self.installed_scroll, 1)
+    tmp_inst_frame_layout.addWidget(self.installed_scroll)
+    tmp_layout.addWidget(self.installed_list_frame, 1)
 
     self._update_batch_buttons()
     self.tabs.addTab(tmp_tab, "Installed")
@@ -1251,7 +1900,7 @@ class PluginManagerView(QtWidgets.QDialog):
     )
     self.catalog_update_all_button = _make_icon_button(
         tmp_tab,
-        _icons.draw_update,
+        _icons.draw_update_all,
         "Update all",
         palette,
         self._icon_buttons,
@@ -1289,8 +1938,18 @@ class PluginManagerView(QtWidgets.QDialog):
     self.catalog_offline_label.hide()
     tmp_layout.addWidget(self.catalog_offline_label)
 
-    self.catalog_scroll = QtWidgets.QScrollArea(tmp_tab)
+    self.catalog_list_frame = QtWidgets.QFrame(tmp_tab)
+    """Rounded container frame framing the curated catalog list view."""
+    self.catalog_list_frame.setObjectName("plugin_list_surface")
+    tmp_cat_frame_layout = QtWidgets.QVBoxLayout(self.catalog_list_frame)
+    tmp_cat_frame_layout.setContentsMargins(6, 6, 6, 6)
+    tmp_cat_frame_layout.setSpacing(0)
+
+    self.catalog_scroll = QtWidgets.QScrollArea(self.catalog_list_frame)
     """Scroll container holding curated CatalogRowWidget cards."""
+    self.catalog_scroll.setObjectName("plugin_list_scroll")
+    self.catalog_scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
+    self.catalog_scroll.viewport().setAutoFillBackground(False)
     self.catalog_scroll.setWidgetResizable(True)
     self.catalog_scroll.setVerticalScrollBarPolicy(
         QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded
@@ -1300,13 +1959,15 @@ class PluginManagerView(QtWidgets.QDialog):
     )
     self._catalog_container = QtWidgets.QWidget(self.catalog_scroll)
     """Inner container holding curated catalog cards."""
+    self._catalog_container.setObjectName("plugin_list_container")
     self._catalog_list_layout = QtWidgets.QVBoxLayout(self._catalog_container)
     """Vertical layout holding CatalogRowWidget cards."""
-    self._catalog_list_layout.setContentsMargins(0, 0, 4, 0)
+    self._catalog_list_layout.setContentsMargins(2, 2, 4, 2)
     self._catalog_list_layout.setSpacing(6)
     self._catalog_list_layout.addStretch(1)
     self.catalog_scroll.setWidget(self._catalog_container)
-    tmp_layout.addWidget(self.catalog_scroll, 1)
+    tmp_cat_frame_layout.addWidget(self.catalog_scroll)
+    tmp_layout.addWidget(self.catalog_list_frame, 1)
 
     self.catalog_placeholder = QtWidgets.QLabel(
         "No catalog entries available.", tmp_tab
@@ -1351,6 +2012,12 @@ class PluginManagerView(QtWidgets.QDialog):
     self.startup_paths_list.setObjectName("startup_paths_list")
     self.startup_paths_list.setSpacing(2)
     self.startup_paths_list.setIconSize(QtCore.QSize(14, 14))
+    self.startup_paths_list.setMouseTracking(True)
+    self._startup_path_delegate = _StartupPathItemDelegate(
+        self.startup_paths_list, palette=palette
+    )
+    """Custom delegate drawing solid focus/hover states without dotted lines."""
+    self.startup_paths_list.setItemDelegate(self._startup_path_delegate)
     self.startup_paths_list.setHorizontalScrollBarPolicy(
         QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded
     )
@@ -1659,6 +2326,7 @@ class PluginManagerView(QtWidgets.QDialog):
       self.catalog_offline_label.clear()
       self.catalog_offline_label.hide()
 
+    self.catalog_list_frame.setVisible(bool(entries))
     self.catalog_scroll.setVisible(bool(entries))
     self.catalog_placeholder.setVisible(not bool(entries))
     self.catalog_update_all_button.setEnabled(tmp_has_updates)
@@ -1883,8 +2551,12 @@ class PluginManagerView(QtWidgets.QDialog):
     self._scheme = scheme
     tmp_palette = _theme.palette_for(scheme)
     self.setStyleSheet(_theme.build_plugin_manager_stylesheet(tmp_palette))
+    self._tooltip_popup.apply_palette(tmp_palette)
     _refresh_icon_buttons(self._icon_buttons, tmp_palette)
     self.load_new_checkbox.apply_palette(tmp_palette)
+    self._tooltip_popup.apply_palette(tmp_palette)
+    self._startup_path_delegate.apply_palette(tmp_palette)
+    self.startup_paths_list.viewport().update()
     self._refresh_startup_path_icons(tmp_palette)
     for tmp_row in self.row_widgets.values():
       tmp_row.apply_palette(tmp_palette)
@@ -1928,19 +2600,25 @@ class BatchConfirmDialog(QtWidgets.QDialog):
     )
     """Active theme scheme."""
     self._icon_buttons: list[
-        tuple[QtWidgets.QToolButton, _icons.IconDrawer, str]
+        tuple[_IconToolButton, _icons.IconDrawer, str]
     ] = []
     """Registered icon buttons inside this dialog."""
     self._stack = QtWidgets.QStackedWidget(self)
     """Page switcher between confirmation sheet and progress/summary."""
 
+    tmp_palette = _theme.palette_for(self._scheme)
+    self._tooltip_popup = _ModernToolTip(self, palette=tmp_palette)
+    """Translucent rounded floating tooltip popup for BatchConfirmDialog."""
+    self._tooltip_filter = _ModernToolTipFilter(self._tooltip_popup, self)
+    """Event filter routing child tooltips to _tooltip_popup."""
+
     tmp_root = QtWidgets.QVBoxLayout(self)
     tmp_root.setContentsMargins(14, 14, 14, 14)
     tmp_root.addWidget(self._stack)
 
-    tmp_palette = _theme.palette_for(self._scheme)
     self._build_confirm_page(tmp_palette)
     self._build_progress_page()
+    self._tooltip_filter.install_on(self)
     self.set_plan(plan)
     self.apply_theme(self._scheme)
 
@@ -2201,6 +2879,7 @@ class BatchConfirmDialog(QtWidgets.QDialog):
     self._scheme = scheme
     tmp_palette = _theme.palette_for(scheme)
     self.setStyleSheet(_theme.build_plugin_manager_stylesheet(tmp_palette))
+    self._tooltip_popup.apply_palette(tmp_palette)
     _refresh_icon_buttons(self._icon_buttons, tmp_palette)
 
 
@@ -2312,8 +2991,14 @@ class PluginInfoDialog(QtWidgets.QDialog):
     )
 
     tmp_scheme = _theme.detect_color_scheme() if scheme is None else scheme
+    tmp_palette = _theme.palette_for(tmp_scheme)
+    self._tooltip_popup = _ModernToolTip(self, palette=tmp_palette)
+    """Translucent rounded floating tooltip popup for PluginInfoDialog."""
+    self._tooltip_filter = _ModernToolTipFilter(self._tooltip_popup, self)
+    """Event filter routing child tooltips to _tooltip_popup."""
+    self._tooltip_filter.install_on(self)
     self.setStyleSheet(
-        _theme.build_plugin_manager_stylesheet(_theme.palette_for(tmp_scheme))
+        _theme.build_plugin_manager_stylesheet(tmp_palette)
     )
 
 
@@ -2361,6 +3046,12 @@ class ConfirmRemoveDialog(QtWidgets.QDialog):
 
     self._scheme = _theme.detect_color_scheme() if scheme is None else scheme
     """Active theme scheme for icon and stylesheet updates."""
+    self._tooltip_popup = _ModernToolTip(
+        self, palette=_theme.palette_for(self._scheme)
+    )
+    """Translucent rounded floating tooltip popup for ConfirmRemoveDialog."""
+    self._tooltip_filter = _ModernToolTipFilter(self._tooltip_popup, self)
+    """Event filter routing child tooltips to _tooltip_popup."""
 
     tmp_layout = QtWidgets.QVBoxLayout(self)
     tmp_layout.setContentsMargins(16, 16, 16, 16)
@@ -2443,6 +3134,7 @@ class ConfirmRemoveDialog(QtWidgets.QDialog):
     tmp_button_row.addWidget(self.confirm_button)
     tmp_layout.addLayout(tmp_button_row)
 
+    self._tooltip_filter.install_on(self)
     self.apply_theme(self._scheme)
 
   def apply_theme(self, scheme: str) -> None:
@@ -2454,5 +3146,6 @@ class ConfirmRemoveDialog(QtWidgets.QDialog):
     self._scheme = scheme
     tmp_palette = _theme.palette_for(scheme)
     self.setStyleSheet(_theme.build_plugin_manager_stylesheet(tmp_palette))
+    self._tooltip_popup.apply_palette(tmp_palette)
     tmp_icon = _icons.make_icon(_icons.draw_trash, 20, tmp_palette.danger)
     self._icon_label.setPixmap(tmp_icon.pixmap(QtCore.QSize(20, 20)))
