@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import importlib.metadata
 import pathlib
 from collections.abc import Callable
 from collections.abc import Sequence
@@ -11,6 +12,7 @@ from collections.abc import Sequence
 import pymol.Qt
 from pymol3 import _theme
 from pymol3 import app
+from pymol3._plugins import catalog
 from pymol3._plugins import service
 from pymol3._plugins import view
 
@@ -44,6 +46,7 @@ class _ResolveWorker(QtCore.QObject):
       plugin_service: service.PluginService,
       sources_input: Sequence[str],
       install_dir: pathlib.Path,
+      source_hints: dict[str, dict[str, object]] | None = None,
   ) -> None:
     """Stores inputs for background plan_install execution.
 
@@ -51,6 +54,7 @@ class _ResolveWorker(QtCore.QObject):
       plugin_service: Service resolving sources.
       sources_input: Local paths or URLs to resolve.
       install_dir: Target install folder.
+      source_hints: Optional per-source checksum and metadata hints.
     """
     super().__init__()
     self._service = plugin_service
@@ -59,13 +63,17 @@ class _ResolveWorker(QtCore.QObject):
     """Sources to resolve."""
     self._install_dir = install_dir
     """Target directory."""
+    self._source_hints = source_hints
+    """Optional per-source checksum and metadata hints."""
 
   @QtCore.Slot()
   def run(self) -> None:
     """Resolves sources on the worker thread and emits the result signal."""
     try:
       tmp_plan = self._service.plan_install(
-          self._sources, install_dir=self._install_dir
+          self._sources,
+          install_dir=self._install_dir,
+          source_hints=self._source_hints,
       )
       self.resolved.emit(tmp_plan)
     except Exception as exception:
@@ -156,6 +164,10 @@ class PluginManagerViewController(QtCore.QObject):
     """Background resolution thread, if active."""
     self._worker: _ResolveWorker | None = None
     """Background worker object kept alive while thread runs."""
+    self._catalog_entries: tuple[catalog.CatalogEntry, ...] = ()
+    """Most recently loaded curated catalog entries."""
+    self._catalog_snapshot: catalog.CatalogSnapshot | None = None
+    """Most recently loaded catalog snapshot."""
 
     self._sync_from_qsettings()
     self._connect_signals()
@@ -329,9 +341,15 @@ class PluginManagerViewController(QtCore.QObject):
     self._view.install_files_requested.connect(self._on_install_files)
     self._view.install_urls_requested.connect(self.start_install_batch)
     self._view.batch_uninstall_requested.connect(self._on_batch_uninstall)
+    self._view.batch_update_requested.connect(self._on_batch_update)
     self._view.batch_autoload_requested.connect(self._on_batch_autoload)
     self._view.autoload_toggled.connect(self._on_single_autoload)
     self._view.info_requested.connect(self._on_show_info)
+    self._view.catalog_refresh_requested.connect(self._on_catalog_refresh)
+    self._view.catalog_install_requested.connect(self._on_catalog_install)
+    self._view.catalog_update_all_requested.connect(
+        self._on_catalog_update_all
+    )
     self._view.export_list_requested.connect(self._on_export_list)
     self._view.import_list_requested.connect(self._on_import_list)
     self._view.change_location_requested.connect(self._on_change_location)
@@ -360,10 +378,34 @@ class PluginManagerViewController(QtCore.QObject):
     self._view.raise_()
     self._view.activateWindow()
 
+  def _running_app_version(self) -> str:
+    """Returns the installed PyMOL-Open-Source app version string if known.
+
+    Returns:
+      Version string or empty string when unavailable.
+    """
+    try:
+      return importlib.metadata.version("PyMOL-Open-Source")
+    except Exception:
+      return ""
+
   def refresh(self) -> None:
-    """Reloads Installed rows and Settings controls from PluginService."""
+    """Reloads Installed rows, Catalog entries, and Settings controls."""
     tmp_reg_data = self._service.registry.load()
-    self._view.set_installed_entries(self._service.list_installed())
+    tmp_allow_net = tmp_reg_data.network_access_allowed is True
+    tmp_snapshot = self._service.load_catalog(allow_network=tmp_allow_net)
+    self._catalog_snapshot = tmp_snapshot
+    self._catalog_entries = tmp_snapshot.entries
+    tmp_installed = self._service.list_installed(
+        catalog_entries=self._catalog_entries
+    )
+    self._view.set_installed_entries(tmp_installed)
+    self._view.set_catalog_entries(
+        self._catalog_entries,
+        installed_entries=tmp_installed,
+        is_offline=tmp_snapshot.is_offline_fallback,
+        running_version=self._running_app_version(),
+    )
     self._view.set_settings(
         str(self._service.get_install_dir()),
         self._service.get_startup_paths(),
@@ -414,11 +456,16 @@ class PluginManagerViewController(QtCore.QObject):
       self._view.show_notice("Network download cancelled by user.")
     return tmp_granted
 
-  def start_install_batch(self, sources_input: Sequence[str]) -> None:
+  def start_install_batch(
+      self,
+      sources_input: Sequence[str],
+      source_hints: dict[str, dict[str, object]] | None = None,
+  ) -> None:
     """Resolves sources_input and opens one batch confirmation sheet.
 
     Args:
       sources_input: Local file/folder paths or remote plugin URLs.
+      source_hints: Optional per-source checksum and metadata hints.
     """
     tmp_sources = [
         str(tmp_source).strip()
@@ -434,7 +481,9 @@ class PluginManagerViewController(QtCore.QObject):
 
     if not self._use_worker_thread:
       tmp_plan = self._service.plan_install(
-          tmp_sources, install_dir=tmp_install_dir
+          tmp_sources,
+          install_dir=tmp_install_dir,
+          source_hints=source_hints,
       )
       self._open_confirmation_sheet(tmp_plan)
       return
@@ -444,7 +493,12 @@ class PluginManagerViewController(QtCore.QObject):
       self._worker_thread.wait(3000)
 
     tmp_thread = QtCore.QThread(self)
-    tmp_worker = _ResolveWorker(self._service, tmp_sources, tmp_install_dir)
+    tmp_worker = _ResolveWorker(
+        self._service,
+        tmp_sources,
+        tmp_install_dir,
+        source_hints=source_hints,
+    )
     tmp_worker.moveToThread(tmp_thread)
     tmp_thread.started.connect(tmp_worker.run)
     tmp_worker.resolved.connect(self._on_resolve_finished)
@@ -456,6 +510,29 @@ class PluginManagerViewController(QtCore.QObject):
     self._worker_thread = tmp_thread
     self._worker = tmp_worker
     tmp_thread.start()
+
+  def start_catalog_install(
+      self, entries: Sequence[catalog.CatalogEntry]
+  ) -> None:
+    """Resolves and verifies selected curated catalog entries for install.
+
+    Args:
+      entries: Selected CatalogEntry items.
+    """
+    if not entries:
+      return
+    tmp_sources = [tmp_entry.url for tmp_entry in entries]
+    tmp_hints: dict[str, dict[str, object]] = {
+        tmp_entry.url: {
+            "expected_sha256": tmp_entry.sha256,
+            "source_kind": "catalog",
+            "catalog_name": tmp_entry.name,
+            "version": tmp_entry.version,
+            "requirements": tmp_entry.requirements,
+        }
+        for tmp_entry in entries
+    }
+    self.start_install_batch(tmp_sources, source_hints=tmp_hints)
 
   def _on_resolve_finished(self, plan: object) -> None:
     """Handles background resolution completion on the GUI thread.
@@ -669,7 +746,8 @@ class PluginManagerViewController(QtCore.QObject):
       return
     try:
       tmp_parsed = self._service.parse_plugin_list(
-          pathlib.Path(tmp_source_path)
+          pathlib.Path(tmp_source_path),
+          catalog_entries=self._catalog_entries,
       )
     except Exception as exception:
       self._view.show_notice(f"Could not read plugin list: {exception}")
@@ -680,7 +758,61 @@ class PluginManagerViewController(QtCore.QObject):
           + ", ".join(tmp_parsed.skipped_local)
       )
     if tmp_parsed.installable_sources:
-      self.start_install_batch(tmp_parsed.installable_sources)
+      self.start_install_batch(
+          tmp_parsed.installable_sources,
+          source_hints=tmp_parsed.source_hints or None,
+      )
+
+  def _on_catalog_refresh(self) -> None:
+    """Refreshes the curated catalog from remote HTTPS if allowed."""
+    tmp_url = self._service.registry.load().catalog_url
+    tmp_allowed = self._confirm_network_if_needed([tmp_url])
+    tmp_snapshot = self._service.load_catalog(
+        force_refresh=tmp_allowed, allow_network=tmp_allowed
+    )
+    self._catalog_snapshot = tmp_snapshot
+    self._catalog_entries = tmp_snapshot.entries
+    tmp_installed = self._service.list_installed(
+        catalog_entries=self._catalog_entries
+    )
+    self._view.set_installed_entries(tmp_installed)
+    self._view.set_catalog_entries(
+        self._catalog_entries,
+        installed_entries=tmp_installed,
+        is_offline=tmp_snapshot.is_offline_fallback,
+        running_version=self._running_app_version(),
+    )
+
+  def _on_catalog_install(self, names: list[str]) -> None:
+    """Installs ticked entries from the Catalog tab in one batch.
+
+    Args:
+      names: Selected catalog entry names.
+    """
+    tmp_map = {tmp_entry.name: tmp_entry for tmp_entry in self._catalog_entries}
+    tmp_selected = [
+        tmp_map[tmp_name] for tmp_name in names if tmp_name in tmp_map
+    ]
+    self.start_catalog_install(tmp_selected)
+
+  def _on_catalog_update_all(self) -> None:
+    """Updates all installed catalog plugins with newer versions."""
+    tmp_updates = self._service.find_updates(self._catalog_entries)
+    self.start_catalog_install(tmp_updates)
+
+  def _on_batch_update(self, names: list[str]) -> None:
+    """Updates ticked Installed rows that have catalog updates.
+
+    Args:
+      names: Selected installed plugin names with available updates.
+    """
+    tmp_wanted = set(names)
+    tmp_updates = [
+        tmp_entry
+        for tmp_entry in self._service.find_updates(self._catalog_entries)
+        if tmp_entry.name in tmp_wanted
+    ]
+    self.start_catalog_install(tmp_updates)
 
   def _store_install_dir(self, path: pathlib.Path) -> None:
     """Persists path into both the registry and QSettings.

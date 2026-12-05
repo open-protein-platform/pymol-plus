@@ -4,15 +4,20 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
+import json
 import os
 import pathlib
+import urllib.error
 import zipfile
 
 import pymol.cmd
 from pymol3 import _theme
+from pymol3._plugins import catalog
 from pymol3._plugins import manager
 from pymol3._plugins import service
+from pymol3._plugins import tracker
 from pymol3._plugins import view
 from tests.pymol3_ui import qt_binding
 
@@ -688,3 +693,333 @@ def test_settings_startup_path_remove_confirmation(
   finally:
     tmp_view.close()
     tmp_view.deleteLater()
+
+
+def test_catalog_tab_rows_badges_filter_and_update_buttons(
+    tmp_path: pathlib.Path,
+) -> None:
+  """Verifies CatalogRowWidget badges, filtering, offline banner, and buttons.
+
+  Args:
+    tmp_path: Pytest temporary directory.
+  """
+  _ensure_qt()
+  tmp_view = view.PluginManagerView()
+  try:
+    tmp_entries = [
+        catalog.CatalogEntry(
+            name="tool_one",
+            title="Tool One",
+            description="Computes structural pockets.",
+            version="2.0.0",
+            licence="MIT",
+            homepage="https://example.com/tool_one",
+            url="https://example.com/tool_one.py",
+            sha256="a" * 64,
+            requirements=("scipy",),
+            tested_with="3.2.0.3+2",
+        ),
+        catalog.CatalogEntry(
+            name="tool_two",
+            title="Tool Two",
+            description="Older tested color utility.",
+            version="1.0.0",
+            licence="BSD-2-Clause",
+            homepage="https://example.com/tool_two",
+            url="https://example.com/tool_two.py",
+            sha256="b" * 64,
+            requirements=(),
+            tested_with="3.0.0",
+        ),
+    ]
+    tmp_installed = [
+        service.PluginStatusEntry(
+            name="tool_one",
+            version="1.0.0",
+            source_kind="catalog",
+            source_ref="https://example.com/tool_one.py",
+            folder=str(tmp_path / "plugins"),
+            is_default_folder=True,
+            status="loaded",
+            autoload=True,
+            loaded=True,
+            catalog_name="tool_one",
+            update_available_version="2.0.0",
+        )
+    ]
+    tmp_view.set_installed_entries(tmp_installed)
+    tmp_view.set_catalog_entries(
+        tmp_entries,
+        installed_entries=tmp_installed,
+        is_offline=True,
+        running_version="3.2.0.3+2",
+    )
+
+    assert tmp_view.catalog_offline_label.isHidden() is False
+    assert "tool_one" in tmp_view.catalog_row_widgets
+    assert "tool_two" in tmp_view.catalog_row_widgets
+    assert tmp_view.catalog_install_button.isEnabled() is False
+    assert tmp_view.catalog_update_all_button.isEnabled() is True
+    assert tmp_view.batch_update_button.isEnabled() is False
+
+    tmp_row_one = tmp_view.catalog_row_widgets["tool_one"]
+    tmp_row_two = tmp_view.catalog_row_widgets["tool_two"]
+    assert isinstance(tmp_row_one.select_checkbox, view.ModernCheckBox)
+    assert "Update available" in tmp_row_one.status_badge.text()
+    assert tmp_row_two.tested_badge is not None
+    assert "Not tested" in tmp_row_two.tested_badge.text()
+    assert tmp_row_one.description_label.wordWrap() is True
+
+    tmp_view.catalog_search_edit.setText("pockets")
+    assert tmp_row_one.isHidden() is False
+    assert tmp_row_two.isHidden() is True
+    tmp_view.catalog_search_edit.clear()
+
+    tmp_row_two.select_checkbox.setChecked(True)
+    assert tmp_view.catalog_install_button.isEnabled() is True
+    assert tmp_view.selected_catalog_names() == ["tool_two"]
+
+    tmp_view.set_selected_plugins(["tool_one"])
+    assert tmp_view.batch_update_button.isEnabled() is True
+
+    for tmp_scheme in (_theme.DARK, _theme.LIGHT):
+      tmp_view.apply_theme(tmp_scheme)
+      tmp_view.grab()
+  finally:
+    tmp_view.close()
+    tmp_view.deleteLater()
+
+
+def test_controller_catalog_install_offline_tamper_and_update_flows(
+    isolated_plugin_gui: dict[str, object], tmp_path: pathlib.Path
+) -> None:
+  """Tests catalog offline fallback, batch install, SHA-256 block, and updates.
+
+  Args:
+    isolated_plugin_gui: Isolated Qt + PyMOL plugin fixture.
+    tmp_path: Pytest temporary directory.
+  """
+
+  class _FakeResp:
+    """Minimal context-managed byte response."""
+
+    def __init__(self, body: bytes, url: str) -> None:
+      """Initializes mock HTTP response.
+
+      Args:
+        body: Response payload bytes.
+        url: Request URL.
+      """
+      self._body = body
+      """Response bytes."""
+      self.url = url
+      """Effective response URL."""
+
+    def read(self) -> bytes:
+      """Returns response bytes.
+
+      Returns:
+        Payload bytes.
+      """
+      return self._body
+
+    def __enter__(self) -> _FakeResp:
+      """Enters context manager.
+
+      Returns:
+        Self.
+      """
+      return self
+
+    def __exit__(self, *_args: object) -> None:
+      """Exits context manager.
+
+      Args:
+        *_args: Unused exception context.
+      """
+
+  tmp_good1 = (
+      b"from pymol import cmd\n"
+      b"def __init_plugin__(app=None):\n"
+      b"  cmd.extend('cat_one_cmd', lambda: 'v1')\n"
+  )
+  tmp_good1_v2 = (
+      b"from pymol import cmd\n"
+      b"def __init_plugin__(app=None):\n"
+      b"  cmd.extend('cat_one_cmd', lambda: 'v2')\n"
+  )
+  tmp_good2 = (
+      b"from pymol import cmd\n"
+      b"def __init_plugin__(app=None):\n"
+      b"  cmd.extend('cat_two_cmd', lambda: 'v1')\n"
+  )
+  tmp_sha1_v1 = hashlib.sha256(tmp_good1).hexdigest()
+  tmp_sha1_v2 = hashlib.sha256(tmp_good1_v2).hexdigest()
+  tmp_sha2 = hashlib.sha256(tmp_good2).hexdigest()
+
+  tmp_cat_url = "https://example.com/catalog.json"
+  tmp_catalog_state = [1]
+
+  def _build_cat_bytes(version_one: str, sha_one: str) -> bytes:
+    """Builds JSON catalog payload bytes for test server responses.
+
+    Args:
+      version_one: Version string for cat_one.
+      sha_one: SHA-256 digest for cat_one.
+
+    Returns:
+      UTF-8 JSON catalog bytes.
+    """
+    return json.dumps(
+        {
+            "schema_version": 1,
+            "plugins": [
+                {
+                    "name": "cat_one",
+                    "title": "Cat One",
+                    "description": "First catalog plugin",
+                    "version": version_one,
+                    "licence": "MIT",
+                    "homepage": "https://example.com/cat_one",
+                    "url": "https://example.com/cat_one.py",
+                    "sha256": sha_one,
+                    "requirements": [],
+                    "tested_with": "3.2.0.3+2",
+                },
+                {
+                    "name": "cat_two",
+                    "title": "Cat Two",
+                    "description": "Second catalog plugin",
+                    "version": "1.0.0",
+                    "licence": "BSD-2-Clause",
+                    "homepage": "https://example.com/cat_two",
+                    "url": "https://example.com/cat_two.py",
+                    "sha256": tmp_sha2,
+                    "requirements": [],
+                    "tested_with": "3.2.0.3+2",
+                },
+                {
+                    "name": "bad_hash",
+                    "title": "Bad Hash",
+                    "description": "Tampered catalog entry",
+                    "version": "1.0.0",
+                    "licence": "MIT",
+                    "homepage": "https://example.com/bad_hash",
+                    "url": "https://example.com/bad_hash.py",
+                    "sha256": "f" * 64,
+                    "requirements": [],
+                    "tested_with": "3.2.0.3+2",
+                },
+            ],
+        }
+    ).encode("utf-8")
+
+  def _opener(request: object, timeout: float = 15.0) -> _FakeResp:
+    """Serves mock catalog and plugin payloads.
+
+    Args:
+      request: Request object or URL string.
+      timeout: Request timeout (unused).
+
+    Returns:
+      _FakeResp payload.
+    """
+    tmp_req_url = getattr(request, "full_url", str(request))
+    if tmp_req_url == tmp_cat_url:
+      if tmp_catalog_state[0] == 1:
+        return _FakeResp(_build_cat_bytes("1.0.0", tmp_sha1_v1), tmp_req_url)
+      return _FakeResp(_build_cat_bytes("2.0.0", tmp_sha1_v2), tmp_req_url)
+    if tmp_req_url == "https://example.com/cat_one.py":
+      tmp_body = tmp_good1 if tmp_catalog_state[0] == 1 else tmp_good1_v2
+      return _FakeResp(tmp_body, tmp_req_url)
+    if tmp_req_url == "https://example.com/cat_two.py":
+      return _FakeResp(tmp_good2, tmp_req_url)
+    if tmp_req_url == "https://example.com/bad_hash.py":
+      return _FakeResp(b"print('tampered')\n", tmp_req_url)
+    raise urllib.error.URLError(tmp_req_url)
+
+  tmp_reg = isolated_plugin_gui["registry"]
+  tmp_trk = isolated_plugin_gui["tracker"]
+  tmp_window = isolated_plugin_gui["window"]
+  tmp_settings_path = isolated_plugin_gui["settings_path"]
+  assert isinstance(tmp_reg, service.registry.PluginRegistry)
+  assert isinstance(tmp_trk, tracker.PluginTracker)
+  assert isinstance(tmp_settings_path, pathlib.Path)
+  tmp_reg.set_catalog_url(tmp_cat_url)
+
+  tmp_bundled = tmp_path / "bundled.json"
+  tmp_bundled.write_bytes(_build_cat_bytes("0.9.0", tmp_sha1_v1))
+  tmp_cat_client = catalog.CatalogClient(
+      cache_path=tmp_path / "cat_cache.json",
+      bundled_path=tmp_bundled,
+      opener=_opener,
+  )
+  tmp_svc = service.PluginService(
+      plugin_registry=tmp_reg,
+      plugin_tracker=tmp_trk,
+      opener=_opener,
+      catalog_client=tmp_cat_client,
+  )
+
+  tmp_prompt_calls = [0]
+
+  def _allow_network(_parent: qt.QtWidgets.QWidget) -> bool:
+    """Grants one-time network permission and increments counter.
+
+    Args:
+      _parent: Parent dialog (unused).
+
+    Returns:
+      True.
+    """
+    tmp_prompt_calls[0] += 1
+    return True
+
+  tmp_controller = manager.PluginManagerViewController(
+      plugin_service=tmp_svc,
+      parent=tmp_window,
+      settings_factory=_make_settings_factory(tmp_settings_path),
+      network_prompt=_allow_network,
+      uninstall_confirm=lambda _parent, _names: True,
+      use_worker_thread=False,
+  )
+  try:
+    assert tmp_controller.view.catalog_offline_label.isHidden() is False
+    assert tmp_prompt_calls[0] == 0
+
+    tmp_controller.view.catalog_refresh_button.click()
+    assert tmp_prompt_calls[0] == 1
+    assert tmp_controller.view.catalog_offline_label.isHidden() is True
+    assert "cat_one" in tmp_controller.view.catalog_row_widgets
+
+    tmp_controller.view.set_selected_catalog(["cat_one", "cat_two", "bad_hash"])
+    tmp_controller.view.catalog_install_button.click()
+
+    tmp_confirm = tmp_controller.active_confirm_dialog
+    assert tmp_confirm is not None
+    tmp_confirm.install_button.click()
+    tmp_confirm.progress_cancel_button.click()
+
+    assert "cat_one" in tmp_controller.view.row_widgets
+    assert "cat_two" in tmp_controller.view.row_widgets
+    assert "bad_hash" not in tmp_controller.view.row_widgets
+    assert pymol.cmd.keyword["cat_one_cmd"][0]() == "v1"
+
+    tmp_catalog_state[0] = 2
+    tmp_controller.view.catalog_refresh_button.click()
+    assert tmp_controller.view.catalog_update_all_button.isEnabled() is True
+    tmp_cat_one_row = tmp_controller.view.row_widgets["cat_one"]
+    assert tmp_cat_one_row.entry.update_available_version == "2.0.0"
+
+    tmp_controller.view.catalog_update_all_button.click()
+    tmp_up_dialog = tmp_controller.active_confirm_dialog
+    assert tmp_up_dialog is not None
+    tmp_up_dialog.install_button.click()
+    tmp_up_dialog.progress_cancel_button.click()
+
+    assert pymol.cmd.keyword["cat_one_cmd"][0]() == "v2"
+    assert tmp_controller.view.catalog_update_all_button.isEnabled() is False
+  finally:
+    tmp_controller.cleanup()
+    tmp_controller.view.close()
+    tmp_controller.view.deleteLater()

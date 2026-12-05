@@ -210,6 +210,33 @@ def _rebuild_shortcut(shortcut: object, removed: set[str]) -> None:
     tmp_rebuild(tmp_remaining)
 
 
+def _clear_plugin_bytecode(filename: str) -> None:
+  """Removes compiled bytecode files for a plugin before reload or uninstall.
+
+  Args:
+    filename: Entry file path (.../foo.py or .../foo/__init__.py).
+  """
+  if not filename:
+    return
+  tmp_path = pathlib.Path(filename)
+  try:
+    if tmp_path.name == "__init__.py":
+      if tmp_path.parent.is_dir():
+        for tmp_pycache in tmp_path.parent.rglob("__pycache__"):
+          if tmp_pycache.is_dir():
+            shutil.rmtree(tmp_pycache, ignore_errors=True)
+      return
+    for tmp_suffix in ("o", "c"):
+      tmp_candidate = pathlib.Path(f"{filename}{tmp_suffix}")
+      tmp_candidate.unlink(missing_ok=True)
+    tmp_pycache = tmp_path.parent / "__pycache__"
+    if tmp_pycache.is_dir():
+      for tmp_pyc in tmp_pycache.glob(f"{tmp_path.stem}.*.pyc"):
+        tmp_pyc.unlink(missing_ok=True)
+  except OSError:
+    pass
+
+
 def _delete_plugin_files(filename: str) -> bool:
   """Deletes a single-file or package plugin from disk.
 
@@ -220,19 +247,14 @@ def _delete_plugin_files(filename: str) -> bool:
     True when deletion succeeded, False if an OSError left files behind.
   """
   tmp_path = pathlib.Path(filename)
+  _clear_plugin_bytecode(filename)
   try:
     if tmp_path.name == "__init__.py":
       if tmp_path.parent.exists():
         shutil.rmtree(tmp_path.parent)
       return True
-    for tmp_suffix in ("", "o", "c"):
-      tmp_candidate = pathlib.Path(f"{filename}{tmp_suffix}")
-      if tmp_candidate.exists():
-        tmp_candidate.unlink()
-    tmp_pycache = tmp_path.parent / "__pycache__"
-    if tmp_pycache.is_dir():
-      for tmp_pyc in tmp_pycache.glob(f"{tmp_path.stem}.*.pyc"):
-        tmp_pyc.unlink()
+    if tmp_path.exists() or tmp_path.is_symlink():
+      tmp_path.unlink()
     return True
   except OSError:
     return False
@@ -779,6 +801,7 @@ class PluginTracker:
       sys.modules.pop(tmp_mod_name, None)
     if hasattr(startup, info.name):
       delattr(startup, info.name)
+    _clear_plugin_bytecode(info.filename)
     importlib.invalidate_caches()
 
     if delete_files and info.filename:

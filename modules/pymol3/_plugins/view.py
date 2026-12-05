@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import html
 import pathlib
 from collections.abc import Callable
 from collections.abc import Sequence
@@ -11,6 +12,7 @@ from collections.abc import Sequence
 import pymol.Qt
 from pymol3 import _icons
 from pymol3 import _theme
+from pymol3._plugins import catalog
 from pymol3._plugins import registry
 from pymol3._plugins import service
 
@@ -672,6 +674,12 @@ class PluginRowWidget(QtWidgets.QFrame):
     """Status badge label."""
     self.status_label.setProperty("badge", tmp_badge_kind)
     tmp_top_line.addWidget(self.status_label)
+    if entry.update_available_version:
+      tmp_update_badge = QtWidgets.QLabel(
+          f"Update v{entry.update_available_version}", self
+      )
+      tmp_update_badge.setProperty("badge", "info")
+      tmp_top_line.addWidget(tmp_update_badge)
     tmp_top_line.addStretch(1)
     tmp_info_col.addLayout(tmp_top_line)
 
@@ -738,6 +746,143 @@ class PluginRowWidget(QtWidgets.QFrame):
     _refresh_icon_buttons(self._icon_buttons, palette)
 
 
+class CatalogRowWidget(QtWidgets.QFrame):
+  """Row card representing one entry in the curated PyMOL+ Catalog."""
+
+  selection_changed = QtCore.Signal()
+  """Emitted when the catalog row selection checkbox toggles."""
+
+  def __init__(
+      self,
+      entry: catalog.CatalogEntry,
+      installed_version: str | None = None,
+      update_available: bool = False,
+      older_tested: bool = False,
+      parent: QtWidgets.QWidget | None = None,
+      palette: _theme.ThemePalette | None = None,
+  ) -> None:
+    """Builds a curated catalog row card from entry and install status.
+
+    Args:
+      entry: Curated CatalogEntry metadata.
+      installed_version: Currently installed version string, or None.
+      update_available: True when catalog version exceeds installed_version.
+      older_tested: True when tested_with is older than running PyMOL+.
+      parent: Optional parent widget.
+      palette: Optional active ThemePalette.
+    """
+    super().__init__(parent)
+    self.setObjectName("plugin_row_card")
+    self.entry = entry
+    """Curated catalog entry metadata."""
+    tmp_palette = (
+        _theme.palette_for(_theme.detect_color_scheme())
+        if palette is None
+        else palette
+    )
+
+    tmp_layout = QtWidgets.QHBoxLayout(self)
+    tmp_layout.setContentsMargins(12, 9, 12, 9)
+    tmp_layout.setSpacing(10)
+
+    self.select_checkbox = ModernCheckBox("", self, palette=tmp_palette)
+    """Modern checkbox selecting this catalog plugin for install."""
+    self.select_checkbox.setToolTip(f"Select {entry.title}")
+    self.select_checkbox.setAccessibleName(f"Select {entry.title}")
+    self.select_checkbox.toggled.connect(
+        lambda _checked: self.selection_changed.emit()
+    )
+    tmp_layout.addWidget(self.select_checkbox)
+
+    tmp_info_col = QtWidgets.QVBoxLayout()
+    tmp_info_col.setSpacing(4)
+
+    tmp_top = QtWidgets.QHBoxLayout()
+    tmp_top.setSpacing(6)
+    self.title_label = QtWidgets.QLabel(entry.title, self)
+    """Catalog display title label."""
+    tmp_font = self.title_label.font()
+    tmp_font.setBold(True)
+    self.title_label.setFont(tmp_font)
+    self.title_label.setWordWrap(True)
+    tmp_top.addWidget(self.title_label)
+
+    self.version_label = QtWidgets.QLabel(f"v{entry.version}", self)
+    """Catalog version label."""
+    self.version_label.setProperty("role", "muted")
+    tmp_top.addWidget(self.version_label)
+
+    self.licence_badge = QtWidgets.QLabel(entry.licence, self)
+    """Plugin SPDX or open-source licence badge."""
+    self.licence_badge.setProperty("badge", "muted")
+    tmp_top.addWidget(self.licence_badge)
+
+    self.status_badge: QtWidgets.QLabel | None = None
+    """Badge indicating Installed or Update available status."""
+    if update_available:
+      self.status_badge = QtWidgets.QLabel(
+          f"Update available (v{entry.version})", self
+      )
+      self.status_badge.setProperty("badge", "info")
+      tmp_top.addWidget(self.status_badge)
+    elif installed_version is not None:
+      self.status_badge = QtWidgets.QLabel("Installed", self)
+      self.status_badge.setProperty("badge", "accent")
+      tmp_top.addWidget(self.status_badge)
+
+    self.tested_badge: QtWidgets.QLabel | None = None
+    """Optional badge shown when tested_with predates this PyMOL+ build."""
+    if older_tested:
+      self.tested_badge = QtWidgets.QLabel(
+          "Not tested with this version", self
+      )
+      self.tested_badge.setProperty("badge", "muted")
+      tmp_top.addWidget(self.tested_badge)
+
+    tmp_top.addStretch(1)
+    tmp_info_col.addLayout(tmp_top)
+
+    self.description_label = QtWidgets.QLabel(entry.description, self)
+    """Wrapped plugin description."""
+    self.description_label.setProperty("role", "muted")
+    self.description_label.setWordWrap(True)
+    self.description_label.setTextInteractionFlags(
+        QtCore.Qt.TextInteractionFlag.TextSelectableByMouse
+    )
+    tmp_info_col.addWidget(self.description_label)
+
+    tmp_meta = QtWidgets.QHBoxLayout()
+    tmp_meta.setSpacing(10)
+    tmp_safe_url = html.escape(entry.homepage, quote=True)
+    self.homepage_label = QtWidgets.QLabel(
+        f"<a href='{tmp_safe_url}'>{tmp_safe_url}</a>", self
+    )
+    """Clickable HTTPS homepage link."""
+    self.homepage_label.setProperty("role", "muted")
+    self.homepage_label.setOpenExternalLinks(True)
+    self.homepage_label.setToolTip(entry.homepage)
+    tmp_meta.addWidget(self.homepage_label)
+    if entry.requirements:
+      tmp_reqs_text = "Requires: " + ", ".join(entry.requirements)
+      tmp_reqs_label = QtWidgets.QLabel(tmp_reqs_text, self)
+      tmp_reqs_label.setProperty("role", "muted")
+      tmp_reqs_label.setWordWrap(True)
+      tmp_meta.addWidget(tmp_reqs_label, 1)
+    else:
+      tmp_meta.addStretch(1)
+    tmp_info_col.addLayout(tmp_meta)
+
+    tmp_layout.addLayout(tmp_info_col, 1)
+
+  def apply_palette(self, palette: _theme.ThemePalette) -> None:
+    """Applies dark or light palette colors to checkbox painting.
+
+    Args:
+      palette: Active ThemePalette.
+    """
+    self.select_checkbox.apply_palette(palette)
+
+
 class PluginManagerView(QtWidgets.QDialog):
   """Main PyMOL+ Plugin Manager dialog with Installed, Catalog, Settings."""
 
@@ -753,6 +898,9 @@ class PluginManagerView(QtWidgets.QDialog):
   batch_uninstall_requested = QtCore.Signal(list)
   """Emits selected plugin names to uninstall."""
 
+  batch_update_requested = QtCore.Signal(list)
+  """Emits selected installed catalog plugin names to update."""
+
   batch_autoload_requested = QtCore.Signal(list, bool)
   """Emits (plugin_names, enabled) for batch autoload changes."""
 
@@ -761,6 +909,15 @@ class PluginManagerView(QtWidgets.QDialog):
 
   info_requested = QtCore.Signal(str)
   """Emits plugin name when Info is clicked."""
+
+  catalog_refresh_requested = QtCore.Signal()
+  """Emits when the user clicks Refresh catalog."""
+
+  catalog_install_requested = QtCore.Signal(list)
+  """Emits selected catalog plugin names to install."""
+
+  catalog_update_all_requested = QtCore.Signal()
+  """Emits when the user clicks Update all on the Catalog tab."""
 
   export_list_requested = QtCore.Signal()
   """Emits when Export plugin list is clicked."""
@@ -801,6 +958,8 @@ class PluginManagerView(QtWidgets.QDialog):
     """Registered icon buttons refreshed when the theme changes."""
     self.row_widgets: dict[str, PluginRowWidget] = {}
     """Rendered installed plugin rows keyed by plugin name."""
+    self.catalog_row_widgets: dict[str, CatalogRowWidget] = {}
+    """Rendered curated catalog rows keyed by catalog plugin name."""
     self._default_location_path = ""
     """Fallback location shown when install dir is reset."""
     self._remove_folder_confirm: Callable[
@@ -1012,6 +1171,11 @@ class PluginManagerView(QtWidgets.QDialog):
     )
     """Icon button updating selected catalog plugins."""
     self.batch_update_button.setEnabled(False)
+    self.batch_update_button.clicked.connect(
+        lambda _checked=False: self.batch_update_requested.emit(
+            self.selected_updatable_plugin_names()
+        )
+    )
     self.batch_uninstall_button = _make_icon_button(
         tmp_tab,
         _icons.draw_trash,
@@ -1073,6 +1237,7 @@ class PluginManagerView(QtWidgets.QDialog):
     )
     """Search box for the curated plugin catalog."""
     self.catalog_search_edit.setPlaceholderText("Search catalog…")
+    self.catalog_search_edit.textChanged.connect(self._apply_catalog_filter)
     self.catalog_refresh_button = _make_icon_button(
         tmp_tab,
         _icons.draw_refresh,
@@ -1081,6 +1246,9 @@ class PluginManagerView(QtWidgets.QDialog):
         self._icon_buttons,
     )
     """Icon button refreshing the catalog list."""
+    self.catalog_refresh_button.clicked.connect(
+        self.catalog_refresh_requested.emit
+    )
     self.catalog_update_all_button = _make_icon_button(
         tmp_tab,
         _icons.draw_update,
@@ -1090,6 +1258,9 @@ class PluginManagerView(QtWidgets.QDialog):
     )
     """Icon button updating all installed catalog plugins."""
     self.catalog_update_all_button.setEnabled(False)
+    self.catalog_update_all_button.clicked.connect(
+        self.catalog_update_all_requested.emit
+    )
     self.catalog_install_button = _make_icon_button(
         tmp_tab,
         _icons.draw_download,
@@ -1100,6 +1271,11 @@ class PluginManagerView(QtWidgets.QDialog):
     )
     """Primary icon button installing ticked catalog entries."""
     self.catalog_install_button.setEnabled(False)
+    self.catalog_install_button.clicked.connect(
+        lambda _checked=False: self.catalog_install_requested.emit(
+            self.selected_catalog_names()
+        )
+    )
     tmp_top.addWidget(self.catalog_search_edit, 1)
     tmp_top.addWidget(self.catalog_refresh_button)
     tmp_top.addWidget(self.catalog_update_all_button)
@@ -1113,16 +1289,36 @@ class PluginManagerView(QtWidgets.QDialog):
     self.catalog_offline_label.hide()
     tmp_layout.addWidget(self.catalog_offline_label)
 
-    self.catalog_placeholder = QtWidgets.QLabel(
-        "Curated PyMOL+ catalog entries will appear here.", tmp_tab
+    self.catalog_scroll = QtWidgets.QScrollArea(tmp_tab)
+    """Scroll container holding curated CatalogRowWidget cards."""
+    self.catalog_scroll.setWidgetResizable(True)
+    self.catalog_scroll.setVerticalScrollBarPolicy(
+        QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded
     )
-    """Placeholder label before catalog loading is wired."""
+    self.catalog_scroll.setHorizontalScrollBarPolicy(
+        QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded
+    )
+    self._catalog_container = QtWidgets.QWidget(self.catalog_scroll)
+    """Inner container holding curated catalog cards."""
+    self._catalog_list_layout = QtWidgets.QVBoxLayout(self._catalog_container)
+    """Vertical layout holding CatalogRowWidget cards."""
+    self._catalog_list_layout.setContentsMargins(0, 0, 4, 0)
+    self._catalog_list_layout.setSpacing(6)
+    self._catalog_list_layout.addStretch(1)
+    self.catalog_scroll.setWidget(self._catalog_container)
+    tmp_layout.addWidget(self.catalog_scroll, 1)
+
+    self.catalog_placeholder = QtWidgets.QLabel(
+        "No catalog entries available.", tmp_tab
+    )
+    """Fallback label shown when catalog contains zero entries."""
     self.catalog_placeholder.setProperty("role", "muted")
     self.catalog_placeholder.setWordWrap(True)
     self.catalog_placeholder.setAlignment(
         QtCore.Qt.AlignmentFlag.AlignCenter
     )
-    tmp_layout.addWidget(self.catalog_placeholder, 1)
+    self.catalog_placeholder.hide()
+    tmp_layout.addWidget(self.catalog_placeholder)
     self.tabs.addTab(tmp_tab, "Catalog")
 
   def _build_settings_tab(self, palette: _theme.ThemePalette) -> None:
@@ -1364,6 +1560,19 @@ class PluginManagerView(QtWidgets.QDialog):
     for tmp_name, tmp_row in self.row_widgets.items():
       tmp_row.setVisible(not tmp_query or tmp_query in tmp_name.lower())
 
+  def selected_updatable_plugin_names(self) -> list[str]:
+    """Returns selected installed plugin names that have catalog updates.
+
+    Returns:
+      List of selected plugin names with a newer catalog version available.
+    """
+    return [
+        tmp_name
+        for tmp_name, tmp_row in self.row_widgets.items()
+        if tmp_row.select_checkbox.isChecked()
+        and bool(tmp_row.entry.update_available_version)
+    ]
+
   def _update_batch_buttons(self) -> None:
     """Updates selection label and batch action button enabled states."""
     tmp_count = len(self.selected_plugin_names())
@@ -1372,6 +1581,130 @@ class PluginManagerView(QtWidgets.QDialog):
     self.batch_uninstall_button.setEnabled(tmp_any)
     self.batch_autoload_on_button.setEnabled(tmp_any)
     self.batch_autoload_off_button.setEnabled(tmp_any)
+    self.batch_update_button.setEnabled(
+        bool(self.selected_updatable_plugin_names())
+    )
+
+  def set_catalog_entries(
+      self,
+      entries: Sequence[catalog.CatalogEntry],
+      installed_entries: Sequence[service.PluginStatusEntry] = (),
+      is_offline: bool = False,
+      running_version: str = "",
+  ) -> None:
+    """Populates the Catalog tab rows, offline banner, and update buttons.
+
+    Args:
+      entries: Curated CatalogEntry sequence.
+      installed_entries: Active installed rows for status/update badges.
+      is_offline: True when showing the shipped offline catalog copy.
+      running_version: Running PyMOL+ version for tested_with warnings.
+    """
+    tmp_selected = set(self.selected_catalog_names())
+    tmp_palette = _theme.palette_for(self._scheme)
+    tmp_installed_map = {
+        (tmp_row.catalog_name or tmp_row.name): tmp_row
+        for tmp_row in installed_entries
+        if tmp_row.status != "restart_pending"
+    }
+    self.catalog_row_widgets.clear()
+    while self._catalog_list_layout.count() > 1:
+      tmp_item = self._catalog_list_layout.takeAt(0)
+      tmp_widget = tmp_item.widget()
+      if tmp_widget is not None:
+        tmp_widget.deleteLater()
+
+    tmp_has_updates = False
+    for tmp_entry in entries:
+      tmp_inst = tmp_installed_map.get(tmp_entry.name)
+      tmp_inst_ver = tmp_inst.version if tmp_inst is not None else None
+      tmp_update_avail = False
+      if tmp_inst is not None:
+        tmp_update_avail = bool(
+            tmp_inst.update_available_version
+            or catalog.is_update_available(
+                tmp_inst.version, tmp_entry.version
+            )
+        )
+      if tmp_update_avail:
+        tmp_has_updates = True
+      tmp_older = (
+          catalog.is_older_tested_version(
+              tmp_entry.tested_with, running_version
+          )
+          if running_version
+          else False
+      )
+      tmp_row = CatalogRowWidget(
+          tmp_entry,
+          installed_version=tmp_inst_ver,
+          update_available=tmp_update_avail,
+          older_tested=tmp_older,
+          parent=self._catalog_container,
+          palette=tmp_palette,
+      )
+      if tmp_entry.name in tmp_selected:
+        tmp_row.select_checkbox.setChecked(True)
+      tmp_row.selection_changed.connect(self._update_catalog_buttons)
+      self.catalog_row_widgets[tmp_entry.name] = tmp_row
+      tmp_insert_at = max(0, self._catalog_list_layout.count() - 1)
+      self._catalog_list_layout.insertWidget(tmp_insert_at, tmp_row)
+
+    if is_offline:
+      self.catalog_offline_label.setText(
+          "Showing offline catalog copy (may be out of date)."
+      )
+      self.catalog_offline_label.show()
+    else:
+      self.catalog_offline_label.clear()
+      self.catalog_offline_label.hide()
+
+    self.catalog_scroll.setVisible(bool(entries))
+    self.catalog_placeholder.setVisible(not bool(entries))
+    self.catalog_update_all_button.setEnabled(tmp_has_updates)
+    self._apply_catalog_filter(self.catalog_search_edit.text())
+    self._update_catalog_buttons()
+
+  def selected_catalog_names(self) -> list[str]:
+    """Returns names of currently ticked curated catalog entries.
+
+    Returns:
+      List of selected catalog entry names.
+    """
+    return [
+        tmp_name
+        for tmp_name, tmp_row in self.catalog_row_widgets.items()
+        if tmp_row.select_checkbox.isChecked()
+    ]
+
+  def set_selected_catalog(self, names: Sequence[str]) -> None:
+    """Checks catalog rows matching names and unchecks others.
+
+    Args:
+      names: Catalog entry names to select.
+    """
+    tmp_target = set(names)
+    for tmp_name, tmp_row in self.catalog_row_widgets.items():
+      tmp_row.select_checkbox.setChecked(tmp_name in tmp_target)
+    self._update_catalog_buttons()
+
+  def _apply_catalog_filter(self, text: str) -> None:
+    """Filters visible Catalog rows by name, title, or description.
+
+    Args:
+      text: Case-insensitive search query string.
+    """
+    tmp_query = text.strip().lower()
+    for tmp_row in self.catalog_row_widgets.values():
+      tmp_haystack = (
+          f"{tmp_row.entry.name} {tmp_row.entry.title} "
+          f"{tmp_row.entry.description}"
+      ).lower()
+      tmp_row.setVisible(not tmp_query or tmp_query in tmp_haystack)
+
+  def _update_catalog_buttons(self) -> None:
+    """Enables Catalog Install selected only when rows are checked."""
+    self.catalog_install_button.setEnabled(bool(self.selected_catalog_names()))
 
   def set_settings(
       self,
@@ -1555,6 +1888,8 @@ class PluginManagerView(QtWidgets.QDialog):
     self._refresh_startup_path_icons(tmp_palette)
     for tmp_row in self.row_widgets.values():
       tmp_row.apply_palette(tmp_palette)
+    for tmp_cat_row in self.catalog_row_widgets.values():
+      tmp_cat_row.apply_palette(tmp_palette)
 
 
 class BatchConfirmDialog(QtWidgets.QDialog):
