@@ -703,7 +703,7 @@ def draw_update(
     rectangle: QtCore.QRectF,
     color: object,
 ) -> None:
-  """Draws an outlined upward upgrade arrow over a horizontal base bar.
+  """Draws sleek opposing curved sync arrows with a center dot for Update.
 
   Args:
     painter: Active Qt painter.
@@ -711,24 +711,35 @@ def draw_update(
     color: Stroke color string or QColor.
   """
   painter.save()
-  _color, tmp_scale, tmp_pen = _configure_pixel_stroke(
+  tmp_color, tmp_scale, tmp_pen = _configure_pixel_stroke(
       painter, rectangle, color, stroke_scale=0.088
   )
-  tmp_arrow = QtGui.QPolygonF(
-      [
-          _grid_point(rectangle, 8.0, 2.5, tmp_scale, tmp_pen),
-          _grid_point(rectangle, 13.0, 7.5, tmp_scale, tmp_pen),
-          _grid_point(rectangle, 10.0, 7.5, tmp_scale, tmp_pen),
-          _grid_point(rectangle, 10.0, 11.0, tmp_scale, tmp_pen),
-          _grid_point(rectangle, 6.0, 11.0, tmp_scale, tmp_pen),
-          _grid_point(rectangle, 6.0, 7.5, tmp_scale, tmp_pen),
-          _grid_point(rectangle, 3.0, 7.5, tmp_scale, tmp_pen),
-      ]
+  tmp_arc_rect = _grid_rect(
+      rectangle, 2.5, 2.5, 11.0, 11.0, tmp_scale, tmp_pen
   )
-  painter.drawPolygon(tmp_arrow)
+  painter.drawArc(tmp_arc_rect, 28 * 16, 128 * 16)
+  tmp_top_tip = _grid_point(rectangle, 12.8, 5.4, tmp_scale, tmp_pen)
   painter.drawLine(
-      _grid_point(rectangle, 6.0, 13.5, tmp_scale, tmp_pen),
-      _grid_point(rectangle, 10.0, 13.5, tmp_scale, tmp_pen),
+      tmp_top_tip, _grid_point(rectangle, 13.0, 2.7, tmp_scale, tmp_pen)
+  )
+  painter.drawLine(
+      tmp_top_tip, _grid_point(rectangle, 10.3, 5.2, tmp_scale, tmp_pen)
+  )
+  painter.drawArc(tmp_arc_rect, 208 * 16, 128 * 16)
+  tmp_bottom_tip = _grid_point(rectangle, 3.2, 10.6, tmp_scale, tmp_pen)
+  painter.drawLine(
+      tmp_bottom_tip, _grid_point(rectangle, 3.0, 13.3, tmp_scale, tmp_pen)
+  )
+  painter.drawLine(
+      tmp_bottom_tip, _grid_point(rectangle, 5.7, 10.8, tmp_scale, tmp_pen)
+  )
+  painter.setPen(QtCore.Qt.PenStyle.NoPen)
+  painter.setBrush(tmp_color)
+  tmp_dot_radius = max(1.0, (tmp_pen / tmp_scale) * 0.85)
+  painter.drawEllipse(
+      _grid_point(rectangle, 8.0, 8.0, tmp_scale, tmp_pen),
+      tmp_dot_radius,
+      tmp_dot_radius,
   )
   painter.restore()
 
@@ -738,7 +749,7 @@ def draw_update_all(
     rectangle: QtCore.QRectF,
     color: object,
 ) -> None:
-  """Draws wide double upward chevrons over a horizontal base bar.
+  """Draws sleek concentric double-sync update arcs for Update All actions.
 
   Args:
     painter: Active Qt painter.
@@ -747,28 +758,32 @@ def draw_update_all(
   """
   painter.save()
   _color, tmp_scale, tmp_pen = _configure_pixel_stroke(
-      painter, rectangle, color, stroke_scale=0.088
+      painter, rectangle, color, stroke_scale=0.085
   )
-  tmp_top_chevron = QtGui.QPolygonF(
-      [
-          _grid_point(rectangle, 3.5, 7.0, tmp_scale, tmp_pen),
-          _grid_point(rectangle, 8.0, 2.5, tmp_scale, tmp_pen),
-          _grid_point(rectangle, 12.5, 7.0, tmp_scale, tmp_pen),
-      ]
+  tmp_outer = _grid_rect(
+      rectangle, 1.5, 1.5, 13.0, 13.0, tmp_scale, tmp_pen
   )
-  painter.drawPolyline(tmp_top_chevron)
-  tmp_bottom_chevron = QtGui.QPolygonF(
-      [
-          _grid_point(rectangle, 3.5, 11.0, tmp_scale, tmp_pen),
-          _grid_point(rectangle, 8.0, 6.5, tmp_scale, tmp_pen),
-          _grid_point(rectangle, 12.5, 11.0, tmp_scale, tmp_pen),
-      ]
-  )
-  painter.drawPolyline(tmp_bottom_chevron)
+  painter.drawArc(tmp_outer, 26 * 16, 130 * 16)
+  tmp_top_tip = _grid_point(rectangle, 13.8, 5.0, tmp_scale, tmp_pen)
   painter.drawLine(
-      _grid_point(rectangle, 4.5, 13.5, tmp_scale, tmp_pen),
-      _grid_point(rectangle, 11.5, 13.5, tmp_scale, tmp_pen),
+      tmp_top_tip, _grid_point(rectangle, 14.0, 2.3, tmp_scale, tmp_pen)
   )
+  painter.drawLine(
+      tmp_top_tip, _grid_point(rectangle, 11.3, 4.9, tmp_scale, tmp_pen)
+  )
+  painter.drawArc(tmp_outer, 206 * 16, 130 * 16)
+  tmp_bottom_tip = _grid_point(rectangle, 2.2, 11.0, tmp_scale, tmp_pen)
+  painter.drawLine(
+      tmp_bottom_tip, _grid_point(rectangle, 2.0, 13.7, tmp_scale, tmp_pen)
+  )
+  painter.drawLine(
+      tmp_bottom_tip, _grid_point(rectangle, 4.7, 11.1, tmp_scale, tmp_pen)
+  )
+  tmp_inner = _grid_rect(
+      rectangle, 5.0, 5.0, 6.0, 6.0, tmp_scale, tmp_pen
+  )
+  painter.drawArc(tmp_inner, 45 * 16, 110 * 16)
+  painter.drawArc(tmp_inner, 225 * 16, 110 * 16)
   painter.restore()
 
 

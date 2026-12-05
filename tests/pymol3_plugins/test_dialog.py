@@ -147,6 +147,9 @@ def test_plugin_manager_view_tabs_rows_filter_and_themes(
     assert tmp_view.batch_autoload_switch.isChecked() is False
     assert tmp_view.batch_autoload_switch.is_mixed() is False
     assert isinstance(tmp_view.load_new_checkbox, view.ToggleSwitch)
+    assert tmp_view.load_new_checkbox.toolTip() == (
+        "Automatically enable Load at start when installing new plugins"
+    )
 
     tmp_long_path = str(
         tmp_path

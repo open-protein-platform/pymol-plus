@@ -2151,7 +2151,9 @@ class PluginManagerView(QtWidgets.QDialog):
         "Load new plugins at start", tmp_tab, palette=palette
     )
     """Modern toggle controlling whether newly installed plugins autoload."""
-    self.load_new_checkbox.setToolTip("Load new plugins at start")
+    self.load_new_checkbox.setToolTip(
+        "Automatically enable Load at start when installing new plugins"
+    )
     self.load_new_checkbox.setAccessibleName("Load new plugins at start")
     self.load_new_checkbox.toggled.connect(
         lambda checked: self.load_new_at_start_changed.emit(checked)
