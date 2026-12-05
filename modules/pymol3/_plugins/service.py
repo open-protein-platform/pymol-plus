@@ -17,6 +17,7 @@ import pymol.plugins
 from pmg_tk import startup
 from pymol.plugins import installation
 from pymol3._plugins import catalog
+from pymol3._plugins import dependencies
 from pymol3._plugins import paths
 from pymol3._plugins import registry
 from pymol3._plugins import sources
@@ -297,6 +298,7 @@ class PluginService:
       plugin_tracker: tracker.PluginTracker | None = None,
       opener: Callable[..., object] | None = None,
       catalog_client: catalog.CatalogClient | None = None,
+      dependency_installer: dependencies.DependencyInstaller | None = None,
   ) -> None:
     """Initializes the service with registry, tracker, opener, and catalog.
 
@@ -305,6 +307,7 @@ class PluginService:
       plugin_tracker: Optional load tracker / uninstaller.
       opener: Optional mockable urlopen callable for network requests.
       catalog_client: Optional curated CatalogClient.
+      dependency_installer: Optional pip wheel DependencyInstaller.
     """
     self._registry = (
         registry.PluginRegistry()
@@ -326,6 +329,12 @@ class PluginService:
         else catalog_client
     )
     """Curated catalog client with caching and offline fallback."""
+    self._dependencies = (
+        dependencies.DependencyInstaller()
+        if dependency_installer is None
+        else dependency_installer
+    )
+    """Isolated wheel-only pip dependency installer."""
     self._restart_pending: dict[str, PluginStatusEntry] = {}
     """Plugins removed this session that still await an app restart."""
 
@@ -818,6 +827,25 @@ class PluginService:
           warnings=item.warnings,
       )
 
+    try:
+      if tmp_resolved.requirements:
+        self._dependencies.install_for_plugin(
+            tmp_resolved.name, tmp_resolved.requirements
+        )
+    except dependencies.DependencyError as exception:
+      if tmp_mod_file.name == "__init__.py":
+        shutil.rmtree(tmp_mod_file.parent, ignore_errors=True)
+      else:
+        tmp_mod_file.unlink(missing_ok=True)
+      return InstallItemResult(
+          source=item.source,
+          name=tmp_resolved.name,
+          ok=False,
+          message=f"Dependency error: {exception}",
+          citation_required=tmp_resolved.citation_required,
+          warnings=item.warnings,
+      )
+
     tmp_mod_name = f"{startup.__name__}.{tmp_resolved.name}"
     tmp_plugin = pymol.plugins.PluginInfo(
         tmp_resolved.name, str(tmp_mod_file), tmp_mod_name
@@ -949,6 +977,7 @@ class PluginService:
         )
       else:
         self._restart_pending.pop(tmp_name, None)
+      self._dependencies.cleanup_for_plugin(tmp_name)
     return BatchUninstallResult(results=tuple(tmp_results))
 
   def export_plugin_list(
