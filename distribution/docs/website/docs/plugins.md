@@ -20,7 +20,15 @@ New plugins are installed into a dedicated PyMOL+ user folder so they stay isola
 - **macOS:** `~/Library/Application Support/PyMOL-Open-Source/plugins`
 - **Linux:** `${XDG_DATA_HOME:-~/.local/share}/PyMOL-Open-Source/plugins`
 
-You can view and change this directory using the **Change location** folder icon button in the confirmation dialog or **Settings** (for example, to target `~/.pymol/startup` when sharing plugins across PyMOL builds).
+You can view and change this directory using the **Change location** folder icon button in the confirmation dialog or **Settings** (for example, to target `~/.pymol/startup` when sharing plugins across PyMOL builds). On **Settings**, **Open install folder** opens the directory in your file manager and **Reset install location** restores the default PyMOL+ location.
+
+Use **Select all** on either **Installed** or **Catalog** to toggle every visible entry at once, and enable **Allow online catalog and downloads** or **Load new plugins at start** on **Settings** to configure remote downloads and default autoloading.
+
+### Keyboard Shortcuts
+
+- `Ctrl+F` (`Cmd+F` on macOS): focus the filter/search box on **Installed** or **Catalog**.
+- `F5` / `Ctrl+R`: refresh the **Catalog** tab when active.
+- `Delete`: uninstall selected rows on **Installed** cleanly.
 
 ### Setting Up a New Machine
 
@@ -45,6 +53,7 @@ The **Catalog** tab displays plugins tested with PyMOL+, showing each entry's ve
 - Remote fetches require your confirmation once (remembered in Settings) and are cached locally for 24 hours.
 - Without network access, PyMOL+ automatically displays the bundled offline catalog shipped with the app.
 - Every catalog download is verified against its recorded SHA-256 checksum before staging or installation; checksum mismatches are rejected.
+- Filter the catalog by search text or with the **All**, **Installed**, and **Updates** quick-filter chips.
 - Use **Update** on selected **Installed** rows or **Update all** in the **Catalog** tab to upgrade catalog plugins live.
 
 ## Python Dependencies

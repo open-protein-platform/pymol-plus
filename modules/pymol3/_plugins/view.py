@@ -298,6 +298,10 @@ class CatalogRowWidget(QtWidgets.QFrame):
     self.setObjectName("plugin_row_card")
     self.entry = entry
     """Curated catalog entry metadata."""
+    self.is_installed = installed_version is not None
+    """True when this catalog plugin is currently installed."""
+    self.update_available = bool(update_available)
+    """True when a newer catalog version is available."""
     tmp_palette = (
         _theme.palette_for(_theme.detect_color_scheme())
         if palette is None
@@ -588,6 +592,29 @@ class PluginManagerView(QtWidgets.QDialog):
     self.notice_banner.hide()
     tmp_root.addWidget(self.notice_banner)
 
+    self.resolve_progress_frame = QtWidgets.QFrame(self)
+    """Slim progress bar shown while downloading and staging plugin sources."""
+    tmp_resolve_layout = QtWidgets.QHBoxLayout(self.resolve_progress_frame)
+    tmp_resolve_layout.setContentsMargins(2, 0, 2, 0)
+    tmp_resolve_layout.setSpacing(10)
+    self.resolve_progress_label = QtWidgets.QLabel(
+        "Preparing plugins", self.resolve_progress_frame
+    )
+    """Status caption shown beside resolve_progress_bar."""
+    self.resolve_progress_label.setProperty("role", "muted")
+    self.resolve_progress_bar = QtWidgets.QProgressBar(
+        self.resolve_progress_frame
+    )
+    """Indeterminate progress bar active while resolving install sources."""
+    self.resolve_progress_bar.setObjectName("resolve_install_progress")
+    self.resolve_progress_bar.setRange(0, 0)
+    self.resolve_progress_bar.setTextVisible(False)
+    self.resolve_progress_bar.setFixedHeight(6)
+    tmp_resolve_layout.addWidget(self.resolve_progress_label)
+    tmp_resolve_layout.addWidget(self.resolve_progress_bar, 1)
+    self.resolve_progress_frame.hide()
+    tmp_root.addWidget(self.resolve_progress_frame)
+
     self.tabs = QtWidgets.QTabWidget(self)
     """Primary tab widget holding Installed, Catalog, and Settings."""
     self.tabs.setDocumentMode(True)
@@ -597,6 +624,7 @@ class PluginManagerView(QtWidgets.QDialog):
     self._build_installed_tab(tmp_palette)
     self._build_catalog_tab(tmp_palette)
     self._build_settings_tab(tmp_palette)
+    self._setup_shortcuts()
     self._tooltip_filter.install_on(self)
     self.apply_theme(self._scheme)
 
@@ -912,11 +940,62 @@ class PluginManagerView(QtWidgets.QDialog):
             self.selected_catalog_names()
         )
     )
+    self.catalog_selection_label = QtWidgets.QLabel("0 selected", tmp_tab)
+    """Catalog selection count caption."""
+    self.catalog_selection_label.setProperty("role", "muted")
     tmp_top.addWidget(self.catalog_search_edit, 1)
+    tmp_top.addWidget(self.catalog_selection_label)
     tmp_top.addWidget(self.catalog_refresh_button)
     tmp_top.addWidget(self.catalog_update_all_button)
     tmp_top.addWidget(self.catalog_install_button)
     tmp_layout.addLayout(tmp_top)
+
+    self._catalog_filter_mode = "all"
+    """Active quick-filter mode on Catalog (all, installed, or updates)."""
+    tmp_chips_row = QtWidgets.QHBoxLayout()
+    tmp_chips_row.setContentsMargins(0, 0, 0, 0)
+    tmp_chips_row.setSpacing(6)
+    self._catalog_filter_group = QtWidgets.QButtonGroup(tmp_tab)
+    """Exclusive button group managing Catalog quick-filter chips."""
+    self._catalog_filter_group.setExclusive(True)
+    self.catalog_filter_all_button = QtWidgets.QPushButton("All", tmp_tab)
+    """Quick filter chip showing all Catalog entries."""
+    self.catalog_filter_installed_button = QtWidgets.QPushButton(
+        "Installed", tmp_tab
+    )
+    """Quick filter chip showing only already-installed Catalog entries."""
+    self.catalog_filter_updates_button = QtWidgets.QPushButton(
+        "Updates", tmp_tab
+    )
+    """Quick filter chip showing only Catalog entries with updates."""
+    for tmp_chip, tmp_mode, tmp_tip in (
+        (self.catalog_filter_all_button, "all", "Show all catalog plugins"),
+        (
+            self.catalog_filter_installed_button,
+            "installed",
+            "Show installed catalog plugins",
+        ),
+        (
+            self.catalog_filter_updates_button,
+            "updates",
+            "Show catalog plugins with updates",
+        ),
+    ):
+      tmp_chip.setProperty("role", "filter_chip")
+      tmp_chip.setCheckable(True)
+      tmp_chip.setToolTip(tmp_tip)
+      tmp_chip.setAccessibleName(tmp_tip)
+      tmp_chip.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+      tmp_chip.clicked.connect(
+          lambda _checked=False, mode=tmp_mode: self._set_catalog_filter_mode(
+              mode
+          )
+      )
+      self._catalog_filter_group.addButton(tmp_chip)
+      tmp_chips_row.addWidget(tmp_chip)
+    self.catalog_filter_all_button.setChecked(True)
+    tmp_chips_row.addStretch(1)
+    tmp_layout.addLayout(tmp_chips_row)
 
     self.catalog_progress_frame = QtWidgets.QFrame(tmp_tab)
     """Live progress bar banner displayed while refreshing the catalog."""
@@ -1587,6 +1666,15 @@ class PluginManagerView(QtWidgets.QDialog):
     self.catalog_select_all_checkbox.setChecked(tmp_all_checked)
     self.catalog_select_all_checkbox.blockSignals(False)
 
+  def _set_catalog_filter_mode(self, mode: str) -> None:
+    """Switches the Catalog quick-filter mode and reapplies filtering.
+
+    Args:
+      mode: Target mode string (all, installed, or updates).
+    """
+    self._catalog_filter_mode = mode
+    self._apply_catalog_filter(self.catalog_search_edit.text())
+
   def _apply_catalog_filter(self, text: str) -> None:
     """Filters visible Catalog rows and updates empty or no-match state.
 
@@ -1594,13 +1682,21 @@ class PluginManagerView(QtWidgets.QDialog):
       text: Case-insensitive search query string.
     """
     tmp_query = text.strip().lower()
+    tmp_mode = self._catalog_filter_mode
     tmp_visible_count = 0
     for tmp_row in self.catalog_row_widgets.values():
       tmp_haystack = (
           f"{tmp_row.entry.name} {tmp_row.entry.title} "
           f"{tmp_row.entry.description}"
       ).lower()
-      tmp_match = not tmp_query or tmp_query in tmp_haystack
+      tmp_text_ok = not tmp_query or tmp_query in tmp_haystack
+      if tmp_mode == "installed":
+        tmp_mode_ok = tmp_row.is_installed
+      elif tmp_mode == "updates":
+        tmp_mode_ok = tmp_row.update_available
+      else:
+        tmp_mode_ok = True
+      tmp_match = tmp_text_ok and tmp_mode_ok
       tmp_row.setVisible(tmp_match)
       if tmp_match:
         tmp_visible_count += 1
@@ -1621,8 +1717,10 @@ class PluginManagerView(QtWidgets.QDialog):
     self._sync_catalog_select_all()
 
   def _update_catalog_buttons(self) -> None:
-    """Enables Catalog Install selected only when rows are checked."""
-    self.catalog_install_button.setEnabled(bool(self.selected_catalog_names()))
+    """Enables Catalog Install selected and updates selection count caption."""
+    tmp_count = len(self.selected_catalog_names())
+    self.catalog_selection_label.setText(f"{tmp_count} selected")
+    self.catalog_install_button.setEnabled(tmp_count > 0)
     self._sync_catalog_select_all()
 
   def set_settings(
@@ -1784,6 +1882,83 @@ class PluginManagerView(QtWidgets.QDialog):
     self.catalog_url_edit.setToolTip(registry.DEFAULT_CATALOG_URL)
     self.catalog_url_edit.setCursorPosition(0)
     self.catalog_url_changed.emit(registry.DEFAULT_CATALOG_URL)
+
+  def _setup_shortcuts(self) -> None:
+    """Registers dialog keyboard shortcuts for search, refresh, and removal."""
+    self.find_shortcut = QtGui.QShortcut(
+        QtGui.QKeySequence.StandardKey.Find, self
+    )
+    """Shortcut focusing the active tab's filter or search input."""
+    self.find_shortcut.activated.connect(self._focus_active_search)
+
+    self.refresh_catalog_shortcut = QtGui.QShortcut(
+        QtGui.QKeySequence.StandardKey.Refresh, self
+    )
+    """Platform refresh shortcut reloading the Catalog tab when visible."""
+    self.refresh_catalog_shortcut.activated.connect(
+        self._trigger_catalog_refresh_shortcut
+    )
+
+    self.refresh_catalog_f5_shortcut = QtGui.QShortcut(
+        QtGui.QKeySequence(QtCore.Qt.Key.Key_F5), self
+    )
+    """F5 shortcut reloading the Catalog tab when visible."""
+    self.refresh_catalog_f5_shortcut.activated.connect(
+        self._trigger_catalog_refresh_shortcut
+    )
+
+    self.uninstall_shortcut = QtGui.QShortcut(
+        QtGui.QKeySequence(QtCore.Qt.Key.Key_Delete), self
+    )
+    """Delete shortcut uninstalling ticked Installed plugins safely."""
+    self.uninstall_shortcut.activated.connect(self._trigger_uninstall_shortcut)
+
+  def _focus_active_search(self) -> None:
+    """Focuses and selects the filter or search field of the current tab."""
+    tmp_index = self.tabs.currentIndex()
+    if tmp_index == 0:
+      self.filter_edit.setFocus()
+      self.filter_edit.selectAll()
+    elif tmp_index == 1:
+      self.catalog_search_edit.setFocus()
+      self.catalog_search_edit.selectAll()
+
+  def _trigger_catalog_refresh_shortcut(self) -> None:
+    """Emits catalog_refresh_requested if Catalog is active and idle."""
+    if (
+        self.tabs.currentIndex() == 1
+        and self.catalog_refresh_button.isEnabled()
+    ):
+      self.catalog_refresh_requested.emit()
+
+  def _trigger_uninstall_shortcut(self) -> None:
+    """Triggers batch uninstall unless focus sits inside a text editor."""
+    if self.tabs.currentIndex() != 0:
+      return
+    tmp_focused = QtWidgets.QApplication.focusWidget()
+    if isinstance(
+        tmp_focused,
+        (QtWidgets.QLineEdit, QtWidgets.QPlainTextEdit, QtWidgets.QTextEdit),
+    ):
+      return
+    tmp_selected = self.selected_plugin_names()
+    if tmp_selected:
+      self.batch_uninstall_requested.emit(tmp_selected)
+
+  def set_resolving(
+      self, resolving: bool, message: str = "Preparing plugins"
+  ) -> None:
+    """Shows or hides the source resolution progress indicator banner.
+
+    Args:
+      resolving: True while staging and validating batch install sources.
+      message: Status label displayed beside resolve_progress_bar.
+    """
+    if resolving:
+      self.resolve_progress_label.setText(message)
+      self.resolve_progress_frame.show()
+      return
+    self.resolve_progress_frame.hide()
 
   def show_notice(self, message: str) -> None:
     """Displays message in the top inline notice banner.

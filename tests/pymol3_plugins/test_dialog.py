@@ -1686,3 +1686,219 @@ def test_batch_install_updates_live_status_and_items_incrementally(
     tmp_controller.cleanup()
     tmp_controller.view.close()
     tmp_controller.view.deleteLater()
+
+
+def test_resolve_progress_catalog_chips_selection_count_and_shortcuts(
+    isolated_plugin_gui: dict[str, object], tmp_path: pathlib.Path
+) -> None:
+  """Verifies resolve bar, Catalog quick filters, count, and shortcuts.
+
+  Args:
+    isolated_plugin_gui: Isolated Qt + PyMOL plugin fixture.
+    tmp_path: Pytest temporary directory.
+  """
+  _ensure_qt()
+  tmp_view = view.PluginManagerView()
+  try:
+    assert tmp_view.resolve_progress_frame.isHidden() is True
+    assert (
+        tmp_view.resolve_progress_bar.objectName()
+        == "resolve_install_progress"
+    )
+    tmp_view.set_resolving(True, message="Preparing 2 plugins")
+    assert tmp_view.resolve_progress_frame.isHidden() is False
+    assert tmp_view.resolve_progress_label.text() == "Preparing 2 plugins"
+    tmp_view.set_resolving(False)
+    assert tmp_view.resolve_progress_frame.isHidden() is True
+
+    assert tmp_view.catalog_selection_label.text() == "0 selected"
+    assert tmp_view.catalog_filter_all_button.isChecked() is True
+    assert tmp_view.catalog_filter_installed_button.isChecked() is False
+    assert tmp_view.catalog_filter_updates_button.isChecked() is False
+
+    tmp_cat_entries = [
+        catalog.CatalogEntry(
+            name="plug_new",
+            title="New Plugin",
+            description="Available tool.",
+            version="1.0.0",
+            licence="MIT",
+            homepage="https://example.com/new",
+            url="https://example.com/new.py",
+            sha256="a" * 64,
+            requirements=(),
+            tested_with="3.2.0.3+2",
+        ),
+        catalog.CatalogEntry(
+            name="plug_inst",
+            title="Installed Plugin",
+            description="Already installed.",
+            version="1.0.0",
+            licence="MIT",
+            homepage="https://example.com/inst",
+            url="https://example.com/inst.py",
+            sha256="b" * 64,
+            requirements=(),
+            tested_with="3.2.0.3+2",
+        ),
+        catalog.CatalogEntry(
+            name="plug_upd",
+            title="Updatable Plugin",
+            description="Has newer version.",
+            version="2.0.0",
+            licence="MIT",
+            homepage="https://example.com/upd",
+            url="https://example.com/upd.py",
+            sha256="c" * 64,
+            requirements=(),
+            tested_with="3.2.0.3+2",
+        ),
+    ]
+    tmp_inst_entries = [
+        service.PluginStatusEntry(
+            name="plug_inst",
+            version="1.0.0",
+            source_kind="catalog",
+            source_ref="plug_inst",
+            folder="/tmp",
+            is_default_folder=True,
+            status="loaded",
+            autoload=True,
+            loaded=True,
+        ),
+        service.PluginStatusEntry(
+            name="plug_upd",
+            version="1.0.0",
+            source_kind="catalog",
+            source_ref="plug_upd",
+            folder="/tmp",
+            is_default_folder=True,
+            status="loaded",
+            autoload=True,
+            loaded=True,
+            update_available_version="2.0.0",
+        ),
+    ]
+    tmp_view.set_installed_entries(tmp_inst_entries)
+    tmp_view.set_catalog_entries(
+        tmp_cat_entries, installed_entries=tmp_inst_entries
+    )
+
+    tmp_view.catalog_row_widgets["plug_new"].select_checkbox.setChecked(True)
+    assert tmp_view.catalog_selection_label.text() == "1 selected"
+    tmp_view.catalog_row_widgets["plug_inst"].select_checkbox.setChecked(True)
+    assert tmp_view.catalog_selection_label.text() == "2 selected"
+
+    tmp_view.catalog_filter_installed_button.click()
+    assert tmp_view.catalog_row_widgets["plug_new"].isHidden() is True
+    assert tmp_view.catalog_row_widgets["plug_inst"].isHidden() is False
+    assert tmp_view.catalog_row_widgets["plug_upd"].isHidden() is False
+    assert tmp_view.catalog_select_all_checkbox.isChecked() is False
+
+    tmp_view.catalog_filter_updates_button.click()
+    assert tmp_view.catalog_row_widgets["plug_new"].isHidden() is True
+    assert tmp_view.catalog_row_widgets["plug_inst"].isHidden() is True
+    assert tmp_view.catalog_row_widgets["plug_upd"].isHidden() is False
+    tmp_view.catalog_select_all_checkbox.click()
+    assert tmp_view.catalog_select_all_checkbox.isChecked() is True
+    assert (
+        tmp_view.catalog_row_widgets["plug_upd"].select_checkbox.isChecked()
+        is True
+    )
+
+    tmp_view.catalog_search_edit.setText("zzzz")
+    assert tmp_view.catalog_placeholder.isHidden() is False
+    assert tmp_view.catalog_placeholder.text() == "No matching catalog plugins."
+    tmp_view.catalog_search_edit.setText("")
+    tmp_view.catalog_filter_all_button.click()
+    assert tmp_view.catalog_row_widgets["plug_new"].isHidden() is False
+
+    tmp_view.show()
+    tmp_view.activateWindow()
+    qt.QtWidgets.QApplication.processEvents()
+    tmp_view.tabs.setCurrentIndex(0)
+    tmp_view._focus_active_search()
+    assert tmp_view.focusWidget() is tmp_view.filter_edit
+    tmp_view.tabs.setCurrentIndex(1)
+    tmp_view._focus_active_search()
+    assert tmp_view.focusWidget() is tmp_view.catalog_search_edit
+
+    tmp_refresh_hits: list[int] = []
+    tmp_view.catalog_refresh_requested.connect(
+        lambda: tmp_refresh_hits.append(1)
+    )
+    tmp_view.tabs.setCurrentIndex(0)
+    tmp_view._trigger_catalog_refresh_shortcut()
+    assert len(tmp_refresh_hits) == 0
+    tmp_view.tabs.setCurrentIndex(1)
+    tmp_view._trigger_catalog_refresh_shortcut()
+    assert len(tmp_refresh_hits) == 1
+
+    tmp_uninstall_hits: list[list[str]] = []
+    tmp_view.batch_uninstall_requested.connect(
+        lambda names: tmp_uninstall_hits.append(list(names))
+    )
+    tmp_view.tabs.setCurrentIndex(0)
+    tmp_view.set_selected_plugins(["plug_inst"])
+    tmp_view.filter_edit.setFocus()
+    qt.QtWidgets.QApplication.setActiveWindow(tmp_view)
+    qt.QtWidgets.QApplication.processEvents()
+    tmp_view._trigger_uninstall_shortcut()
+    assert len(tmp_uninstall_hits) == 0
+    tmp_view.installed_scroll.setFocus()
+    qt.QtWidgets.QApplication.processEvents()
+    tmp_view._trigger_uninstall_shortcut()
+    assert tmp_uninstall_hits == [["plug_inst"]]
+
+    assert hasattr(tmp_view, "find_shortcut")
+    assert hasattr(tmp_view, "refresh_catalog_shortcut")
+    assert hasattr(tmp_view, "refresh_catalog_f5_shortcut")
+    assert hasattr(tmp_view, "uninstall_shortcut")
+  finally:
+    tmp_view.close()
+    tmp_view.deleteLater()
+
+  tmp_reg = isolated_plugin_gui["registry"]
+  tmp_trk = isolated_plugin_gui["tracker"]
+  tmp_window = isolated_plugin_gui["window"]
+  tmp_settings_path = isolated_plugin_gui["settings_path"]
+  assert isinstance(tmp_reg, service.registry.PluginRegistry)
+  assert isinstance(tmp_trk, tracker.PluginTracker)
+  assert isinstance(tmp_settings_path, pathlib.Path)
+  tmp_svc = service.PluginService(
+      plugin_registry=tmp_reg, plugin_tracker=tmp_trk
+  )
+  tmp_sample = tmp_path / "resolve_demo.py"
+  tmp_sample.write_text("# Version: 1.0\n", encoding="utf-8")
+  tmp_controller = manager.PluginManagerViewController(
+      plugin_service=tmp_svc,
+      parent=tmp_window,
+      settings_factory=_make_settings_factory(tmp_settings_path),
+      use_worker_thread=False,
+  )
+  try:
+    tmp_resolve_states: list[bool] = []
+    tmp_orig_set_resolving = tmp_controller.view.set_resolving
+
+    def _spy_resolving(
+        resolving: bool, message: str = "Preparing plugins"
+    ) -> None:
+      """Records resolving bar transitions around start_install_batch.
+
+      Args:
+        resolving: Active resolving boolean.
+        message: Status caption displayed beside progress bar.
+      """
+      tmp_resolve_states.append(resolving)
+      tmp_orig_set_resolving(resolving, message=message)
+
+    tmp_controller.view.set_resolving = _spy_resolving
+    tmp_controller.start_install_batch([str(tmp_sample)])
+    assert tmp_resolve_states == [True, False]
+    assert tmp_controller.view.resolve_progress_frame.isHidden() is True
+    assert tmp_controller.active_confirm_dialog is not None
+    tmp_controller.active_confirm_dialog.reject()
+  finally:
+    tmp_controller.cleanup()
+    tmp_controller.view.close()
+    tmp_controller.view.deleteLater()

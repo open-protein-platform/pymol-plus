@@ -495,6 +495,7 @@ class PluginManagerViewController(QtCore.QObject):
   def cleanup(self) -> None:
     """Stops any active background threads and cleans up temporary plans."""
     self._view._catalog_progress_hide_timer.stop()
+    self._view.set_resolving(False)
     if self._worker_thread is not None:
       self._worker_thread.quit()
       self._worker_thread.wait(3000)
@@ -567,13 +568,22 @@ class PluginManagerViewController(QtCore.QObject):
       return
     self._view.clear_notice()
     tmp_install_dir = self._service.get_install_dir()
+    tmp_message = (
+        "Preparing plugin"
+        if len(tmp_sources) == 1
+        else f"Preparing {len(tmp_sources)} plugins"
+    )
+    self._view.set_resolving(True, message=tmp_message)
 
     if not self._use_worker_thread:
-      tmp_plan = self._service.plan_install(
-          tmp_sources,
-          install_dir=tmp_install_dir,
-          source_hints=source_hints,
-      )
+      try:
+        tmp_plan = self._service.plan_install(
+            tmp_sources,
+            install_dir=tmp_install_dir,
+            source_hints=source_hints,
+        )
+      finally:
+        self._view.set_resolving(False)
       self._open_confirmation_sheet(tmp_plan)
       return
 
@@ -637,6 +647,7 @@ class PluginManagerViewController(QtCore.QObject):
       return
     self._worker_thread = None
     self._worker = None
+    self._view.set_resolving(False)
     if isinstance(plan, service.InstallPlan):
       self._open_confirmation_sheet(plan)
 
@@ -654,6 +665,7 @@ class PluginManagerViewController(QtCore.QObject):
       return
     self._worker_thread = None
     self._worker = None
+    self._view.set_resolving(False)
     self._view.show_notice(f"Could not prepare plugin install: {error_text}")
 
   def _open_confirmation_sheet(self, plan: service.InstallPlan) -> None:

@@ -200,6 +200,16 @@ def test_build_plugin_manager_stylesheet_dark_and_light() -> None:
     assert "QProgressBar#catalog_refresh_progress" in tmp_qss
     assert "QProgressBar#catalog_refresh_progress::chunk" in tmp_qss
     assert (
+        "#pymol3_plugin_manager QProgressBar#resolve_install_progress"
+        in tmp_qss
+    )
+    assert (
+        "#pymol3_plugin_manager "
+        "QProgressBar#resolve_install_progress::chunk" in tmp_qss
+    )
+    assert "QPushButton[role='filter_chip']" in tmp_qss
+    assert "QPushButton[role='filter_chip']:checked" in tmp_qss
+    assert (
         "#pymol3_plugin_batch_dialog QProgressBar#batch_install_progress"
         in tmp_qss
     )
