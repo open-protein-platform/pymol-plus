@@ -602,7 +602,28 @@ class ToggleSwitch(QtWidgets.QAbstractButton):
     """Active color palette for painting."""
     self._hovered = False
     """Tracks pointer hover over the switch."""
+    self._mixed = False
+    """Tracks indeterminate mixed state across multi-row selections."""
     self.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+
+  def is_mixed(self) -> bool:
+    """Returns True when the switch displays an indeterminate mixed state.
+
+    Returns:
+      Boolean indicating whether mixed mode is active.
+    """
+    return self._mixed
+
+  def set_mixed(self, mixed: bool) -> None:
+    """Sets mixed selection display state and schedules a repaint.
+
+    Args:
+      mixed: Whether to paint an indeterminate centered-knob state.
+    """
+    tmp_flag = bool(mixed)
+    if self._mixed != tmp_flag:
+      self._mixed = tmp_flag
+      self.update()
 
   def apply_palette(self, palette: _theme.ThemePalette) -> None:
     """Updates palette tokens and schedules a repaint.
@@ -656,6 +677,24 @@ class ToggleSwitch(QtWidgets.QAbstractButton):
     self.update()
     super().leaveEvent(event)
 
+  def focusInEvent(self, event: QtGui.QFocusEvent) -> None:
+    """Repaints solid focus outline when keyboard focus enters.
+
+    Args:
+      event: Qt focus-in event.
+    """
+    self.update()
+    super().focusInEvent(event)
+
+  def focusOutEvent(self, event: QtGui.QFocusEvent) -> None:
+    """Clears focus outline repaint when keyboard focus leaves.
+
+    Args:
+      event: Qt focus-out event.
+    """
+    self.update()
+    super().focusOutEvent(event)
+
   def paintEvent(self, _event: QtGui.QPaintEvent) -> None:
     """Paints the pill track, thumb knob, and optional text label.
 
@@ -664,7 +703,8 @@ class ToggleSwitch(QtWidgets.QAbstractButton):
     """
     tmp_painter = QtGui.QPainter(self)
     tmp_painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
-    if not self.isEnabled():
+    tmp_enabled = self.isEnabled()
+    if not tmp_enabled:
       tmp_painter.setOpacity(0.45)
 
     tmp_top = (self.height() - self._TRACK_HEIGHT) * 0.5
@@ -672,39 +712,55 @@ class ToggleSwitch(QtWidgets.QAbstractButton):
         1.0, tmp_top, self._TRACK_WIDTH, self._TRACK_HEIGHT
     )
     tmp_checked = self.isChecked()
-    if tmp_checked:
-      tmp_track_color = _theme.parse_color(
-          self._palette.accent_hover
-          if self._hovered
-          else self._palette.accent
+    tmp_focused = self.hasFocus() and tmp_enabled
+    tmp_knob_size = self._TRACK_HEIGHT - 4.0
+    if self._mixed:
+      tmp_track_color = _theme.parse_color(self._palette.accent_subtle)
+      tmp_track_border = QtGui.QPen(
+          _theme.parse_color(
+              self._palette.accent
+              if tmp_focused
+              else self._palette.accent_border
+          ),
+          1.0,
       )
+      tmp_knob_x = tmp_track.center().x() - tmp_knob_size * 0.5
+      tmp_knob_color = _theme.parse_color(self._palette.accent_text)
     else:
-      tmp_track_color = _theme.parse_color(
-          self._palette.border_strong
-          if not self._hovered
-          else self._palette.focus_ring
+      if tmp_checked:
+        tmp_track_color = _theme.parse_color(
+            self._palette.accent_hover
+            if self._hovered
+            else self._palette.accent
+        )
+      else:
+        tmp_track_color = _theme.parse_color(
+            self._palette.border_strong
+            if not self._hovered
+            else self._palette.focus_ring
+        )
+      tmp_track_border = (
+          QtGui.QPen(_theme.parse_color(self._palette.accent), 1.0)
+          if tmp_focused
+          else QtCore.Qt.PenStyle.NoPen
       )
+      tmp_knob_x = (
+          tmp_track.right() - tmp_knob_size - 2.0
+          if tmp_checked
+          else tmp_track.left() + 2.0
+      )
+      tmp_knob_color = _theme.parse_color(self._palette.text_on_accent)
 
-    tmp_painter.setPen(
-        QtGui.QPen(_theme.parse_color(self._palette.accent), 1.0)
-        if self.hasFocus() and self.isEnabled()
-        else QtCore.Qt.PenStyle.NoPen
-    )
+    tmp_painter.setPen(tmp_track_border)
     tmp_painter.setBrush(tmp_track_color)
     tmp_radius = self._TRACK_HEIGHT * 0.5
     tmp_painter.drawRoundedRect(tmp_track, tmp_radius, tmp_radius)
 
-    tmp_knob_size = self._TRACK_HEIGHT - 4.0
-    tmp_knob_x = (
-        tmp_track.right() - tmp_knob_size - 2.0
-        if tmp_checked
-        else tmp_track.left() + 2.0
-    )
     tmp_knob = QtCore.QRectF(
         tmp_knob_x, tmp_track.top() + 2.0, tmp_knob_size, tmp_knob_size
     )
     tmp_painter.setPen(QtCore.Qt.PenStyle.NoPen)
-    tmp_painter.setBrush(_theme.parse_color(self._palette.text_on_accent))
+    tmp_painter.setBrush(tmp_knob_color)
     tmp_painter.drawEllipse(tmp_knob)
 
     tmp_text = self.text()
@@ -1773,32 +1829,25 @@ class PluginManagerView(QtWidgets.QDialog):
     self.selection_label.setProperty("role", "muted")
     tmp_filter_row.addWidget(self.selection_label)
 
-    self.batch_autoload_on_button = _make_icon_button(
-        tmp_tab,
-        _icons.draw_autoload_on,
-        "Load at start on",
-        palette,
-        self._icon_buttons,
+    self.batch_autoload_chip = QtWidgets.QFrame(tmp_tab)
+    """Pill-framed container grouping the batch Load at start toggle."""
+    self.batch_autoload_chip.setObjectName("batch_autoload_chip")
+    self.batch_autoload_chip.setFixedHeight(CONTROL_HEIGHT)
+    self.batch_autoload_chip.setProperty("disabled_state", True)
+    tmp_chip_layout = QtWidgets.QHBoxLayout(self.batch_autoload_chip)
+    tmp_chip_layout.setContentsMargins(8, 0, 10, 0)
+    tmp_chip_layout.setSpacing(0)
+    self.batch_autoload_switch = ToggleSwitch(
+        "Load at start", self.batch_autoload_chip, palette=palette
     )
-    """Icon button enabling autoload on all ticked plugins."""
-    self.batch_autoload_on_button.clicked.connect(
-        lambda _checked=False: self.batch_autoload_requested.emit(
-            self.selected_plugin_names(), True
-        )
+    """Batch toggle switch enabling or disabling Load at start cleanly."""
+    self.batch_autoload_switch.setAccessibleName("Load at start")
+    self.batch_autoload_switch.setEnabled(False)
+    self.batch_autoload_switch.clicked.connect(
+        self._on_batch_autoload_clicked
     )
-    self.batch_autoload_off_button = _make_icon_button(
-        tmp_tab,
-        _icons.draw_autoload_off,
-        "Load at start off",
-        palette,
-        self._icon_buttons,
-    )
-    """Icon button disabling autoload on all ticked plugins."""
-    self.batch_autoload_off_button.clicked.connect(
-        lambda _checked=False: self.batch_autoload_requested.emit(
-            self.selected_plugin_names(), False
-        )
-    )
+    tmp_chip_layout.addWidget(self.batch_autoload_switch)
+
     self.batch_update_button = _make_icon_button(
         tmp_tab,
         _icons.draw_update,
@@ -1827,8 +1876,7 @@ class PluginManagerView(QtWidgets.QDialog):
             self.selected_plugin_names()
         )
     )
-    tmp_filter_row.addWidget(self.batch_autoload_on_button)
-    tmp_filter_row.addWidget(self.batch_autoload_off_button)
+    tmp_filter_row.addWidget(self.batch_autoload_chip)
     tmp_filter_row.addWidget(self.batch_update_button)
     tmp_filter_row.addWidget(self.batch_uninstall_button)
     tmp_layout.addLayout(tmp_filter_row)
@@ -2185,6 +2233,9 @@ class PluginManagerView(QtWidgets.QDialog):
         tmp_row.select_checkbox.setChecked(True)
       tmp_row.selection_changed.connect(self._update_batch_buttons)
       tmp_row.autoload_toggled.connect(self.autoload_toggled.emit)
+      tmp_row.autoload_toggled.connect(
+          lambda _name, _enabled: self._update_batch_buttons()
+      )
       tmp_row.info_clicked.connect(self.info_requested.emit)
       self.row_widgets[tmp_entry.name] = tmp_row
       tmp_insert_at = max(0, self._installed_list_layout.count() - 1)
@@ -2240,14 +2291,62 @@ class PluginManagerView(QtWidgets.QDialog):
         and bool(tmp_row.entry.update_available_version)
     ]
 
+  def _on_batch_autoload_clicked(self, checked: bool) -> None:
+    """Applies checked Load at start state to all selected plugins.
+
+    Args:
+      checked: Target autoload boolean emitted by batch_autoload_switch.
+    """
+    tmp_names = self.selected_plugin_names()
+    if not tmp_names:
+      return
+    self.batch_autoload_switch.set_mixed(False)
+    self.batch_autoload_requested.emit(tmp_names, bool(checked))
+
   def _update_batch_buttons(self) -> None:
-    """Updates selection label and batch action button enabled states."""
-    tmp_count = len(self.selected_plugin_names())
+    """Updates selection label and batch action control states cleanly."""
+    tmp_selected_rows = [
+        tmp_row
+        for tmp_row in self.row_widgets.values()
+        if tmp_row.select_checkbox.isChecked()
+    ]
+    tmp_count = len(tmp_selected_rows)
     self.selection_label.setText(f"{tmp_count} selected")
     tmp_any = tmp_count > 0
     self.batch_uninstall_button.setEnabled(tmp_any)
-    self.batch_autoload_on_button.setEnabled(tmp_any)
-    self.batch_autoload_off_button.setEnabled(tmp_any)
+    self.batch_autoload_switch.setEnabled(tmp_any)
+    self.batch_autoload_chip.setProperty("disabled_state", not tmp_any)
+    tmp_style = self.batch_autoload_chip.style()
+    if tmp_style is not None:
+      tmp_style.unpolish(self.batch_autoload_chip)
+      tmp_style.polish(self.batch_autoload_chip)
+
+    self.batch_autoload_switch.blockSignals(True)
+    if not tmp_any:
+      self.batch_autoload_switch.set_mixed(False)
+      self.batch_autoload_switch.setChecked(False)
+      tmp_tip = "Select plugins to change Load at start"
+    else:
+      tmp_states = {
+          tmp_row.autoload_checkbox.isChecked()
+          for tmp_row in tmp_selected_rows
+      }
+      if tmp_states == {True}:
+        self.batch_autoload_switch.set_mixed(False)
+        self.batch_autoload_switch.setChecked(True)
+        tmp_tip = "Turn off Load at start for selected plugins"
+      elif tmp_states == {False}:
+        self.batch_autoload_switch.set_mixed(False)
+        self.batch_autoload_switch.setChecked(False)
+        tmp_tip = "Turn on Load at start for selected plugins"
+      else:
+        self.batch_autoload_switch.set_mixed(True)
+        self.batch_autoload_switch.setChecked(False)
+        tmp_tip = "Mixed Load at start state (click to turn all on)"
+    self.batch_autoload_switch.blockSignals(False)
+    self.batch_autoload_switch.setToolTip(tmp_tip)
+    self.batch_autoload_chip.setToolTip(tmp_tip)
+
     self.batch_update_button.setEnabled(
         bool(self.selected_updatable_plugin_names())
     )
@@ -2553,8 +2652,8 @@ class PluginManagerView(QtWidgets.QDialog):
     self.setStyleSheet(_theme.build_plugin_manager_stylesheet(tmp_palette))
     self._tooltip_popup.apply_palette(tmp_palette)
     _refresh_icon_buttons(self._icon_buttons, tmp_palette)
+    self.batch_autoload_switch.apply_palette(tmp_palette)
     self.load_new_checkbox.apply_palette(tmp_palette)
-    self._tooltip_popup.apply_palette(tmp_palette)
     self._startup_path_delegate.apply_palette(tmp_palette)
     self.startup_paths_list.viewport().update()
     self._refresh_startup_path_icons(tmp_palette)

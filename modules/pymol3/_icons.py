@@ -703,7 +703,7 @@ def draw_update(
     rectangle: QtCore.QRectF,
     color: object,
 ) -> None:
-  """Draws a pixel-aligned sync arc with a single upward update chevron.
+  """Draws an outlined upward upgrade arrow over a horizontal base bar.
 
   Args:
     painter: Active Qt painter.
@@ -714,24 +714,21 @@ def draw_update(
   _color, tmp_scale, tmp_pen = _configure_pixel_stroke(
       painter, rectangle, color, stroke_scale=0.088
   )
-  tmp_arc_rect = _grid_rect(
-      rectangle, 2.0, 2.0, 12.0, 12.0, tmp_scale, tmp_pen
+  tmp_arrow = QtGui.QPolygonF(
+      [
+          _grid_point(rectangle, 8.0, 2.5, tmp_scale, tmp_pen),
+          _grid_point(rectangle, 13.0, 7.5, tmp_scale, tmp_pen),
+          _grid_point(rectangle, 10.0, 7.5, tmp_scale, tmp_pen),
+          _grid_point(rectangle, 10.0, 11.0, tmp_scale, tmp_pen),
+          _grid_point(rectangle, 6.0, 11.0, tmp_scale, tmp_pen),
+          _grid_point(rectangle, 6.0, 7.5, tmp_scale, tmp_pen),
+          _grid_point(rectangle, 3.0, 7.5, tmp_scale, tmp_pen),
+      ]
   )
-  painter.drawArc(tmp_arc_rect, 42 * 16, 278 * 16)
-  tmp_tip = _grid_point(rectangle, 12.6, 4.8, tmp_scale, tmp_pen)
+  painter.drawPolygon(tmp_arrow)
   painter.drawLine(
-      tmp_tip, _grid_point(rectangle, 12.6, 2.3, tmp_scale, tmp_pen)
-  )
-  painter.drawLine(
-      tmp_tip, _grid_point(rectangle, 10.1, 4.8, tmp_scale, tmp_pen)
-  )
-  painter.drawLine(
-      _grid_point(rectangle, 5.6, 9.4, tmp_scale, tmp_pen),
-      _grid_point(rectangle, 8.0, 6.8, tmp_scale, tmp_pen),
-  )
-  painter.drawLine(
-      _grid_point(rectangle, 8.0, 6.8, tmp_scale, tmp_pen),
-      _grid_point(rectangle, 10.4, 9.4, tmp_scale, tmp_pen),
+      _grid_point(rectangle, 6.0, 13.5, tmp_scale, tmp_pen),
+      _grid_point(rectangle, 10.0, 13.5, tmp_scale, tmp_pen),
   )
   painter.restore()
 
@@ -741,7 +738,7 @@ def draw_update_all(
     rectangle: QtCore.QRectF,
     color: object,
 ) -> None:
-  """Draws a pixel-aligned sync arc with double upward update chevrons.
+  """Draws wide double upward chevrons over a horizontal base bar.
 
   Args:
     painter: Active Qt painter.
@@ -750,34 +747,27 @@ def draw_update_all(
   """
   painter.save()
   _color, tmp_scale, tmp_pen = _configure_pixel_stroke(
-      painter, rectangle, color, stroke_scale=0.085
+      painter, rectangle, color, stroke_scale=0.088
   )
-  tmp_arc_rect = _grid_rect(
-      rectangle, 2.0, 2.0, 12.0, 12.0, tmp_scale, tmp_pen
+  tmp_top_chevron = QtGui.QPolygonF(
+      [
+          _grid_point(rectangle, 3.5, 7.0, tmp_scale, tmp_pen),
+          _grid_point(rectangle, 8.0, 2.5, tmp_scale, tmp_pen),
+          _grid_point(rectangle, 12.5, 7.0, tmp_scale, tmp_pen),
+      ]
   )
-  painter.drawArc(tmp_arc_rect, 42 * 16, 278 * 16)
-  tmp_tip = _grid_point(rectangle, 12.6, 4.8, tmp_scale, tmp_pen)
+  painter.drawPolyline(tmp_top_chevron)
+  tmp_bottom_chevron = QtGui.QPolygonF(
+      [
+          _grid_point(rectangle, 3.5, 11.0, tmp_scale, tmp_pen),
+          _grid_point(rectangle, 8.0, 6.5, tmp_scale, tmp_pen),
+          _grid_point(rectangle, 12.5, 11.0, tmp_scale, tmp_pen),
+      ]
+  )
+  painter.drawPolyline(tmp_bottom_chevron)
   painter.drawLine(
-      tmp_tip, _grid_point(rectangle, 12.6, 2.3, tmp_scale, tmp_pen)
-  )
-  painter.drawLine(
-      tmp_tip, _grid_point(rectangle, 10.1, 4.8, tmp_scale, tmp_pen)
-  )
-  painter.drawLine(
-      _grid_point(rectangle, 5.6, 7.6, tmp_scale, tmp_pen),
-      _grid_point(rectangle, 8.0, 5.3, tmp_scale, tmp_pen),
-  )
-  painter.drawLine(
-      _grid_point(rectangle, 8.0, 5.3, tmp_scale, tmp_pen),
-      _grid_point(rectangle, 10.4, 7.6, tmp_scale, tmp_pen),
-  )
-  painter.drawLine(
-      _grid_point(rectangle, 5.6, 10.7, tmp_scale, tmp_pen),
-      _grid_point(rectangle, 8.0, 8.4, tmp_scale, tmp_pen),
-  )
-  painter.drawLine(
-      _grid_point(rectangle, 8.0, 8.4, tmp_scale, tmp_pen),
-      _grid_point(rectangle, 10.4, 10.7, tmp_scale, tmp_pen),
+      _grid_point(rectangle, 4.5, 13.5, tmp_scale, tmp_pen),
+      _grid_point(rectangle, 11.5, 13.5, tmp_scale, tmp_pen),
   )
   painter.restore()
 

@@ -116,8 +116,6 @@ def test_plugin_manager_view_tabs_rows_filter_and_themes(
         tmp_view.export_list_button,
         tmp_view.import_list_button,
         tmp_view.install_urls_button,
-        tmp_view.batch_autoload_on_button,
-        tmp_view.batch_autoload_off_button,
         tmp_view.batch_update_button,
         tmp_view.batch_uninstall_button,
         tmp_view.catalog_refresh_button,
@@ -141,6 +139,13 @@ def test_plugin_manager_view_tabs_rows_filter_and_themes(
       assert tmp_button.width() == view.CONTROL_HEIGHT
       assert tmp_button.height() == view.CONTROL_HEIGHT
 
+    assert tmp_view.batch_autoload_chip.objectName() == "batch_autoload_chip"
+    assert tmp_view.batch_autoload_chip.height() == view.CONTROL_HEIGHT
+    assert isinstance(tmp_view.batch_autoload_switch, view.ToggleSwitch)
+    assert tmp_view.batch_autoload_switch.text() == "Load at start"
+    assert tmp_view.batch_autoload_switch.isEnabled() is False
+    assert tmp_view.batch_autoload_switch.isChecked() is False
+    assert tmp_view.batch_autoload_switch.is_mixed() is False
     assert isinstance(tmp_view.load_new_checkbox, view.ToggleSwitch)
 
     tmp_long_path = str(
@@ -1110,14 +1115,71 @@ def test_list_surfaces_uniform_licences_focus_icons_and_tooltips() -> None:
     tmp_delegate.initStyleOption(tmp_opt, tmp_index)
     assert not (tmp_opt.state & qt.QtWidgets.QStyle.StateFlag.State_HasFocus)
 
-    assert isinstance(tmp_view.batch_autoload_on_button, view._IconToolButton)
-    assert tmp_view.batch_autoload_on_button._drawer is _icons.draw_autoload_on
-    assert isinstance(
-        tmp_view.batch_autoload_off_button, view._IconToolButton
+    assert tmp_view.batch_autoload_chip.objectName() == "batch_autoload_chip"
+    assert tmp_view.batch_autoload_chip.height() == view.CONTROL_HEIGHT
+    assert isinstance(tmp_view.batch_autoload_switch, view.ToggleSwitch)
+    assert tmp_view.batch_autoload_switch.text() == "Load at start"
+    assert tmp_view.batch_autoload_switch.isEnabled() is False
+    assert tmp_view.batch_autoload_switch.isChecked() is False
+    assert tmp_view.batch_autoload_switch.is_mixed() is False
+    assert tmp_view.batch_autoload_switch.toolTip()
+    assert tmp_view.batch_autoload_chip.toolTip()
+    assert "..." not in tmp_view.batch_autoload_switch.toolTip()
+    assert "\u2026" not in tmp_view.batch_autoload_switch.toolTip()
+    tmp_autoload_events: list[tuple[list[str], bool]] = []
+    tmp_view.batch_autoload_requested.connect(
+        lambda names, enabled: tmp_autoload_events.append(
+            (list(names), enabled)
+        )
     )
-    assert (
-        tmp_view.batch_autoload_off_button._drawer is _icons.draw_autoload_off
-    )
+    tmp_batch_entries = [
+        service.PluginStatusEntry(
+            name="plug_on",
+            version="1.0",
+            source_kind="local",
+            source_ref="/tmp/plug_on.py",
+            folder="/tmp",
+            is_default_folder=True,
+            status="loaded",
+            autoload=True,
+            loaded=True,
+        ),
+        service.PluginStatusEntry(
+            name="plug_off",
+            version="1.0",
+            source_kind="local",
+            source_ref="/tmp/plug_off.py",
+            folder="/tmp",
+            is_default_folder=True,
+            status="off_at_start",
+            autoload=False,
+            loaded=False,
+        ),
+    ]
+    tmp_view.set_installed_entries(tmp_batch_entries)
+    tmp_view.set_selected_plugins(["plug_on"])
+    assert tmp_view.batch_autoload_switch.isEnabled() is True
+    assert tmp_view.batch_autoload_switch.isChecked() is True
+    assert tmp_view.batch_autoload_switch.is_mixed() is False
+    assert tmp_view.batch_autoload_switch.toolTip()
+    assert "..." not in tmp_view.batch_autoload_switch.toolTip()
+    assert "\u2026" not in tmp_view.batch_autoload_switch.toolTip()
+    tmp_view.batch_autoload_switch.click()
+    assert tmp_autoload_events[-1] == (["plug_on"], False)
+
+    tmp_view.set_selected_plugins(["plug_off"])
+    assert tmp_view.batch_autoload_switch.isChecked() is False
+    assert tmp_view.batch_autoload_switch.is_mixed() is False
+    tmp_view.batch_autoload_switch.click()
+    assert tmp_autoload_events[-1] == (["plug_off"], True)
+
+    tmp_view.set_selected_plugins(["plug_on", "plug_off"])
+    assert tmp_view.batch_autoload_switch.isChecked() is False
+    assert tmp_view.batch_autoload_switch.is_mixed() is True
+    tmp_view.batch_autoload_switch.grab()
+    tmp_view.batch_autoload_switch.click()
+    assert tmp_autoload_events[-1] == (["plug_on", "plug_off"], True)
+
     assert isinstance(tmp_view.batch_update_button, view._IconToolButton)
     assert tmp_view.batch_update_button._drawer is _icons.draw_update
     assert isinstance(

@@ -120,10 +120,24 @@ def test_distinct_autoload_and_update_icons() -> None:
           qt.QtCore.QSize(16, 16), 2.0
       )
   )
+  tmp_upload = _image_bytes(
+      _icons.make_icon(_icons.draw_upload, 16, tmp_color).pixmap(
+          qt.QtCore.QSize(16, 16), 2.0
+      )
+  )
+  tmp_arrow_up = _image_bytes(
+      _icons.make_icon(_icons.draw_arrow_up, 16, tmp_color).pixmap(
+          qt.QtCore.QSize(16, 16), 2.0
+      )
+  )
   assert tmp_on != tmp_off
   assert tmp_update != tmp_update_all
   assert tmp_update != tmp_refresh
   assert tmp_update_all != tmp_refresh
+  assert tmp_update != tmp_upload
+  assert tmp_update_all != tmp_upload
+  assert tmp_update != tmp_arrow_up
+  assert tmp_update_all != tmp_arrow_up
 
 
 def test_build_plugin_manager_stylesheet_dark_and_light() -> None:
@@ -142,6 +156,7 @@ def test_build_plugin_manager_stylesheet_dark_and_light() -> None:
     assert "#pymol3_plugin_remove_dialog" in tmp_qss
     assert "#plugin_remove_list_card" in tmp_qss
     assert "#plugin_list_surface" in tmp_qss
+    assert "#batch_autoload_chip" in tmp_qss
     assert "QLabel[badge='licence']" in tmp_qss
     assert "QToolButton[variant='primary']" in tmp_qss
     assert "QToolButton[variant='primary']:disabled" in tmp_qss
