@@ -1020,7 +1020,27 @@ def test_controller_catalog_install_offline_tamper_and_update_flows(
     assert tmp_controller.view.catalog_offline_label.isHidden() is False
     assert tmp_prompt_calls[0] == 0
 
+    tmp_view = tmp_controller.view
+    tmp_refresh_states: list[bool] = []
+    tmp_orig_set_refreshing = tmp_view.set_catalog_refreshing
+
+    def _spy_refreshing(
+        refreshing: bool, message: str = "Refreshing catalog"
+    ) -> None:
+      """Records catalog refreshing state transitions for verification.
+
+      Args:
+        refreshing: Active refresh boolean.
+        message: Status label caption.
+      """
+      tmp_refresh_states.append(refreshing)
+      tmp_orig_set_refreshing(refreshing, message=message)
+
+    tmp_view.set_catalog_refreshing = _spy_refreshing
     tmp_controller.view.catalog_refresh_button.click()
+    assert tmp_refresh_states == [True, False]
+    assert tmp_controller.view.catalog_progress_frame.isHidden() is True
+    assert tmp_controller.view.catalog_refresh_button.isEnabled() is True
     assert tmp_prompt_calls[0] == 1
     assert tmp_controller.view.catalog_offline_label.isHidden() is True
     assert "cat_one" in tmp_controller.view.catalog_row_widgets
@@ -1228,11 +1248,35 @@ def test_list_surfaces_uniform_licences_focus_icons_and_tooltips() -> None:
 
     assert isinstance(tmp_view.batch_update_button, view._IconToolButton)
     assert tmp_view.batch_update_button._drawer is _icons.draw_update
+    assert tmp_view.batch_update_button.iconSize() == qt.QtCore.QSize(18, 18)
     assert isinstance(
         tmp_view.catalog_update_all_button, view._IconToolButton
     )
     assert (
         tmp_view.catalog_update_all_button._drawer is _icons.draw_update_all
+    )
+    assert tmp_view.catalog_update_all_button.iconSize() == (
+        qt.QtCore.QSize(18, 18)
+    )
+
+    assert tmp_view.catalog_progress_frame.isHidden() is True
+    assert tmp_view.catalog_progress_bar.minimum() == 0
+    assert tmp_view.catalog_progress_bar.maximum() == 0
+    tmp_view.set_catalog_refreshing(True)
+    assert tmp_view.catalog_progress_frame.isHidden() is False
+    assert tmp_view.catalog_refresh_button.isEnabled() is False
+    tmp_view.set_catalog_refreshing(False)
+    assert tmp_view.catalog_progress_frame.isHidden() is True
+    assert tmp_view.catalog_refresh_button.isEnabled() is True
+
+    assert isinstance(
+        tmp_view.installed_scroll.verticalScrollBar(), view._ModernScrollBar
+    )
+    assert isinstance(
+        tmp_view.catalog_scroll.verticalScrollBar(), view._ModernScrollBar
+    )
+    assert isinstance(
+        tmp_view.startup_paths_list.verticalScrollBar(), view._ModernScrollBar
     )
 
     tmp_popup = tmp_view._tooltip_popup

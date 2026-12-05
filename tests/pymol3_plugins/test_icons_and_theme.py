@@ -191,6 +191,9 @@ def test_build_plugin_manager_stylesheet_dark_and_light() -> None:
     assert "#pymol3_plugin_batch_dialog QScrollBar:vertical" in tmp_qss
     assert "#pymol3_plugin_info_dialog QScrollBar:vertical" in tmp_qss
     assert "#pymol3_plugin_remove_dialog QScrollBar:vertical" in tmp_qss
+    assert "border-radius: 4px;" in tmp_qss
+    assert "QProgressBar#catalog_refresh_progress" in tmp_qss
+    assert "QProgressBar#catalog_refresh_progress::chunk" in tmp_qss
     assert "QScrollBar::up-arrow" in tmp_qss
     assert "QScrollBar:horizontal" in tmp_qss
     assert "QScrollBar::handle:vertical:pressed" in tmp_qss

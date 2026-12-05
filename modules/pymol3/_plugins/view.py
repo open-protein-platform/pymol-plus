@@ -107,6 +107,7 @@ class _IconToolButton(QtWidgets.QToolButton):
       drawer: _icons.IconDrawer,
       palette: _theme.ThemePalette,
       variant: str = "default",
+      icon_size: int = _ICON_SIZE,
   ) -> None:
     """Initializes the vector-backed tool button with crisp frame painting.
 
@@ -115,6 +116,7 @@ class _IconToolButton(QtWidgets.QToolButton):
       drawer: Vector icon drawing callback.
       palette: Active dark or light ThemePalette.
       variant: Visual variant (default, primary, danger, or info).
+      icon_size: Logical icon side length in pixels.
     """
     super().__init__(parent)
     self._drawer = drawer
@@ -123,15 +125,18 @@ class _IconToolButton(QtWidgets.QToolButton):
     """Active dark or light ThemePalette."""
     self._variant = variant
     """Button visual variant (default, primary, danger, or info)."""
+    self._icon_size = icon_size
+    """Logical icon side length in pixels."""
     self._hovered = False
     """Tracks pointer hover state for smooth border and fill transitions."""
-    self.set_icon_spec(drawer, palette, variant)
+    self.set_icon_spec(drawer, palette, variant, icon_size=icon_size)
 
   def set_icon_spec(
       self,
       drawer: _icons.IconDrawer,
       palette: _theme.ThemePalette,
       variant: str,
+      icon_size: int | None = None,
   ) -> None:
     """Updates the button drawer, palette, and variant and refreshes icon.
 
@@ -139,14 +144,17 @@ class _IconToolButton(QtWidgets.QToolButton):
       drawer: Vector icon drawing callback.
       palette: Active dark or light ThemePalette.
       variant: Visual variant (default, primary, danger, or info).
+      icon_size: Optional logical icon side length override in pixels.
     """
     self._drawer = drawer
     self._palette = palette
     self._variant = variant
+    if icon_size is not None:
+      self._icon_size = icon_size
     self.setIcon(
         _icons.make_icon(
             drawer,
-            _ICON_SIZE,
+            self._icon_size,
             _icon_color_for_variant(palette, variant),
         )
     )
@@ -290,13 +298,13 @@ class _IconToolButton(QtWidgets.QToolButton):
     tmp_painter.setBrush(tmp_fill)
     tmp_painter.drawRoundedRect(tmp_rectangle, 6.0, 6.0)
 
-    tmp_icon_x = round((self.width() - _ICON_SIZE) * 0.5)
-    tmp_icon_y = round((self.height() - _ICON_SIZE) * 0.5)
+    tmp_icon_x = round((self.width() - self._icon_size) * 0.5)
+    tmp_icon_y = round((self.height() - self._icon_size) * 0.5)
     tmp_icon_rect = QtCore.QRectF(
         float(tmp_icon_x),
         float(tmp_icon_y),
-        float(_ICON_SIZE),
-        float(_ICON_SIZE),
+        float(self._icon_size),
+        float(self._icon_size),
     )
     tmp_icon_color = _icon_color_for_variant(self._palette, self._variant)
     if not tmp_enabled:
@@ -312,6 +320,7 @@ def _make_icon_button(
     palette: _theme.ThemePalette,
     registry_list: list[tuple[_IconToolButton, _icons.IconDrawer, str]],
     variant: str = "default",
+    icon_size: int = _ICON_SIZE,
 ) -> _IconToolButton:
   """Builds a uniform icon-only QToolButton and registers it for theming.
 
@@ -322,16 +331,19 @@ def _make_icon_button(
     palette: Active theme palette.
     registry_list: List collecting themed icon buttons for theme refreshes.
     variant: Visual variant (default, primary, danger, or info).
+    icon_size: Logical icon side length in pixels.
 
   Returns:
     Configured icon-only _IconToolButton.
   """
-  tmp_button = _IconToolButton(parent, drawer, palette, variant=variant)
+  tmp_button = _IconToolButton(
+      parent, drawer, palette, variant=variant, icon_size=icon_size
+  )
   tmp_button.setText("")
   tmp_button.setToolTip(tooltip)
   tmp_button.setAccessibleName(tooltip)
   tmp_button.setFixedSize(CONTROL_HEIGHT, CONTROL_HEIGHT)
-  tmp_button.setIconSize(QtCore.QSize(_ICON_SIZE, _ICON_SIZE))
+  tmp_button.setIconSize(QtCore.QSize(icon_size, icon_size))
   tmp_button.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
   tmp_button.setAutoRaise(False)
   if variant != "default":
@@ -352,6 +364,164 @@ def _refresh_icon_buttons(
   """
   for tmp_button, tmp_drawer, tmp_variant in registry_list:
     tmp_button.set_icon_spec(tmp_drawer, palette, tmp_variant)
+
+
+class _ModernScrollBar(QtWidgets.QScrollBar):
+  """Custom-painted pill scrollbar with true semicircular rounded ends."""
+
+  def __init__(
+      self,
+      orientation: QtCore.Qt.Orientation,
+      parent: QtWidgets.QWidget | None = None,
+      palette: _theme.ThemePalette | None = None,
+  ) -> None:
+    """Initializes the modern capsule-thumb scrollbar.
+
+    Args:
+      orientation: Vertical or horizontal scrollbar orientation.
+      parent: Optional parent widget.
+      palette: Optional initial ThemePalette.
+    """
+    super().__init__(orientation, parent)
+    self._palette = (
+        _theme.palette_for(_theme.detect_color_scheme())
+        if palette is None
+        else palette
+    )
+    """Active color palette for thumb states."""
+    self._hovered = False
+    """True while pointer hovers over the scrollbar."""
+    self._pressed = False
+    """True while dragging or pressing the scrollbar thumb."""
+    self.setMouseTracking(True)
+    self.setAttribute(QtCore.Qt.WidgetAttribute.WA_TranslucentBackground, True)
+
+  def apply_palette(self, palette: _theme.ThemePalette) -> None:
+    """Updates palette tokens and schedules a repaint.
+
+    Args:
+      palette: Newly active ThemePalette.
+    """
+    self._palette = palette
+    self.update()
+
+  def enterEvent(self, event: QtCore.QEvent) -> None:
+    """Highlights thumb on pointer enter.
+
+    Args:
+      event: Qt enter event.
+    """
+    self._hovered = True
+    self.update()
+    super().enterEvent(event)
+
+  def leaveEvent(self, event: QtCore.QEvent) -> None:
+    """Restores resting thumb styling on pointer leave.
+
+    Args:
+      event: Qt leave event.
+    """
+    self._hovered = False
+    self.update()
+    super().leaveEvent(event)
+
+  def mousePressEvent(self, event: QtGui.QMouseEvent) -> None:
+    """Marks thumb pressed during drag interactions.
+
+    Args:
+      event: Qt mouse press event.
+    """
+    self._pressed = True
+    self.update()
+    super().mousePressEvent(event)
+
+  def mouseReleaseEvent(self, event: QtGui.QMouseEvent) -> None:
+    """Clears pressed state when pointer releases.
+
+    Args:
+      event: Qt mouse release event.
+    """
+    self._pressed = False
+    self.update()
+    super().mouseReleaseEvent(event)
+
+  def paintEvent(self, _event: QtGui.QPaintEvent) -> None:
+    """Paints an antialiased full-capsule scrollbar thumb on a clear track.
+
+    Args:
+      _event: Qt paint event (unused).
+    """
+    if self.maximum() <= self.minimum():
+      return
+    tmp_opt = QtWidgets.QStyleOptionSlider()
+    self.initStyleOption(tmp_opt)
+    tmp_style = self.style()
+    if tmp_style is None:
+      return
+    tmp_slider = tmp_style.subControlRect(
+        QtWidgets.QStyle.ComplexControl.CC_ScrollBar,
+        tmp_opt,
+        QtWidgets.QStyle.SubControl.SC_ScrollBarSlider,
+        self,
+    )
+    if not tmp_slider.isValid():
+      return
+
+    tmp_color_token = (
+        self._palette.scrollbar_pressed
+        if self._pressed
+        else (
+            self._palette.scrollbar_hover
+            if self._hovered
+            else self._palette.scrollbar_thumb
+        )
+    )
+    tmp_thickness = 7.0 if (self._hovered or self._pressed) else 6.0
+    tmp_radius = tmp_thickness * 0.5
+    if self.orientation() == QtCore.Qt.Orientation.Vertical:
+      tmp_thumb = QtCore.QRectF(
+          self.width() * 0.5 - tmp_radius,
+          float(tmp_slider.top()) + 2.0,
+          tmp_thickness,
+          max(tmp_thickness, float(tmp_slider.height()) - 4.0),
+      )
+    else:
+      tmp_thumb = QtCore.QRectF(
+          float(tmp_slider.left()) + 2.0,
+          self.height() * 0.5 - tmp_radius,
+          max(tmp_thickness, float(tmp_slider.width()) - 4.0),
+          tmp_thickness,
+      )
+
+    tmp_painter = QtGui.QPainter(self)
+    tmp_painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
+    tmp_painter.setPen(QtCore.Qt.PenStyle.NoPen)
+    tmp_painter.setBrush(_theme.parse_color(tmp_color_token))
+    tmp_painter.drawRoundedRect(tmp_thumb, tmp_radius, tmp_radius)
+    tmp_painter.end()
+
+
+def _install_modern_scrollbars(
+    area: QtWidgets.QAbstractScrollArea,
+    palette: _theme.ThemePalette,
+    registry_list: list[_ModernScrollBar],
+) -> None:
+  """Attaches rounded capsule vertical and horizontal scrollbars to area.
+
+  Args:
+    area: Scroll area or list widget to upgrade.
+    palette: Active dark or light ThemePalette.
+    registry_list: List collecting scrollbars for theme refresh callbacks.
+  """
+  tmp_vbar = _ModernScrollBar(
+      QtCore.Qt.Orientation.Vertical, area, palette=palette
+  )
+  tmp_hbar = _ModernScrollBar(
+      QtCore.Qt.Orientation.Horizontal, area, palette=palette
+  )
+  area.setVerticalScrollBar(tmp_vbar)
+  area.setHorizontalScrollBar(tmp_hbar)
+  registry_list.extend([tmp_vbar, tmp_hbar])
 
 
 def _configure_line_edit(
@@ -1654,6 +1824,10 @@ class PluginManagerView(QtWidgets.QDialog):
         tuple[_IconToolButton, _icons.IconDrawer, str]
     ] = []
     """Registered icon buttons refreshed when the theme changes."""
+    self._scrollbars: list[_ModernScrollBar] = []
+    """Registered modern pill scrollbars refreshed on theme change."""
+    self._catalog_has_updates = False
+    """Tracks whether the currently loaded catalog has available updates."""
     self.row_widgets: dict[str, PluginRowWidget] = {}
     """Rendered installed plugin rows keyed by plugin name."""
     self.catalog_row_widgets: dict[str, CatalogRowWidget] = {}
@@ -1683,6 +1857,7 @@ class PluginManagerView(QtWidgets.QDialog):
     tmp_notice_scroll = QtWidgets.QScrollArea(self.notice_banner)
     tmp_notice_scroll.setWidgetResizable(True)
     tmp_notice_scroll.setMaximumHeight(68)
+    _install_modern_scrollbars(tmp_notice_scroll, tmp_palette, self._scrollbars)
     tmp_notice_scroll.setHorizontalScrollBarPolicy(
         QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded
     )
@@ -1802,6 +1977,7 @@ class PluginManagerView(QtWidgets.QDialog):
     )
     self.url_input.setMinimumHeight(62)
     self.url_input.setMaximumHeight(92)
+    _install_modern_scrollbars(self.url_input, palette, self._scrollbars)
     self.url_input.setVerticalScrollBarPolicy(
         QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded
     )
@@ -1864,6 +2040,7 @@ class PluginManagerView(QtWidgets.QDialog):
         "Update",
         palette,
         self._icon_buttons,
+        icon_size=18,
     )
     """Icon button updating selected catalog plugins."""
     self.batch_update_button.setEnabled(False)
@@ -1904,6 +2081,9 @@ class PluginManagerView(QtWidgets.QDialog):
     self.installed_scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
     self.installed_scroll.viewport().setAutoFillBackground(False)
     self.installed_scroll.setWidgetResizable(True)
+    _install_modern_scrollbars(
+        self.installed_scroll, palette, self._scrollbars
+    )
     self.installed_scroll.setVerticalScrollBarPolicy(
         QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded
     )
@@ -1962,6 +2142,7 @@ class PluginManagerView(QtWidgets.QDialog):
         "Update all",
         palette,
         self._icon_buttons,
+        icon_size=18,
     )
     """Icon button updating all installed catalog plugins."""
     self.catalog_update_all_button.setEnabled(False)
@@ -1989,6 +2170,29 @@ class PluginManagerView(QtWidgets.QDialog):
     tmp_top.addWidget(self.catalog_install_button)
     tmp_layout.addLayout(tmp_top)
 
+    self.catalog_progress_frame = QtWidgets.QFrame(tmp_tab)
+    """Live progress bar banner displayed while refreshing the catalog."""
+    tmp_prog_layout = QtWidgets.QHBoxLayout(self.catalog_progress_frame)
+    tmp_prog_layout.setContentsMargins(2, 0, 2, 0)
+    tmp_prog_layout.setSpacing(10)
+    self.catalog_progress_label = QtWidgets.QLabel(
+        "Refreshing catalog", self.catalog_progress_frame
+    )
+    """Status caption shown alongside catalog_progress_bar."""
+    self.catalog_progress_label.setProperty("role", "muted")
+    self.catalog_progress_bar = QtWidgets.QProgressBar(
+        self.catalog_progress_frame
+    )
+    """Indeterminate progress bar active during catalog refresh."""
+    self.catalog_progress_bar.setObjectName("catalog_refresh_progress")
+    self.catalog_progress_bar.setRange(0, 0)
+    self.catalog_progress_bar.setTextVisible(False)
+    self.catalog_progress_bar.setFixedHeight(6)
+    tmp_prog_layout.addWidget(self.catalog_progress_label)
+    tmp_prog_layout.addWidget(self.catalog_progress_bar, 1)
+    self.catalog_progress_frame.hide()
+    tmp_layout.addWidget(self.catalog_progress_frame)
+
     self.catalog_offline_label = QtWidgets.QLabel("", tmp_tab)
     """Banner shown when displaying the bundled offline catalog copy."""
     self.catalog_offline_label.setProperty("role", "muted")
@@ -2009,6 +2213,7 @@ class PluginManagerView(QtWidgets.QDialog):
     self.catalog_scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
     self.catalog_scroll.viewport().setAutoFillBackground(False)
     self.catalog_scroll.setWidgetResizable(True)
+    _install_modern_scrollbars(self.catalog_scroll, palette, self._scrollbars)
     self.catalog_scroll.setVerticalScrollBarPolicy(
         QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded
     )
@@ -2089,6 +2294,9 @@ class PluginManagerView(QtWidgets.QDialog):
     )
     """Custom delegate drawing solid focus/hover states without dotted lines."""
     self.startup_paths_list.setItemDelegate(self._startup_path_delegate)
+    _install_modern_scrollbars(
+        self.startup_paths_list, palette, self._scrollbars
+    )
     self.startup_paths_list.setHorizontalScrollBarPolicy(
         QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded
     )
@@ -2465,12 +2673,31 @@ class PluginManagerView(QtWidgets.QDialog):
       self.catalog_offline_label.clear()
       self.catalog_offline_label.hide()
 
+    self._catalog_has_updates = tmp_has_updates
     self.catalog_list_frame.setVisible(bool(entries))
     self.catalog_scroll.setVisible(bool(entries))
     self.catalog_placeholder.setVisible(not bool(entries))
-    self.catalog_update_all_button.setEnabled(tmp_has_updates)
+    self.catalog_update_all_button.setEnabled(
+        tmp_has_updates and self.catalog_progress_frame.isHidden()
+    )
     self._apply_catalog_filter(self.catalog_search_edit.text())
     self._update_catalog_buttons()
+
+  def set_catalog_refreshing(
+      self, refreshing: bool, message: str = "Refreshing catalog"
+  ) -> None:
+    """Shows or hides the Catalog tab progress bar during refresh.
+
+    Args:
+      refreshing: True while catalog refresh work is in flight.
+      message: Status label displayed beside the progress bar.
+    """
+    self.catalog_progress_label.setText(message)
+    self.catalog_progress_frame.setVisible(bool(refreshing))
+    self.catalog_refresh_button.setEnabled(not bool(refreshing))
+    self.catalog_update_all_button.setEnabled(
+        not bool(refreshing) and self._catalog_has_updates
+    )
 
   def selected_catalog_names(self) -> list[str]:
     """Returns names of currently ticked curated catalog entries.
@@ -2700,9 +2927,13 @@ class PluginManagerView(QtWidgets.QDialog):
     self.setStyleSheet(_theme.build_plugin_manager_stylesheet(tmp_palette))
     self._tooltip_popup.apply_palette(tmp_palette)
     _refresh_icon_buttons(self._icon_buttons, tmp_palette)
+    for tmp_scrollbar in self._scrollbars:
+      tmp_scrollbar.apply_palette(tmp_palette)
     self.batch_autoload_switch.apply_palette(tmp_palette)
     self.load_new_checkbox.apply_palette(tmp_palette)
     self.network_access_checkbox.apply_palette(tmp_palette)
+    for tmp_scrollbar in self._scrollbars:
+      tmp_scrollbar.apply_palette(tmp_palette)
     self._startup_path_delegate.apply_palette(tmp_palette)
     self.startup_paths_list.viewport().update()
     self._refresh_startup_path_icons(tmp_palette)
@@ -2751,6 +2982,8 @@ class BatchConfirmDialog(QtWidgets.QDialog):
         tuple[_IconToolButton, _icons.IconDrawer, str]
     ] = []
     """Registered icon buttons inside this dialog."""
+    self._scrollbars: list[_ModernScrollBar] = []
+    """Registered modern pill scrollbars inside this dialog."""
     self._stack = QtWidgets.QStackedWidget(self)
     """Page switcher between confirmation sheet and progress/summary."""
 
@@ -2783,6 +3016,9 @@ class BatchConfirmDialog(QtWidgets.QDialog):
     self._items_scroll = QtWidgets.QScrollArea(tmp_page)
     """Scroll area listing every plugin in the batch."""
     self._items_scroll.setWidgetResizable(True)
+    _install_modern_scrollbars(
+        self._items_scroll, palette, self._scrollbars
+    )
     self._items_scroll.setVerticalScrollBarPolicy(
         QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded
     )
@@ -2849,6 +3085,9 @@ class BatchConfirmDialog(QtWidgets.QDialog):
     self.progress_list = QtWidgets.QListWidget(tmp_page)
     """Per-plugin progress and outcome log."""
     self.progress_list.setWordWrap(True)
+    _install_modern_scrollbars(
+        self.progress_list, _theme.palette_for(self._scheme), self._scrollbars
+    )
     self.progress_list.setHorizontalScrollBarPolicy(
         QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded
     )
@@ -3029,6 +3268,8 @@ class BatchConfirmDialog(QtWidgets.QDialog):
     self.setStyleSheet(_theme.build_plugin_manager_stylesheet(tmp_palette))
     self._tooltip_popup.apply_palette(tmp_palette)
     _refresh_icon_buttons(self._icon_buttons, tmp_palette)
+    for tmp_scrollbar in self._scrollbars:
+      tmp_scrollbar.apply_palette(tmp_palette)
 
 
 class PluginInfoDialog(QtWidgets.QDialog):
@@ -3140,6 +3381,10 @@ class PluginInfoDialog(QtWidgets.QDialog):
 
     tmp_scheme = _theme.detect_color_scheme() if scheme is None else scheme
     tmp_palette = _theme.palette_for(tmp_scheme)
+    self._scrollbars: list[_ModernScrollBar] = []
+    """Registered modern pill scrollbars inside PluginInfoDialog."""
+    _install_modern_scrollbars(tmp_meta_scroll, tmp_palette, self._scrollbars)
+    _install_modern_scrollbars(tmp_browser, tmp_palette, self._scrollbars)
     self._tooltip_popup = _ModernToolTip(self, palette=tmp_palette)
     """Translucent rounded floating tooltip popup for PluginInfoDialog."""
     self._tooltip_filter = _ModernToolTipFilter(self._tooltip_popup, self)
@@ -3238,6 +3483,11 @@ class ConfirmRemoveDialog(QtWidgets.QDialog):
     tmp_scroll = QtWidgets.QScrollArea(self)
     tmp_scroll.setWidgetResizable(True)
     tmp_scroll.setMaximumHeight(160)
+    self._scrollbars: list[_ModernScrollBar] = []
+    """Registered modern pill scrollbars inside ConfirmRemoveDialog."""
+    _install_modern_scrollbars(
+        tmp_scroll, _theme.palette_for(self._scheme), self._scrollbars
+    )
     tmp_scroll.setHorizontalScrollBarPolicy(
         QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded
     )
@@ -3295,5 +3545,7 @@ class ConfirmRemoveDialog(QtWidgets.QDialog):
     tmp_palette = _theme.palette_for(scheme)
     self.setStyleSheet(_theme.build_plugin_manager_stylesheet(tmp_palette))
     self._tooltip_popup.apply_palette(tmp_palette)
+    for tmp_scrollbar in self._scrollbars:
+      tmp_scrollbar.apply_palette(tmp_palette)
     tmp_icon = _icons.make_icon(_icons.draw_trash, 20, tmp_palette.danger)
     self._icon_label.setPixmap(tmp_icon.pixmap(QtCore.QSize(20, 20)))

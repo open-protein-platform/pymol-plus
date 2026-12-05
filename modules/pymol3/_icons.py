@@ -699,23 +699,81 @@ def draw_list_import(
   painter.restore()
 
 
-def _draw_arc_arrowhead(
+def _smooth_point(
+    rectangle: QtCore.QRectF, x16: float, y16: float
+) -> QtCore.QPointF:
+  """Maps unquantized 16x16 grid coordinates into rectangle.
+
+  Args:
+    rectangle: Target bounding box in logical coordinates.
+    x16: Horizontal coordinate in [0, 16].
+    y16: Vertical coordinate in [0, 16].
+
+  Returns:
+    Floating-point QPointF inside rectangle.
+  """
+  return QtCore.QPointF(
+      rectangle.left() + rectangle.width() * (x16 / 16.0),
+      rectangle.top() + rectangle.height() * (y16 / 16.0),
+  )
+
+
+def _render_supersampled(
+    painter: QtGui.QPainter,
+    rectangle: QtCore.QRectF,
+    draw_fn: Callable[[QtGui.QPainter, QtCore.QRectF], None],
+    supersample: float = 4.0,
+) -> None:
+  """Renders draw_fn at supersample resolution then downsamples smoothly.
+
+  Args:
+    painter: Destination Qt painter.
+    rectangle: Target bounding box in destination logical coordinates.
+    draw_fn: Callback receiving (sub_painter, local_rect) at local origin.
+    supersample: Internal oversampling multiplier above display scale.
+  """
+  tmp_scale = painter_device_scale(painter)
+  tmp_factor = tmp_scale * max(1.0, float(supersample))
+  tmp_width = max(1.0, rectangle.width())
+  tmp_height = max(1.0, rectangle.height())
+  tmp_image = QtGui.QImage(
+      max(1, round(tmp_width * tmp_factor)),
+      max(1, round(tmp_height * tmp_factor)),
+      QtGui.QImage.Format.Format_ARGB32_Premultiplied,
+  )
+  tmp_image.setDevicePixelRatio(tmp_factor)
+  tmp_image.fill(QtCore.Qt.GlobalColor.transparent)
+  tmp_sub_painter = QtGui.QPainter(tmp_image)
+  try:
+    tmp_sub_painter.setRenderHint(
+        QtGui.QPainter.RenderHint.Antialiasing, True
+    )
+    tmp_sub_painter.setRenderHint(
+        QtGui.QPainter.RenderHint.SmoothPixmapTransform, True
+    )
+    draw_fn(tmp_sub_painter, QtCore.QRectF(0.0, 0.0, tmp_width, tmp_height))
+  finally:
+    tmp_sub_painter.end()
+
+  painter.save()
+  painter.setRenderHint(QtGui.QPainter.RenderHint.SmoothPixmapTransform, True)
+  painter.drawImage(rectangle, tmp_image)
+  painter.restore()
+
+
+def _draw_smooth_arc_arrowhead(
     painter: QtGui.QPainter,
     rectangle: QtCore.QRectF,
     radius16: float,
     angle_degrees: float,
-    scale: float,
-    physical_pen_px: int,
 ) -> None:
-  """Draws a clockwise tangent-aligned arrowhead along a circular arc.
+  """Draws a smooth unquantized clockwise arrowhead along a circular arc.
 
   Args:
     painter: Active Qt painter.
     rectangle: Target bounding box.
     radius16: Circle radius in 16x16 grid units around (8, 8).
     angle_degrees: Qt arc endpoint angle in degrees.
-    scale: Active device pixel ratio.
-    physical_pen_px: Rounded physical stroke width in pixels.
   """
   tmp_theta = math.radians(angle_degrees)
   tmp_radial_x = math.cos(tmp_theta)
@@ -725,28 +783,54 @@ def _draw_arc_arrowhead(
 
   tmp_tip_x = 8.0 + radius16 * tmp_radial_x
   tmp_tip_y = 8.0 + radius16 * tmp_radial_y
-  tmp_back_x = tmp_tip_x - 1.9 * tmp_tangent_x
-  tmp_back_y = tmp_tip_y - 1.9 * tmp_tangent_y
+  tmp_back_x = tmp_tip_x - 2.0 * tmp_tangent_x
+  tmp_back_y = tmp_tip_y - 2.0 * tmp_tangent_y
 
-  tmp_tip = _grid_point(
-      rectangle, tmp_tip_x, tmp_tip_y, scale, physical_pen_px
-  )
-  tmp_outer = _grid_point(
+  tmp_tip = _smooth_point(rectangle, tmp_tip_x, tmp_tip_y)
+  tmp_outer = _smooth_point(
       rectangle,
-      tmp_back_x + 1.3 * tmp_radial_x,
-      tmp_back_y + 1.3 * tmp_radial_y,
-      scale,
-      physical_pen_px,
+      tmp_back_x + 1.35 * tmp_radial_x,
+      tmp_back_y + 1.35 * tmp_radial_y,
   )
-  tmp_inner = _grid_point(
+  tmp_inner = _smooth_point(
       rectangle,
-      tmp_back_x - 1.3 * tmp_radial_x,
-      tmp_back_y - 1.3 * tmp_radial_y,
-      scale,
-      physical_pen_px,
+      tmp_back_x - 1.35 * tmp_radial_x,
+      tmp_back_y - 1.35 * tmp_radial_y,
   )
   painter.drawLine(tmp_tip, tmp_outer)
   painter.drawLine(tmp_tip, tmp_inner)
+
+
+def _configure_smooth_pen(
+    painter: QtGui.QPainter,
+    rectangle: QtCore.QRectF,
+    color: object,
+    stroke_scale: float = 0.095,
+) -> None:
+  """Configures an antialiased round-cap pen on a supersampled painter.
+
+  Args:
+    painter: Supersampled Qt painter.
+    rectangle: Local icon bounding box.
+    color: Stroke color string or QColor.
+    stroke_scale: Pen thickness fraction of icon side length.
+  """
+  tmp_color = (
+      color
+      if isinstance(color, QtGui.QColor)
+      else _theme.parse_color(str(color))
+  )
+  tmp_side = max(1.0, min(rectangle.width(), rectangle.height()))
+  tmp_width = max(1.35, tmp_side * stroke_scale)
+  tmp_pen = QtGui.QPen(
+      tmp_color,
+      tmp_width,
+      QtCore.Qt.PenStyle.SolidLine,
+      QtCore.Qt.PenCapStyle.RoundCap,
+      QtCore.Qt.PenJoinStyle.RoundJoin,
+  )
+  painter.setPen(tmp_pen)
+  painter.setBrush(QtCore.Qt.BrushStyle.NoBrush)
 
 
 def draw_update(
@@ -754,37 +838,32 @@ def draw_update(
     rectangle: QtCore.QRectF,
     color: object,
 ) -> None:
-  """Draws sleek open-center opposing curved clockwise sync arrows.
+  """Draws supersampled open-center opposing clockwise sync arrows.
 
   Args:
     painter: Active Qt painter.
     rectangle: Target bounding box.
     color: Stroke color string or QColor.
   """
-  painter.save()
-  _color, tmp_scale, tmp_pen = _configure_pixel_stroke(
-      painter, rectangle, color, stroke_scale=0.088
-  )
-  tmp_arc_rect = _grid_rect(
-      rectangle, 2.5, 2.5, 11.0, 11.0, tmp_scale, tmp_pen
-  )
-  painter.drawArc(tmp_arc_rect, 28 * 16, 128 * 16)
-  tmp_top_tip = _grid_point(rectangle, 12.8, 5.4, tmp_scale, tmp_pen)
-  painter.drawLine(
-      tmp_top_tip, _grid_point(rectangle, 13.0, 2.7, tmp_scale, tmp_pen)
-  )
-  painter.drawLine(
-      tmp_top_tip, _grid_point(rectangle, 10.3, 5.2, tmp_scale, tmp_pen)
-  )
-  painter.drawArc(tmp_arc_rect, 208 * 16, 128 * 16)
-  tmp_bottom_tip = _grid_point(rectangle, 3.2, 10.6, tmp_scale, tmp_pen)
-  painter.drawLine(
-      tmp_bottom_tip, _grid_point(rectangle, 3.0, 13.3, tmp_scale, tmp_pen)
-  )
-  painter.drawLine(
-      tmp_bottom_tip, _grid_point(rectangle, 5.7, 10.8, tmp_scale, tmp_pen)
-  )
-  painter.restore()
+
+  def _paint(sub_painter: QtGui.QPainter, box: QtCore.QRectF) -> None:
+    """Paints dual opposing update arcs at 4x resolution into box.
+
+    Args:
+      sub_painter: Oversampled QPainter.
+      box: Local icon bounding rectangle.
+    """
+    _configure_smooth_pen(sub_painter, box, color, stroke_scale=0.095)
+    tmp_arc_rect = QtCore.QRectF(
+        _smooth_point(box, 2.2, 2.2), _smooth_point(box, 13.8, 13.8)
+    )
+    for tmp_angle_deg in (28, 208):
+      sub_painter.drawArc(tmp_arc_rect, tmp_angle_deg * 16, 128 * 16)
+      _draw_smooth_arc_arrowhead(
+          sub_painter, box, 5.8, float(tmp_angle_deg)
+      )
+
+  _render_supersampled(painter, rectangle, _paint, supersample=4.0)
 
 
 def draw_update_all(
@@ -792,34 +871,34 @@ def draw_update_all(
     rectangle: QtCore.QRectF,
     color: object,
 ) -> None:
-  """Draws sleek open-center triple-arc sync arrows for Update All.
+  """Draws supersampled open-center triple-arc sync arrows for Update All.
 
   Args:
     painter: Active Qt painter.
     rectangle: Target bounding box.
     color: Stroke color string or QColor.
   """
-  painter.save()
-  _color, tmp_scale, tmp_pen = _configure_pixel_stroke(
-      painter, rectangle, color, stroke_scale=0.086
-  )
-  tmp_radius16 = 5.3
-  tmp_arc_rect = _grid_rect(
-      rectangle,
-      8.0 - tmp_radius16,
-      8.0 - tmp_radius16,
-      tmp_radius16 * 2.0,
-      tmp_radius16 * 2.0,
-      tmp_scale,
-      tmp_pen,
-  )
-  for tmp_angle_deg in (30, 150, 270):
-    painter.drawArc(tmp_arc_rect, tmp_angle_deg * 16, 78 * 16)
-    _draw_arc_arrowhead(
-        painter, rectangle, tmp_radius16, float(tmp_angle_deg),
-        tmp_scale, tmp_pen,
+
+  def _paint(sub_painter: QtGui.QPainter, box: QtCore.QRectF) -> None:
+    """Paints triple sync update arcs at 4x resolution into box.
+
+    Args:
+      sub_painter: Oversampled QPainter.
+      box: Local icon bounding rectangle.
+    """
+    _configure_smooth_pen(sub_painter, box, color, stroke_scale=0.092)
+    tmp_radius16 = 5.6
+    tmp_arc_rect = QtCore.QRectF(
+        _smooth_point(box, 8.0 - tmp_radius16, 8.0 - tmp_radius16),
+        _smooth_point(box, 8.0 + tmp_radius16, 8.0 + tmp_radius16),
     )
-  painter.restore()
+    for tmp_angle_deg in (30, 150, 270):
+      sub_painter.drawArc(tmp_arc_rect, tmp_angle_deg * 16, 78 * 16)
+      _draw_smooth_arc_arrowhead(
+          sub_painter, box, tmp_radius16, float(tmp_angle_deg)
+      )
+
+  _render_supersampled(painter, rectangle, _paint, supersample=4.0)
 
 
 def draw_info(

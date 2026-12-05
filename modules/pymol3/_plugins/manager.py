@@ -80,6 +80,49 @@ class _ResolveWorker(QtCore.QObject):
       self.failed.emit(str(exception) or type(exception).__name__)
 
 
+class _CatalogRefreshWorker(QtCore.QObject):
+  """Background worker fetching and validating the curated plugin catalog."""
+
+  finished = QtCore.Signal(object)
+  """Emits the resulting CatalogSnapshot when loading completes."""
+
+  failed = QtCore.Signal(str)
+  """Emits an error string if catalog refresh raises unexpectedly."""
+
+  def __init__(
+      self,
+      plugin_service: service.PluginService,
+      force_refresh: bool,
+      allow_network: bool,
+  ) -> None:
+    """Stores catalog refresh parameters for background execution.
+
+    Args:
+      plugin_service: Service loading the catalog snapshot.
+      force_refresh: Bypass TTL cache when True.
+      allow_network: Permit remote HTTPS fetch when True.
+    """
+    super().__init__()
+    self._service = plugin_service
+    """Service executing load_catalog."""
+    self._force_refresh = force_refresh
+    """Whether cached catalog entries are bypassed."""
+    self._allow_network = allow_network
+    """Whether network fetches are permitted."""
+
+  @QtCore.Slot()
+  def run(self) -> None:
+    """Loads the catalog snapshot off the GUI thread and emits finished."""
+    try:
+      tmp_snapshot = self._service.load_catalog(
+          force_refresh=self._force_refresh,
+          allow_network=self._allow_network,
+      )
+      self.finished.emit(tmp_snapshot)
+    except Exception as exception:
+      self.failed.emit(str(exception) or type(exception).__name__)
+
+
 class PluginManagerViewController(QtCore.QObject):
   """Coordinates PluginManagerView interactions with PluginService."""
 
@@ -164,6 +207,10 @@ class PluginManagerViewController(QtCore.QObject):
     """Background resolution thread, if active."""
     self._worker: _ResolveWorker | None = None
     """Background worker object kept alive while thread runs."""
+    self._catalog_thread: QtCore.QThread | None = None
+    """Background catalog refresh thread, if active."""
+    self._catalog_worker: _CatalogRefreshWorker | None = None
+    """Background catalog worker kept alive while thread runs."""
     self._catalog_entries: tuple[catalog.CatalogEntry, ...] = ()
     """Most recently loaded curated catalog entries."""
     self._catalog_snapshot: catalog.CatalogSnapshot | None = None
@@ -418,12 +465,17 @@ class PluginManagerViewController(QtCore.QObject):
     )
 
   def cleanup(self) -> None:
-    """Stops any active background thread and cleans up temporary plans."""
+    """Stops any active background threads and cleans up temporary plans."""
     if self._worker_thread is not None:
       self._worker_thread.quit()
       self._worker_thread.wait(3000)
       self._worker_thread = None
       self._worker = None
+    if self._catalog_thread is not None:
+      self._catalog_thread.quit()
+      self._catalog_thread.wait(3000)
+      self._catalog_thread = None
+      self._catalog_worker = None
     if self._active_plan is not None:
       self._active_plan.cleanup()
       self._active_plan = None
@@ -768,14 +820,52 @@ class PluginManagerViewController(QtCore.QObject):
       )
 
   def _on_catalog_refresh(self) -> None:
-    """Refreshes the curated catalog from remote HTTPS if allowed."""
+    """Refreshes the curated catalog with live progress until finished."""
+    if self._catalog_thread is not None:
+      return
     tmp_url = self._service.registry.load().catalog_url
     tmp_allowed = self._confirm_network_if_needed([tmp_url])
-    tmp_snapshot = self._service.load_catalog(
-        force_refresh=tmp_allowed, allow_network=tmp_allowed
+    self._view.set_catalog_refreshing(True)
+    if not self._use_worker_thread:
+      try:
+        tmp_snapshot = self._service.load_catalog(
+            force_refresh=tmp_allowed, allow_network=tmp_allowed
+        )
+      except Exception as exception:
+        self._on_catalog_refresh_failed(
+            str(exception) or type(exception).__name__
+        )
+        return
+      self._on_catalog_refresh_done(tmp_snapshot)
+      return
+
+    tmp_thread = QtCore.QThread(self)
+    tmp_worker = _CatalogRefreshWorker(
+        self._service, force_refresh=tmp_allowed, allow_network=tmp_allowed
     )
-    self._catalog_snapshot = tmp_snapshot
-    self._catalog_entries = tmp_snapshot.entries
+    tmp_worker.moveToThread(tmp_thread)
+    tmp_thread.started.connect(tmp_worker.run)
+    tmp_worker.finished.connect(self._on_catalog_refresh_done)
+    tmp_worker.failed.connect(self._on_catalog_refresh_failed)
+    tmp_worker.finished.connect(tmp_thread.quit)
+    tmp_worker.failed.connect(tmp_thread.quit)
+    tmp_thread.finished.connect(tmp_worker.deleteLater)
+    self._catalog_thread = tmp_thread
+    self._catalog_worker = tmp_worker
+    tmp_thread.start()
+
+  def _on_catalog_refresh_done(
+      self, snapshot: catalog.CatalogSnapshot
+  ) -> None:
+    """Applies refreshed catalog entries and clears the progress indicator.
+
+    Args:
+      snapshot: Loaded CatalogSnapshot from catalog client.
+    """
+    self._catalog_thread = None
+    self._catalog_worker = None
+    self._catalog_snapshot = snapshot
+    self._catalog_entries = snapshot.entries
     tmp_installed = self._service.list_installed(
         catalog_entries=self._catalog_entries
     )
@@ -783,9 +873,21 @@ class PluginManagerViewController(QtCore.QObject):
     self._view.set_catalog_entries(
         self._catalog_entries,
         installed_entries=tmp_installed,
-        is_offline=tmp_snapshot.is_offline_fallback,
+        is_offline=snapshot.is_offline_fallback,
         running_version=self._running_app_version(),
     )
+    self._view.set_catalog_refreshing(False)
+
+  def _on_catalog_refresh_failed(self, message: str) -> None:
+    """Clears catalog progress indicator and surfaces refresh failures.
+
+    Args:
+      message: Human-readable catalog refresh error description.
+    """
+    self._catalog_thread = None
+    self._catalog_worker = None
+    self._view.set_catalog_refreshing(False)
+    self._view.show_notice(f"Could not refresh catalog: {message}")
 
   def _on_catalog_install(self, names: list[str]) -> None:
     """Installs ticked entries from the Catalog tab in one batch.
