@@ -79,6 +79,7 @@ def test_plugin_manager_icons_render_in_dark_and_light_modes() -> None:
       "draw_autoload_off",
       "draw_check_all",
       "draw_power_off",
+      "draw_external_link",
   )
   for tmp_scheme in (_theme.DARK, _theme.LIGHT):
     tmp_palette = _theme.palette_for(tmp_scheme)
@@ -198,6 +199,14 @@ def test_build_plugin_manager_stylesheet_dark_and_light() -> None:
     assert "border-radius: 4px;" in tmp_qss
     assert "QProgressBar#catalog_refresh_progress" in tmp_qss
     assert "QProgressBar#catalog_refresh_progress::chunk" in tmp_qss
+    assert (
+        "#pymol3_plugin_batch_dialog QProgressBar#batch_install_progress"
+        in tmp_qss
+    )
+    assert (
+        "#pymol3_plugin_batch_dialog "
+        "QProgressBar#batch_install_progress::chunk" in tmp_qss
+    )
     assert "QScrollBar::up-arrow" in tmp_qss
     assert "QScrollBar:horizontal" in tmp_qss
     assert "QScrollBar::handle:vertical:pressed" in tmp_qss

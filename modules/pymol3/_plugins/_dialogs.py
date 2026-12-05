@@ -160,6 +160,9 @@ class BatchConfirmDialog(QtWidgets.QDialog):
 
     self.progress_bar = QtWidgets.QProgressBar(tmp_page)
     """Overall batch progress bar."""
+    self.progress_bar.setObjectName("batch_install_progress")
+    self.progress_bar.setTextVisible(False)
+    self.progress_bar.setFixedHeight(8)
     tmp_layout.addWidget(self.progress_bar)
 
     self.progress_list = QtWidgets.QListWidget(tmp_page)
@@ -307,6 +310,14 @@ class BatchConfirmDialog(QtWidgets.QDialog):
     self.progress_cancel_button.setEnabled(True)
     self.setWindowTitle("Installing Plugins")
     self._stack.setCurrentIndex(1)
+
+  def set_progress_status(self, message: str) -> None:
+    """Updates the live status caption on the batch progress page.
+
+    Args:
+      message: Status text shown below the progress log.
+    """
+    self.summary_label.setText(message)
 
   def append_progress(self, item_result: service.InstallItemResult) -> None:
     """Records one completed plugin item in the progress list.

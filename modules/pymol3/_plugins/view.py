@@ -483,6 +483,9 @@ class PluginManagerView(QtWidgets.QDialog):
   change_location_requested = QtCore.Signal()
   """Emits when the Settings Change location button is clicked."""
 
+  open_location_requested = QtCore.Signal()
+  """Emits when Open install folder is clicked on Settings."""
+
   reset_location_requested = QtCore.Signal()
   """Emits when Reset install location is clicked on Settings."""
 
@@ -703,6 +706,20 @@ class PluginManagerView(QtWidgets.QDialog):
 
     tmp_filter_row = QtWidgets.QHBoxLayout()
     tmp_filter_row.setSpacing(6)
+    self.installed_select_all_checkbox = ModernCheckBox(
+        "Select all", tmp_tab, palette=palette
+    )
+    """Checkbox selecting or clearing all visible installed plugins."""
+    self.installed_select_all_checkbox.setToolTip("Select all visible plugins")
+    self.installed_select_all_checkbox.setAccessibleName(
+        "Select all visible plugins"
+    )
+    self.installed_select_all_checkbox.setEnabled(False)
+    self.installed_select_all_checkbox.clicked.connect(
+        self._on_installed_select_all_clicked
+    )
+    tmp_filter_row.addWidget(self.installed_select_all_checkbox)
+
     self.filter_edit = _configure_line_edit(QtWidgets.QLineEdit(tmp_tab))
     """Filter box narrowing visible installed plugin rows."""
     self.filter_edit.setPlaceholderText("Filter installed plugins…")
@@ -800,9 +817,25 @@ class PluginManagerView(QtWidgets.QDialog):
     self._installed_list_layout.setSpacing(6)
     self._installed_list_layout.addStretch(1)
     self.installed_scroll.setWidget(self._installed_container)
+    self.installed_empty_label = QtWidgets.QLabel(
+        "No plugins installed yet. Drop files above or browse the Catalog.",
+        self.installed_list_frame,
+    )
+    """Centered empty or no-match message inside installed_list_frame."""
+    self.installed_empty_label.setProperty("role", "muted")
+    self.installed_empty_label.setWordWrap(True)
+    self.installed_empty_label.setAlignment(
+        QtCore.Qt.AlignmentFlag.AlignCenter
+    )
+    self.installed_empty_label.setSizePolicy(
+        QtWidgets.QSizePolicy.Policy.Expanding,
+        QtWidgets.QSizePolicy.Policy.Expanding,
+    )
     tmp_inst_frame_layout.addWidget(self.installed_scroll)
+    tmp_inst_frame_layout.addWidget(self.installed_empty_label)
     tmp_layout.addWidget(self.installed_list_frame, 1)
 
+    self._apply_filter("")
     self._update_batch_buttons()
     self.tabs.addTab(tmp_tab, "Installed")
 
@@ -818,6 +851,22 @@ class PluginManagerView(QtWidgets.QDialog):
 
     tmp_top = QtWidgets.QHBoxLayout()
     tmp_top.setSpacing(6)
+    self.catalog_select_all_checkbox = ModernCheckBox(
+        "Select all", tmp_tab, palette=palette
+    )
+    """Checkbox selecting or clearing all visible catalog entries."""
+    self.catalog_select_all_checkbox.setToolTip(
+        "Select all visible catalog plugins"
+    )
+    self.catalog_select_all_checkbox.setAccessibleName(
+        "Select all visible catalog plugins"
+    )
+    self.catalog_select_all_checkbox.setEnabled(False)
+    self.catalog_select_all_checkbox.clicked.connect(
+        self._on_catalog_select_all_clicked
+    )
+    tmp_top.addWidget(self.catalog_select_all_checkbox)
+
     self.catalog_search_edit = _configure_line_edit(
         QtWidgets.QLineEdit(tmp_tab)
     )
@@ -941,7 +990,7 @@ class PluginManagerView(QtWidgets.QDialog):
         QtCore.Qt.AlignmentFlag.AlignCenter
     )
     self.catalog_placeholder.hide()
-    tmp_layout.addWidget(self.catalog_placeholder)
+    tmp_layout.addWidget(self.catalog_placeholder, 1)
     self.tabs.addTab(tmp_tab, "Catalog")
 
   def _build_settings_tab(self, palette: _theme.ThemePalette) -> None:
@@ -962,6 +1011,17 @@ class PluginManagerView(QtWidgets.QDialog):
     self.location_button.clicked.connect(
         lambda _checked=False: self.change_location_requested.emit()
     )
+    self.open_location_button = _make_icon_button(
+        tmp_tab,
+        _icons.draw_external_link,
+        "Open install folder",
+        palette,
+        self._icon_buttons,
+    )
+    """Icon button opening the active plugin folder in the file manager."""
+    self.open_location_button.clicked.connect(
+        lambda _checked=False: self.open_location_requested.emit()
+    )
     self.reset_location_button = _make_icon_button(
         tmp_tab,
         _icons.draw_refresh,
@@ -974,6 +1034,7 @@ class PluginManagerView(QtWidgets.QDialog):
     self.reset_location_button.clicked.connect(
         lambda _checked=False: self.reset_location_requested.emit()
     )
+    tmp_loc_row.addWidget(self.open_location_button)
     tmp_loc_row.addWidget(self.reset_location_button)
     tmp_layout.addLayout(tmp_loc_row)
 
@@ -1215,15 +1276,63 @@ class PluginManagerView(QtWidgets.QDialog):
         tmp_row.select_checkbox.setChecked(tmp_name in tmp_target)
     self._update_batch_buttons()
 
+  def _on_installed_select_all_clicked(self, checked: bool) -> None:
+    """Checks or unchecks all currently visible selectable installed rows.
+
+    Args:
+      checked: Target checked state from installed_select_all_checkbox.
+    """
+    for tmp_row in self.row_widgets.values():
+      if tmp_row.isHidden() or not tmp_row.select_checkbox.isEnabled():
+        continue
+      tmp_row.select_checkbox.blockSignals(True)
+      tmp_row.select_checkbox.setChecked(bool(checked))
+      tmp_row.select_checkbox.blockSignals(False)
+    self._update_batch_buttons()
+
+  def _sync_installed_select_all(self) -> None:
+    """Synchronizes installed_select_all_checkbox with visible rows."""
+    tmp_selectable = [
+        tmp_row
+        for tmp_row in self.row_widgets.values()
+        if not tmp_row.isHidden() and tmp_row.select_checkbox.isEnabled()
+    ]
+    tmp_has_selectable = bool(tmp_selectable)
+    self.installed_select_all_checkbox.setEnabled(tmp_has_selectable)
+    tmp_all_checked = tmp_has_selectable and all(
+        tmp_row.select_checkbox.isChecked() for tmp_row in tmp_selectable
+    )
+    self.installed_select_all_checkbox.blockSignals(True)
+    self.installed_select_all_checkbox.setChecked(tmp_all_checked)
+    self.installed_select_all_checkbox.blockSignals(False)
+
   def _apply_filter(self, text: str) -> None:
-    """Shows only installed plugin rows matching text.
+    """Shows only installed plugin rows matching text and updates empty state.
 
     Args:
       text: Case-insensitive filter string.
     """
     tmp_query = text.strip().lower()
+    tmp_visible_count = 0
     for tmp_name, tmp_row in self.row_widgets.items():
-      tmp_row.setVisible(not tmp_query or tmp_query in tmp_name.lower())
+      tmp_match = not tmp_query or tmp_query in tmp_name.lower()
+      tmp_row.setVisible(tmp_match)
+      if tmp_match:
+        tmp_visible_count += 1
+    if not self.row_widgets:
+      self.installed_empty_label.setText(
+          "No plugins installed yet. Drop files above or browse the Catalog."
+      )
+      self.installed_scroll.hide()
+      self.installed_empty_label.show()
+    elif tmp_visible_count == 0:
+      self.installed_empty_label.setText("No matching plugins.")
+      self.installed_scroll.hide()
+      self.installed_empty_label.show()
+    else:
+      self.installed_empty_label.hide()
+      self.installed_scroll.show()
+    self._sync_installed_select_all()
 
   def selected_updatable_plugin_names(self) -> list[str]:
     """Returns selected installed plugin names that have catalog updates.
@@ -1297,6 +1406,7 @@ class PluginManagerView(QtWidgets.QDialog):
     self.batch_update_button.setEnabled(
         bool(self.selected_updatable_plugin_names())
     )
+    self._sync_installed_select_all()
 
   def set_catalog_entries(
       self,
@@ -1447,23 +1557,73 @@ class PluginManagerView(QtWidgets.QDialog):
       tmp_row.select_checkbox.setChecked(tmp_name in tmp_target)
     self._update_catalog_buttons()
 
+  def _on_catalog_select_all_clicked(self, checked: bool) -> None:
+    """Checks or unchecks all currently visible catalog rows.
+
+    Args:
+      checked: Target checked state from catalog_select_all_checkbox.
+    """
+    for tmp_row in self.catalog_row_widgets.values():
+      if tmp_row.isHidden() or not tmp_row.select_checkbox.isEnabled():
+        continue
+      tmp_row.select_checkbox.blockSignals(True)
+      tmp_row.select_checkbox.setChecked(bool(checked))
+      tmp_row.select_checkbox.blockSignals(False)
+    self._update_catalog_buttons()
+
+  def _sync_catalog_select_all(self) -> None:
+    """Synchronizes catalog_select_all_checkbox with visible catalog rows."""
+    tmp_selectable = [
+        tmp_row
+        for tmp_row in self.catalog_row_widgets.values()
+        if not tmp_row.isHidden() and tmp_row.select_checkbox.isEnabled()
+    ]
+    tmp_has_selectable = bool(tmp_selectable)
+    self.catalog_select_all_checkbox.setEnabled(tmp_has_selectable)
+    tmp_all_checked = tmp_has_selectable and all(
+        tmp_row.select_checkbox.isChecked() for tmp_row in tmp_selectable
+    )
+    self.catalog_select_all_checkbox.blockSignals(True)
+    self.catalog_select_all_checkbox.setChecked(tmp_all_checked)
+    self.catalog_select_all_checkbox.blockSignals(False)
+
   def _apply_catalog_filter(self, text: str) -> None:
-    """Filters visible Catalog rows by name, title, or description.
+    """Filters visible Catalog rows and updates empty or no-match state.
 
     Args:
       text: Case-insensitive search query string.
     """
     tmp_query = text.strip().lower()
+    tmp_visible_count = 0
     for tmp_row in self.catalog_row_widgets.values():
       tmp_haystack = (
           f"{tmp_row.entry.name} {tmp_row.entry.title} "
           f"{tmp_row.entry.description}"
       ).lower()
-      tmp_row.setVisible(not tmp_query or tmp_query in tmp_haystack)
+      tmp_match = not tmp_query or tmp_query in tmp_haystack
+      tmp_row.setVisible(tmp_match)
+      if tmp_match:
+        tmp_visible_count += 1
+    if not self.catalog_row_widgets:
+      self.catalog_placeholder.setText("No catalog entries available.")
+      self.catalog_list_frame.hide()
+      self.catalog_scroll.hide()
+      self.catalog_placeholder.show()
+    elif tmp_visible_count == 0:
+      self.catalog_placeholder.setText("No matching catalog plugins.")
+      self.catalog_list_frame.hide()
+      self.catalog_scroll.hide()
+      self.catalog_placeholder.show()
+    else:
+      self.catalog_placeholder.hide()
+      self.catalog_list_frame.show()
+      self.catalog_scroll.show()
+    self._sync_catalog_select_all()
 
   def _update_catalog_buttons(self) -> None:
     """Enables Catalog Install selected only when rows are checked."""
     self.catalog_install_button.setEnabled(bool(self.selected_catalog_names()))
+    self._sync_catalog_select_all()
 
   def set_settings(
       self,
@@ -1654,6 +1814,8 @@ class PluginManagerView(QtWidgets.QDialog):
     _refresh_icon_buttons(self._icon_buttons, tmp_palette)
     for tmp_scrollbar in self._scrollbars:
       tmp_scrollbar.apply_palette(tmp_palette)
+    self.installed_select_all_checkbox.apply_palette(tmp_palette)
+    self.catalog_select_all_checkbox.apply_palette(tmp_palette)
     self.batch_autoload_switch.apply_palette(tmp_palette)
     self.load_new_checkbox.apply_palette(tmp_palette)
     self.network_access_checkbox.apply_palette(tmp_palette)

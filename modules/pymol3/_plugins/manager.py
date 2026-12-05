@@ -19,6 +19,9 @@ from pymol3._plugins import view
 QtCore = pymol.Qt.QtCore
 """QtCore module from PyMOL's active Qt binding."""
 
+QtGui = pymol.Qt.QtGui
+"""QtGui module from PyMOL's active Qt binding."""
+
 QtWidgets = pymol.Qt.QtWidgets
 """QtWidgets module from PyMOL's active Qt binding."""
 
@@ -141,6 +144,7 @@ class PluginManagerViewController(QtCore.QObject):
       network_prompt: Callable[[QtWidgets.QWidget], bool] | None = None,
       uninstall_confirm: Callable[[QtWidgets.QWidget, Sequence[str]], bool]
       | None = None,
+      folder_opener: Callable[[pathlib.Path], bool] | None = None,
       use_worker_thread: bool = True,
   ) -> None:
     """Initializes the controller, view, theme binding, and dialog hooks.
@@ -155,6 +159,7 @@ class PluginManagerViewController(QtCore.QObject):
       save_file_picker: Optional (parent, title, filter) -> path picker.
       network_prompt: Optional (parent) -> bool confirmation callback.
       uninstall_confirm: Optional (parent, names) -> bool confirmation callback.
+      folder_opener: Optional callable opening the install folder in OS.
       use_worker_thread: When True, resolve sources on a QThread.
     """
     super().__init__(parent)
@@ -192,6 +197,8 @@ class PluginManagerViewController(QtCore.QObject):
         uninstall_confirm or self._default_uninstall_confirm
     )
     """Confirmation callback invoked before deleting selected plugins."""
+    self._folder_opener = folder_opener or self._default_folder_opener
+    """Callback opening the plugin install directory in the OS file manager."""
     self._use_worker_thread = use_worker_thread
     """Whether source resolution runs off the GUI thread."""
 
@@ -353,6 +360,20 @@ class PluginManagerViewController(QtCore.QObject):
     finally:
       self._active_remove_dialog = None
 
+  def _default_folder_opener(self, folder_path: pathlib.Path) -> bool:
+    """Ensures folder_path exists and opens it via QDesktopServices.
+
+    Args:
+      folder_path: Target plugin directory path.
+
+    Returns:
+      True when the desktop shell accepted the URL.
+    """
+    folder_path.mkdir(parents=True, exist_ok=True)
+    return QtGui.QDesktopServices.openUrl(
+        QtCore.QUrl.fromLocalFile(str(folder_path))
+    )
+
   def _sync_from_qsettings(self) -> None:
     """Synchronizes install location and network flag with QSettings."""
     tmp_settings = self._settings_factory()
@@ -400,6 +421,7 @@ class PluginManagerViewController(QtCore.QObject):
     self._view.export_list_requested.connect(self._on_export_list)
     self._view.import_list_requested.connect(self._on_import_list)
     self._view.change_location_requested.connect(self._on_change_location)
+    self._view.open_location_requested.connect(self._on_open_location)
     self._view.reset_location_requested.connect(self._on_reset_location)
     self._view.startup_paths_changed.connect(self._on_startup_paths_changed)
     self._view.catalog_url_changed.connect(self._on_catalog_url_changed)
@@ -891,11 +913,7 @@ class PluginManagerViewController(QtCore.QObject):
     """
     self._catalog_thread = None
     self._catalog_worker = None
-    self._view.set_catalog_refreshing(
-        False,
-        message="Catalog refreshed",
-        linger_ms=view.CATALOG_REFRESH_LINGER_MS,
-    )
+    self._view.set_catalog_refreshing(False, linger_ms=0)
     self._view.show_notice(f"Could not refresh catalog: {message}")
 
   def _on_catalog_install(self, names: list[str]) -> None:
@@ -951,6 +969,19 @@ class PluginManagerViewController(QtCore.QObject):
       return
     self._store_install_dir(pathlib.Path(tmp_chosen))
     self.refresh()
+
+  def _on_open_location(self) -> None:
+    """Opens the active plugin installation directory in the OS file manager."""
+    tmp_dir = self._service.get_install_dir()
+    try:
+      tmp_opened = bool(self._folder_opener(tmp_dir))
+    except OSError as exception:
+      self._view.show_notice(
+          f"Could not open install folder {tmp_dir}: {exception}"
+      )
+      return
+    if not tmp_opened:
+      self._view.show_notice(f"Could not open install folder: {tmp_dir}")
 
   def _on_reset_location(self) -> None:
     """Restores the default PyMOL+ install folder and refreshes Settings."""

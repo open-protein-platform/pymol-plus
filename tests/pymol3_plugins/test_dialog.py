@@ -336,8 +336,13 @@ def test_batch_confirm_dialog_shows_location_button_warnings_and_progress(
     assert tmp_dialog.install_button.property("variant") == "primary"
     assert tmp_dialog.install_button.icon().isNull() is True
     assert tmp_dialog.shared_note_label.isHidden() is False
+    assert tmp_dialog.progress_bar.objectName() == "batch_install_progress"
+    assert tmp_dialog.progress_bar.isTextVisible() is False
+    assert tmp_dialog.progress_bar.height() == 8
 
     tmp_dialog.switch_to_progress(1)
+    tmp_dialog.set_progress_status("Installing dependencies for demo...")
+    assert "dependencies for demo" in tmp_dialog.summary_label.text()
     tmp_dialog.append_progress(
         service.InstallItemResult(
             source="demo.py", name="demo", ok=True, message="Installed"
@@ -1359,3 +1364,223 @@ def test_list_surfaces_uniform_licences_focus_icons_and_tooltips() -> None:
   finally:
     tmp_remove.close()
     tmp_remove.deleteLater()
+
+
+def test_select_all_empty_states_and_open_folder_ux(
+    isolated_plugin_gui: dict[str, object], tmp_path: pathlib.Path
+) -> None:
+  """Verifies select-all, empty/no-match states, and Settings open folder.
+
+  Args:
+    isolated_plugin_gui: Isolated Qt + PyMOL plugin fixture.
+    tmp_path: Pytest temporary directory.
+  """
+  _ensure_qt()
+  tmp_view = view.PluginManagerView()
+  try:
+    assert tmp_view.installed_empty_label.isHidden() is False
+    assert tmp_view.installed_scroll.isHidden() is True
+    assert "browse the Catalog" in tmp_view.installed_empty_label.text()
+    assert isinstance(
+        tmp_view.installed_select_all_checkbox, view.ModernCheckBox
+    )
+    assert tmp_view.installed_select_all_checkbox.isEnabled() is False
+
+    tmp_entries = [
+        service.PluginStatusEntry(
+            name="alpha_tool",
+            version="1.0",
+            source_kind="local",
+            source_ref="/tmp/alpha.py",
+            folder="/tmp",
+            is_default_folder=True,
+            status="loaded",
+            autoload=True,
+            loaded=True,
+        ),
+        service.PluginStatusEntry(
+            name="beta_viewer",
+            version="1.0",
+            source_kind="catalog",
+            source_ref="beta_viewer",
+            folder="/tmp",
+            is_default_folder=True,
+            status="loaded",
+            autoload=True,
+            loaded=True,
+        ),
+        service.PluginStatusEntry(
+            name="gamma_pending",
+            version="1.0",
+            source_kind="local",
+            source_ref="/tmp/gamma.py",
+            folder="/tmp",
+            is_default_folder=True,
+            status="restart_pending",
+            autoload=False,
+            loaded=False,
+        ),
+    ]
+    tmp_view.set_installed_entries(tmp_entries)
+    assert tmp_view.installed_empty_label.isHidden() is True
+    assert tmp_view.installed_scroll.isHidden() is False
+    assert tmp_view.installed_select_all_checkbox.isEnabled() is True
+    assert tmp_view.installed_select_all_checkbox.isChecked() is False
+
+    tmp_view.filter_edit.setText("alpha")
+    tmp_view.installed_select_all_checkbox.click()
+    assert tmp_view.selected_plugin_names() == ["alpha_tool"]
+    assert tmp_view.installed_select_all_checkbox.isChecked() is True
+
+    tmp_view.filter_edit.setText("does_not_exist")
+    assert tmp_view.installed_empty_label.isHidden() is False
+    assert tmp_view.installed_empty_label.text() == "No matching plugins."
+    assert tmp_view.installed_scroll.isHidden() is True
+    assert tmp_view.installed_select_all_checkbox.isEnabled() is False
+
+    tmp_view.filter_edit.setText("")
+    assert tmp_view.installed_empty_label.isHidden() is True
+    assert tmp_view.installed_scroll.isHidden() is False
+    assert tmp_view.installed_select_all_checkbox.isEnabled() is True
+    assert tmp_view.installed_select_all_checkbox.isChecked() is False
+
+    tmp_view.installed_select_all_checkbox.click()
+    assert sorted(tmp_view.selected_plugin_names()) == [
+        "alpha_tool",
+        "beta_viewer",
+    ]
+    assert tmp_view.installed_select_all_checkbox.isChecked() is True
+    tmp_view.row_widgets["alpha_tool"].select_checkbox.setChecked(False)
+    assert tmp_view.installed_select_all_checkbox.isChecked() is False
+
+    assert isinstance(tmp_view.catalog_select_all_checkbox, view.ModernCheckBox)
+    assert tmp_view.catalog_select_all_checkbox.isEnabled() is False
+    tmp_cat_entries = [
+        catalog.CatalogEntry(
+            name="first_plugin",
+            title="First Plugin",
+            description="Molecule helper.",
+            version="1.0.0",
+            licence="MIT",
+            homepage="https://example.com/first",
+            url="https://example.com/first.py",
+            sha256="a" * 64,
+            requirements=(),
+            tested_with="3.2.0.3+2",
+        ),
+        catalog.CatalogEntry(
+            name="second_plugin",
+            title="Second Plugin",
+            description="Surface viewer.",
+            version="1.0.0",
+            licence="MIT",
+            homepage="https://example.com/second",
+            url="https://example.com/second.py",
+            sha256="b" * 64,
+            requirements=(),
+            tested_with="3.2.0.3+2",
+        ),
+    ]
+    tmp_view.set_catalog_entries(tmp_cat_entries, installed_entries=[])
+    assert tmp_view.catalog_select_all_checkbox.isEnabled() is True
+    tmp_view.catalog_search_edit.setText("First")
+    tmp_view.catalog_select_all_checkbox.click()
+    assert tmp_view.selected_catalog_names() == ["first_plugin"]
+    assert tmp_view.catalog_select_all_checkbox.isChecked() is True
+
+    tmp_view.catalog_search_edit.setText("zzzz_missing")
+    assert tmp_view.catalog_placeholder.isHidden() is False
+    assert tmp_view.catalog_placeholder.text() == "No matching catalog plugins."
+    assert tmp_view.catalog_list_frame.isHidden() is True
+    assert tmp_view.catalog_select_all_checkbox.isEnabled() is False
+
+    tmp_view.catalog_search_edit.setText("")
+    assert tmp_view.catalog_placeholder.isHidden() is True
+    assert tmp_view.catalog_list_frame.isHidden() is False
+    assert tmp_view.catalog_select_all_checkbox.isChecked() is False
+    tmp_view.catalog_select_all_checkbox.click()
+    assert sorted(tmp_view.selected_catalog_names()) == [
+        "first_plugin",
+        "second_plugin",
+    ]
+    assert isinstance(tmp_view.open_location_button, view._IconToolButton)
+    assert tmp_view.open_location_button._drawer is _icons.draw_external_link
+    assert tmp_view.open_location_button.toolTip() == "Open install folder"
+  finally:
+    tmp_view.close()
+    tmp_view.deleteLater()
+
+  tmp_reg = isolated_plugin_gui["registry"]
+  tmp_trk = isolated_plugin_gui["tracker"]
+  tmp_window = isolated_plugin_gui["window"]
+  tmp_settings_path = isolated_plugin_gui["settings_path"]
+  assert isinstance(tmp_reg, service.registry.PluginRegistry)
+  assert isinstance(tmp_trk, tracker.PluginTracker)
+  assert isinstance(tmp_settings_path, pathlib.Path)
+
+  tmp_bundled = tmp_path / "empty_cat.json"
+  tmp_bundled.write_bytes(b'{"version": 1, "plugins": []}\n')
+
+  def _failing_opener(_request: object, timeout: float = 15.0) -> None:
+    """Raises URLError to exercise immediate progress hide on refresh failure.
+
+    Args:
+      _request: Unused request object.
+      timeout: Unused timeout.
+    """
+    raise urllib.error.URLError("offline")
+
+  tmp_svc = service.PluginService(
+      plugin_registry=tmp_reg,
+      plugin_tracker=tmp_trk,
+      opener=_failing_opener,
+      catalog_client=catalog.CatalogClient(
+          cache_path=tmp_path / "cache.json",
+          bundled_path=tmp_bundled,
+          opener=_failing_opener,
+      ),
+  )
+  tmp_opened_paths: list[pathlib.Path] = []
+  tmp_open_result = [True]
+
+  def _fake_open_folder(folder_path: pathlib.Path) -> bool:
+    """Records opened install folder path and returns configured boolean.
+
+    Args:
+      folder_path: Active plugin installation directory.
+
+    Returns:
+      Configured success flag.
+    """
+    tmp_opened_paths.append(folder_path)
+    return tmp_open_result[0]
+
+  tmp_controller = manager.PluginManagerViewController(
+      plugin_service=tmp_svc,
+      parent=tmp_window,
+      settings_factory=_make_settings_factory(tmp_settings_path),
+      network_prompt=lambda _parent: True,
+      folder_opener=_fake_open_folder,
+      use_worker_thread=False,
+  )
+  try:
+    tmp_controller.view.open_location_button.click()
+    assert tmp_opened_paths == [tmp_svc.get_install_dir()]
+    assert tmp_controller.view.notice_banner.isHidden() is True
+
+    tmp_open_result[0] = False
+    tmp_controller.view.open_location_button.click()
+    assert tmp_controller.view.notice_banner.isHidden() is False
+    assert "Could not open install folder" in (
+        tmp_controller.view.notice_label.text()
+    )
+
+    tmp_controller._on_catalog_refresh_failed("network error")
+    assert tmp_controller.view.catalog_progress_frame.isHidden() is True
+    assert "Could not refresh catalog" in (
+        tmp_controller.view.notice_label.text()
+    )
+  finally:
+    tmp_controller.cleanup()
+    tmp_controller.view.close()
+    tmp_controller.view.deleteLater()

@@ -465,6 +465,47 @@ def draw_folder(
   painter.restore()
 
 
+def draw_external_link(
+    painter: QtGui.QPainter,
+    rectangle: QtCore.QRectF,
+    color: object,
+) -> None:
+  """Draws a pixel-aligned open-box with top-right arrow icon.
+
+  Args:
+    painter: Active Qt painter.
+    rectangle: Target bounding box.
+    color: Stroke color string or QColor.
+  """
+  painter.save()
+  _color, tmp_scale, tmp_pen = _configure_pixel_stroke(
+      painter, rectangle, color, stroke_scale=0.088
+  )
+  tmp_box = QtGui.QPolygonF(
+      [
+          _grid_point(rectangle, 8.2, 3.0, tmp_scale, tmp_pen),
+          _grid_point(rectangle, 2.5, 3.0, tmp_scale, tmp_pen),
+          _grid_point(rectangle, 2.5, 13.5, tmp_scale, tmp_pen),
+          _grid_point(rectangle, 13.0, 13.5, tmp_scale, tmp_pen),
+          _grid_point(rectangle, 13.0, 7.8, tmp_scale, tmp_pen),
+      ]
+  )
+  painter.drawPolyline(tmp_box)
+  painter.drawLine(
+      _grid_point(rectangle, 7.5, 8.5, tmp_scale, tmp_pen),
+      _grid_point(rectangle, 13.5, 2.5, tmp_scale, tmp_pen),
+  )
+  painter.drawLine(
+      _grid_point(rectangle, 9.8, 2.5, tmp_scale, tmp_pen),
+      _grid_point(rectangle, 13.5, 2.5, tmp_scale, tmp_pen),
+  )
+  painter.drawLine(
+      _grid_point(rectangle, 13.5, 2.5, tmp_scale, tmp_pen),
+      _grid_point(rectangle, 13.5, 6.2, tmp_scale, tmp_pen),
+  )
+  painter.restore()
+
+
 def draw_arrow_up(
     painter: QtGui.QPainter,
     rectangle: QtCore.QRectF,
