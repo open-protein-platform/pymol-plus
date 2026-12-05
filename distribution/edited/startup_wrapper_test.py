@@ -1,14 +1,18 @@
 # SPDX-License-Identifier: BSD-3-Clause
+# Authors: Martin Urban, Hannah Kullik
 """startup_wrapper turns --new-gui and --classic-gui into PYMOL_PLUS_GUI.
 
 PyMOL itself must never receive the two options: it ends its own
 arguments at an unknown long option and hands the rest to a script.
 """
 
+import importlib
 import importlib.util
+import io
 import os
 import pathlib
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -114,6 +118,76 @@ class TakeGuiOptionTest(unittest.TestCase):
     self.assertEqual(
         sorted(_WRAPPER.GUI_OPTIONS.values()), sorted(app.STYLES)
     )
+
+
+class EnablePymolPlusPluginsTest(unittest.TestCase):
+  """Tests the startup hook enabling PyMOL+ plugins in both GUIs."""
+
+  def test_enable_pymol_plus_plugins_installs_tracker_hooks(self) -> None:
+    """Calls get_default_tracker().install_hooks() when available."""
+    tmp_tracker = mock.MagicMock()
+    tmp_module = mock.MagicMock()
+    tmp_module.get_default_tracker.return_value = tmp_tracker
+    with mock.patch.object(
+        importlib, "import_module", return_value=tmp_module
+    ) as tmp_import:
+      _WRAPPER._enable_pymol_plus_plugins()
+    tmp_import.assert_called_once_with("pymol3._plugins.tracker")
+    tmp_tracker.install_hooks.assert_called_once_with()
+
+  def test_enable_pymol_plus_plugins_warns_on_error(self) -> None:
+    """Failure to install plugin hooks prints a warning and never raises."""
+    tmp_stdout = io.StringIO()
+    with mock.patch.object(
+        importlib, "import_module", side_effect=RuntimeError("boom")
+    ):
+      with mock.patch.object(sys, "stdout", tmp_stdout):
+        _WRAPPER._enable_pymol_plus_plugins()
+    self.assertIn("boom", tmp_stdout.getvalue())
+
+
+class EnablePymolPlusPluginPackagesTest(unittest.TestCase):
+  """Tests appending the per-user plugin-packages folder after site-packages."""
+
+  def test_appends_existing_packages_dir_without_duplicates(self) -> None:
+    """Appends existing plugin-packages dir at end of sys.path once."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      tmp_pkg_dir = pathlib.Path(tmp_dir) / "plugin-packages" / "py3.13"
+      tmp_pkg_dir.mkdir(parents=True)
+      tmp_paths_mod = mock.MagicMock()
+      tmp_paths_mod.plugin_packages_dir.return_value = tmp_pkg_dir
+      tmp_sys_path = ["/bundle/site-packages"]
+      with mock.patch.object(
+          importlib, "import_module", return_value=tmp_paths_mod
+      ):
+        with mock.patch.object(sys, "path", tmp_sys_path):
+          _WRAPPER._enable_pymol_plus_plugin_packages()
+          _WRAPPER._enable_pymol_plus_plugin_packages()
+      self.assertEqual(
+          tmp_sys_path, ["/bundle/site-packages", str(tmp_pkg_dir)]
+      )
+
+  def test_skips_missing_packages_dir_and_warns_on_error(self) -> None:
+    """Skips missing plugin-packages dir and catches errors cleanly."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      tmp_missing = pathlib.Path(tmp_dir) / "does-not-exist"
+      tmp_paths_mod = mock.MagicMock()
+      tmp_paths_mod.plugin_packages_dir.return_value = tmp_missing
+      tmp_sys_path = ["/bundle/site-packages"]
+      with mock.patch.object(
+          importlib, "import_module", return_value=tmp_paths_mod
+      ):
+        with mock.patch.object(sys, "path", tmp_sys_path):
+          _WRAPPER._enable_pymol_plus_plugin_packages()
+      self.assertEqual(tmp_sys_path, ["/bundle/site-packages"])
+
+    tmp_stdout = io.StringIO()
+    with mock.patch.object(
+        importlib, "import_module", side_effect=RuntimeError("no_paths")
+    ):
+      with mock.patch.object(sys, "stdout", tmp_stdout):
+        _WRAPPER._enable_pymol_plus_plugin_packages()
+    self.assertIn("no_paths", tmp_stdout.getvalue())
 
 
 if __name__ == "__main__":

@@ -8,6 +8,8 @@
 biopython==1.86
 msgpack==1.2.4
 numpy==2.5.4
+# 26.3: bundled for Plugin Manager wheel-only dependency installs
+pip==26.3
 Pmw==2.1.1
 PySide6-Essentials==6.9.3
 rules==3.5

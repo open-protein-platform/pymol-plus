@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
+# Author: Hannah Kullik
 """Shared semantic Dark/Light theme tokens and scoped stylesheets for PyMOL+."""
 
 from __future__ import annotations
@@ -75,6 +76,20 @@ class ThemePalette:
   danger_border: str
   scrollbar_thumb: str
   scrollbar_hover: str
+  info: str = "#38BDF8"
+  """Informational accent token."""
+  info_subtle: str = "rgba(56, 189, 248, 0.14)"
+  """Subtle background tint for informational controls."""
+  info_border: str = "rgba(56, 189, 248, 0.36)"
+  """Border token for informational controls."""
+  surface_list: str = "#13151B"
+  """Recessed rounded background for Installed and Catalog list views."""
+  tooltip_bg: str = "rgba(24, 27, 36, 0.84)"
+  """Translucent floating tooltip fill."""
+  tooltip_border: str = "rgba(255, 255, 255, 0.14)"
+  """Crisp 1 px floating tooltip border."""
+  scrollbar_pressed: str = "rgba(255, 255, 255, 0.48)"
+  """Pressed scrollbar thumb fill."""
 
 
 DARK_PALETTE = ThemePalette(
@@ -102,9 +117,16 @@ DARK_PALETTE = ThemePalette(
     text_on_accent="#FFFFFF",
     danger="#F87171",
     danger_subtle="rgba(248, 113, 113, 0.16)",
-    danger_border="rgba(248, 113, 113, 0.40)",
+    danger_border="rgba(248, 113, 113, 0.72)",
     scrollbar_thumb="rgba(255, 255, 255, 0.18)",
     scrollbar_hover="rgba(255, 255, 255, 0.34)",
+    info="#60A5FA",
+    info_subtle="rgba(96, 165, 250, 0.14)",
+    info_border="rgba(96, 165, 250, 0.36)",
+    surface_list="#13151B",
+    tooltip_bg="rgba(24, 27, 36, 0.84)",
+    tooltip_border="rgba(255, 255, 255, 0.14)",
+    scrollbar_pressed="rgba(255, 255, 255, 0.48)",
 )
 """Dark theme token palette matching PyMOL's OpenGL viewport."""
 
@@ -133,21 +155,28 @@ LIGHT_PALETTE = ThemePalette(
     text_on_accent="#FFFFFF",
     danger="#DC2626",
     danger_subtle="rgba(220, 38, 38, 0.10)",
-    danger_border="rgba(220, 38, 38, 0.28)",
+    danger_border="rgba(220, 38, 38, 0.65)",
     scrollbar_thumb="rgba(15, 23, 42, 0.18)",
     scrollbar_hover="rgba(15, 23, 42, 0.34)",
+    info="#2563EB",
+    info_subtle="rgba(37, 99, 235, 0.10)",
+    info_border="rgba(37, 99, 235, 0.28)",
+    surface_list="#ECEFF5",
+    tooltip_bg="rgba(255, 255, 255, 0.86)",
+    tooltip_border="rgba(15, 23, 42, 0.14)",
+    scrollbar_pressed="rgba(15, 23, 42, 0.48)",
 )
 """Light theme token palette with crisp neutral surfaces."""
 
 
 def palette_for(scheme: str | None) -> ThemePalette:
-  """Returns the ``ThemePalette`` matching ``scheme``.
+  """Returns the ThemePalette matching scheme.
 
   Args:
-    scheme: ``DARK``, ``LIGHT``, or None.
+    scheme: DARK, LIGHT, or None.
 
   Returns:
-    ``DARK_PALETTE`` when ``scheme`` is ``DARK``, else ``LIGHT_PALETTE``.
+    DARK_PALETTE when scheme is DARK, else LIGHT_PALETTE.
   """
   if scheme == DARK:
     return DARK_PALETTE
@@ -155,13 +184,13 @@ def palette_for(scheme: str | None) -> ThemePalette:
 
 
 def parse_color(color_value: str):
-  """Parses a hex or ``rgba(...)`` token string into a ``QColor``.
+  """Parses a hex or rgba(...) token string into a QColor.
 
   Args:
-    color_value: Color token value from ``ThemePalette``.
+    color_value: Color token value from ThemePalette.
 
   Returns:
-    Constructed ``QtGui.QColor``.
+    Constructed QtGui.QColor.
   """
   tmp_qt = importlib.import_module("pymol.Qt")
   tmp_trimmed = color_value.strip()
@@ -187,14 +216,14 @@ def _resolve_application_and_hints(
     qt_module: object,
     application: object | None,
 ) -> tuple[object | None, object | None]:
-  """Resolves the active Qt application object and its ``styleHints()``.
+  """Resolves the active Qt application object and its styleHints().
 
   Args:
-    qt_module: Imported ``pymol.Qt`` binding module.
+    qt_module: Imported pymol.Qt binding module.
     application: Explicit Qt application object, or None for active instance.
 
   Returns:
-    ``(application, style_hints)`` where either entry may be None.
+    Tuple (application, style_hints) where either entry may be None.
   """
   tmp_application = application
   if tmp_application is None:
@@ -210,16 +239,16 @@ def _resolve_application_and_hints(
 
 
 def detect_color_scheme(application: object | None = None) -> str:
-  """Detects the operating system color scheme via ``QStyleHints``.
+  """Detects the operating system color scheme via QStyleHints.
 
-  Falls back to ``LIGHT`` when Qt exposes no ``ColorScheme`` enum or reports
-  ``Unknown``, matching the Objects panel behavior.
+  Falls back to LIGHT when Qt exposes no ColorScheme enum or reports
+  Unknown, matching the Objects panel behavior.
 
   Args:
     application: Optional Qt application object; defaults to active instance.
 
   Returns:
-    ``DARK`` or ``LIGHT``.
+    DARK or LIGHT.
   """
   tmp_qt = importlib.import_module("pymol.Qt")
   _tmp_application, tmp_hints = _resolve_application_and_hints(
@@ -243,15 +272,15 @@ def connect_scheme_changed(
     application: object | None = None,
     owner: object | None = None,
 ) -> bool:
-  """Subscribes ``callback`` to live OS color scheme changes when supported.
+  """Subscribes callback to live OS color scheme changes when supported.
 
   Args:
-    callback: Callable receiving the new ``DARK`` or ``LIGHT`` scheme string.
+    callback: Callable receiving the new DARK or LIGHT scheme string.
     application: Optional Qt application object; defaults to active instance.
-    owner: Optional QObject whose ``destroyed`` signal disconnects the hook.
+    owner: Optional QObject whose destroyed signal disconnects the hook.
 
   Returns:
-    True when connected to ``styleHints().colorSchemeChanged``, else False.
+    True when connected to styleHints().colorSchemeChanged, else False.
   """
   tmp_qt = importlib.import_module("pymol.Qt")
   tmp_application, tmp_hints = _resolve_application_and_hints(
@@ -264,7 +293,7 @@ def connect_scheme_changed(
     return False
 
   def _on_scheme_changed(_qt_scheme=None) -> None:
-    """Forwards OS scheme updates as ``DARK`` or ``LIGHT`` strings.
+    """Forwards OS scheme updates as DARK or LIGHT strings.
 
     Args:
       _qt_scheme: Unused Qt enum payload passed by the signal.
@@ -275,7 +304,7 @@ def connect_scheme_changed(
   tmp_destroyed = getattr(owner, "destroyed", None)
   if tmp_destroyed is not None and hasattr(tmp_signal, "disconnect"):
     def _disconnect(_deleted=None) -> None:
-      """Disconnects the scheme listener when ``owner`` is destroyed.
+      """Disconnects the scheme listener when owner is destroyed.
 
       Args:
         _deleted: Destroyed QObject reference (unused).
@@ -290,13 +319,13 @@ def connect_scheme_changed(
 
 
 def build_scenes_panel_stylesheet(palette: ThemePalette) -> str:
-  """Builds a strictly scoped QSS stylesheet for ``#pymol3_panel_scenes``.
+  """Builds a strictly scoped QSS stylesheet for #pymol3_panel_scenes.
 
   Args:
-    palette: Active dark or light ``ThemePalette``.
+    palette: Active dark or light ThemePalette.
 
   Returns:
-    Qt stylesheet string affecting only ``#pymol3_panel_scenes`` descendants.
+    Qt stylesheet string affecting only #pymol3_panel_scenes descendants.
   """
   return (
       f"#pymol3_panel_scenes {{\n"
@@ -453,16 +482,16 @@ def build_scenes_panel_stylesheet(palette: ThemePalette) -> str:
 
 
 def build_context_menu_stylesheet(palette: ThemePalette) -> str:
-  """Builds a scoped QSS stylesheet for ``#scenes_context_menu``.
+  """Builds a scoped QSS stylesheet for #scenes_context_menu.
 
-  Overrides the light-only ``QMenu`` rules from ``data/pymol/base.css`` when
+  Overrides the light-only QMenu rules from data/pymol/base.css when
   opening the Scenes panel context menu in either dark or light mode.
 
   Args:
-    palette: Active dark or light ``ThemePalette``.
+    palette: Active dark or light ThemePalette.
 
   Returns:
-    Qt stylesheet string scoped to ``#scenes_context_menu``.
+    Qt stylesheet string scoped to #scenes_context_menu.
   """
   return (
       f"#scenes_context_menu {{\n"
@@ -489,5 +518,502 @@ def build_context_menu_stylesheet(palette: ThemePalette) -> str:
       f"  height: 1px;\n"
       f"  background-color: {palette.border_subtle};\n"
       f"  margin: 4px 8px;\n"
+      f"}}\n"
+  )
+
+
+def build_plugin_manager_stylesheet(palette: ThemePalette) -> str:
+  """Builds a strictly scoped QSS stylesheet for Plugin Manager dialogs.
+
+  Args:
+    palette: Active dark or light ThemePalette.
+
+  Returns:
+    Qt stylesheet string affecting #pymol3_plugin_manager,
+    #pymol3_plugin_batch_dialog, #pymol3_plugin_info_dialog, and
+    #pymol3_plugin_remove_dialog.
+  """
+  tmp_root_ids = (
+      "#pymol3_plugin_manager",
+      "#pymol3_plugin_batch_dialog",
+      "#pymol3_plugin_info_dialog",
+      "#pymol3_plugin_remove_dialog",
+  )
+  tmp_roots = ", ".join(tmp_root_ids)
+
+  def _scoped(selector: str) -> str:
+    """Expands selector across every Plugin Manager dialog root ID.
+
+    Args:
+      selector: Relative Qt CSS selector appended to each dialog ID.
+
+    Returns:
+      Comma-separated fully scoped Qt CSS selector list.
+    """
+    return ",\n".join(f"{tmp_root} {selector}" for tmp_root in tmp_root_ids)
+  return (
+      f"{tmp_roots} {{\n"
+      f"  background-color: {palette.surface_panel};\n"
+      f"  color: {palette.text_primary};\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QLabel,\n"
+      f"#pymol3_plugin_batch_dialog QLabel,\n"
+      f"#pymol3_plugin_info_dialog QLabel,\n"
+      f"#pymol3_plugin_remove_dialog QLabel {{\n"
+      f"  color: {palette.text_primary};\n"
+      f"  background-color: transparent;\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QLabel[role='muted'],\n"
+      f"#pymol3_plugin_batch_dialog QLabel[role='muted'],\n"
+      f"#pymol3_plugin_remove_dialog QLabel[role='muted'] {{\n"
+      f"  color: {palette.text_secondary};\n"
+      f"  font-size: 12px;\n"
+      f"}}\n"
+      f"#pymol3_plugin_remove_dialog QLabel[role='remove_heading'] {{\n"
+      f"  color: {palette.text_primary};\n"
+      f"  font-size: 14px;\n"
+      f"  font-weight: 700;\n"
+      f"}}\n"
+      f"#pymol3_plugin_remove_dialog QFrame#plugin_remove_list_card {{\n"
+      f"  background-color: {palette.surface_card};\n"
+      f"  border: 1px solid {palette.border_subtle};\n"
+      f"  border-radius: 8px;\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QTabWidget::pane {{\n"
+      f"  border: none;\n"
+      f"  border-top: 1px solid {palette.border_subtle};\n"
+      f"  background-color: {palette.surface_panel};\n"
+      f"  padding-top: 10px;\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QTabBar {{\n"
+      f"  background-color: transparent;\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QTabBar::tab {{\n"
+      f"  background-color: transparent;\n"
+      f"  color: {palette.text_secondary};\n"
+      f"  border: none;\n"
+      f"  border-bottom: 2px solid transparent;\n"
+      f"  padding: 8px 16px;\n"
+      f"  margin-right: 4px;\n"
+      f"  font-size: 13px;\n"
+      f"  font-weight: 600;\n"
+      f"  outline: none;\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QTabBar::tab:hover:!selected {{\n"
+      f"  color: {palette.text_primary};\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QTabBar::tab:selected {{\n"
+      f"  color: {palette.text_primary};\n"
+      f"  border-bottom: 2px solid {palette.accent};\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QFrame#plugin_list_surface {{\n"
+      f"  background-color: {palette.surface_list};\n"
+      f"  border: 1px solid {palette.border_subtle};\n"
+      f"  border-radius: 10px;\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QScrollArea#plugin_list_scroll,\n"
+      f"#pymol3_plugin_manager QWidget#plugin_list_container {{\n"
+      f"  background-color: transparent;\n"
+      f"  border: none;\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QFrame#plugin_drop_zone {{\n"
+      f"  background-color: {palette.surface_card};\n"
+      f"  border: 1.5px dashed {palette.border_strong};\n"
+      f"  border-radius: 8px;\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QFrame#plugin_drop_zone[drag_active='true'] {{\n"
+      f"  background-color: {palette.accent_subtle};\n"
+      f"  border: 1.5px dashed {palette.accent};\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QFrame#plugin_row_card,\n"
+      f"#pymol3_plugin_batch_dialog QFrame#batch_item_card {{\n"
+      f"  background-color: {palette.surface_card};\n"
+      f"  border: 1px solid {palette.border_subtle};\n"
+      f"  border-radius: 8px;\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QFrame#plugin_row_card:hover {{\n"
+      f"  background-color: {palette.surface_card_hover};\n"
+      f"  border-color: {palette.border_strong};\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QFrame#plugin_notice_banner,\n"
+      f"#pymol3_plugin_batch_dialog QFrame#batch_notice_banner {{\n"
+      f"  background-color: {palette.danger_subtle};\n"
+      f"  border: 1px solid {palette.danger_border};\n"
+      f"  border-radius: 8px;\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QLabel#plugin_notice_label,\n"
+      f"#pymol3_plugin_batch_dialog QLabel#batch_notice_label {{\n"
+      f"  color: {palette.danger};\n"
+      f"  font-size: 12px;\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QProgressBar#catalog_refresh_progress,\n"
+      f"#pymol3_plugin_manager QProgressBar#resolve_install_progress {{\n"
+      f"  background-color: {palette.surface_placeholder};\n"
+      f"  border: none;\n"
+      f"  border-radius: 3px;\n"
+      f"  max-height: 6px;\n"
+      f"  min-height: 6px;\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QProgressBar#catalog_refresh_progress::chunk,\n"
+      f"#pymol3_plugin_manager "
+      f"QProgressBar#resolve_install_progress::chunk {{\n"
+      f"  background-color: {palette.accent};\n"
+      f"  border-radius: 3px;\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QPushButton[role='filter_chip'] {{\n"
+      f"  background-color: {palette.surface_card};\n"
+      f"  color: {palette.text_secondary};\n"
+      f"  border: 1px solid {palette.border_subtle};\n"
+      f"  border-radius: 11px;\n"
+      f"  min-height: 22px;\n"
+      f"  max-height: 22px;\n"
+      f"  padding: 0px 10px;\n"
+      f"  font-size: 11px;\n"
+      f"  font-weight: 600;\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QPushButton[role='filter_chip']:hover {{\n"
+      f"  background-color: {palette.surface_card_hover};\n"
+      f"  color: {palette.text_primary};\n"
+      f"  border-color: {palette.border_strong};\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QPushButton[role='filter_chip']:checked {{\n"
+      f"  background-color: {palette.accent_subtle};\n"
+      f"  color: {palette.accent_text};\n"
+      f"  border: 1px solid {palette.accent_border};\n"
+      f"}}\n"
+      f"#pymol3_plugin_batch_dialog QProgressBar#batch_install_progress {{\n"
+      f"  background-color: {palette.surface_placeholder};\n"
+      f"  border: none;\n"
+      f"  border-radius: 4px;\n"
+      f"  max-height: 8px;\n"
+      f"  min-height: 8px;\n"
+      f"}}\n"
+      f"#pymol3_plugin_batch_dialog "
+      f"QProgressBar#batch_install_progress::chunk {{\n"
+      f"  background-color: {palette.accent};\n"
+      f"  border-radius: 4px;\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QLabel[badge='accent'] {{\n"
+      f"  background-color: {palette.accent_subtle};\n"
+      f"  color: {palette.accent_text};\n"
+      f"  border: 1px solid transparent;\n"
+      f"  border-radius: 9px;\n"
+      f"  padding: 2px 8px;\n"
+      f"  min-height: 16px;\n"
+      f"  font-size: 11px;\n"
+      f"  font-weight: 600;\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QLabel[badge='danger'] {{\n"
+      f"  background-color: {palette.danger_subtle};\n"
+      f"  color: {palette.danger};\n"
+      f"  border: 1px solid transparent;\n"
+      f"  border-radius: 9px;\n"
+      f"  padding: 2px 8px;\n"
+      f"  min-height: 16px;\n"
+      f"  font-size: 11px;\n"
+      f"  font-weight: 600;\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QLabel[badge='muted'] {{\n"
+      f"  background-color: {palette.surface_placeholder};\n"
+      f"  color: {palette.text_secondary};\n"
+      f"  border: 1px solid transparent;\n"
+      f"  border-radius: 9px;\n"
+      f"  padding: 2px 8px;\n"
+      f"  min-height: 16px;\n"
+      f"  font-size: 11px;\n"
+      f"  font-weight: 500;\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QLabel[badge='licence'] {{\n"
+      f"  background-color: {palette.surface_placeholder};\n"
+      f"  color: {palette.text_secondary};\n"
+      f"  border: 1px solid {palette.border_subtle};\n"
+      f"  border-radius: 9px;\n"
+      f"  padding: 2px 8px;\n"
+      f"  min-height: 16px;\n"
+      f"  min-width: 34px;\n"
+      f"  font-size: 11px;\n"
+      f"  font-weight: 500;\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QLabel[badge='info'] {{\n"
+      f"  background-color: {palette.info_subtle};\n"
+      f"  color: {palette.info};\n"
+      f"  border: 1px solid {palette.info_border};\n"
+      f"  border-radius: 9px;\n"
+      f"  padding: 2px 8px;\n"
+      f"  min-height: 16px;\n"
+      f"  font-size: 11px;\n"
+      f"  font-weight: 600;\n"
+      f"}}\n"
+      f"#pymol3_plugin_info_dialog QFrame#plugin_info_meta_card {{\n"
+      f"  background-color: {palette.surface_card};\n"
+      f"  border: 1px solid {palette.border_subtle};\n"
+      f"  border-radius: 8px;\n"
+      f"}}\n"
+      f"#pymol3_plugin_info_dialog QFrame#plugin_info_divider {{\n"
+      f"  background-color: {palette.border_subtle};\n"
+      f"  max-height: 1px;\n"
+      f"  min-height: 1px;\n"
+      f"}}\n"
+      f"#pymol3_plugin_info_dialog QLabel[role='meta_key'] {{\n"
+      f"  color: {palette.text_secondary};\n"
+      f"  font-size: 11px;\n"
+      f"  font-weight: 600;\n"
+      f"}}\n"
+      f"#pymol3_plugin_info_dialog QLabel[role='meta_value'] {{\n"
+      f"  color: {palette.text_primary};\n"
+      f"  font-size: 12px;\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QListWidget#startup_paths_list {{\n"
+      f"  background-color: {palette.surface_list};\n"
+      f"  border: 1px solid {palette.border_subtle};\n"
+      f"  border-radius: 10px;\n"
+      f"  padding: 6px;\n"
+      f"  outline: none;\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QListWidget#startup_paths_list:focus {{\n"
+      f"  border: 1px solid {palette.accent};\n"
+      f"  outline: none;\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QListWidget#startup_paths_list::item {{\n"
+      f"  background-color: transparent;\n"
+      f"  color: {palette.text_primary};\n"
+      f"  border: 1px solid transparent;\n"
+      f"  border-radius: 6px;\n"
+      f"  padding: 7px 10px;\n"
+      f"  margin: 1px 0;\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QListWidget#startup_paths_list::item:hover {{\n"
+      f"  background-color: {palette.surface_card_hover};\n"
+      f"  border-color: {palette.border_subtle};\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager "
+      f"QListWidget#startup_paths_list::item:selected {{\n"
+      f"  background-color: {palette.accent_subtle};\n"
+      f"  color: {palette.text_primary};\n"
+      f"  border: 1px solid {palette.accent_border};\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QLineEdit,\n"
+      f"#pymol3_plugin_manager QPlainTextEdit,\n"
+      f"#pymol3_plugin_manager QListWidget,\n"
+      f"#pymol3_plugin_batch_dialog QLineEdit,\n"
+      f"#pymol3_plugin_batch_dialog QListWidget,\n"
+      f"#pymol3_plugin_info_dialog QTextBrowser {{\n"
+      f"  background-color: {palette.surface_input};\n"
+      f"  color: {palette.text_primary};\n"
+      f"  border: 1px solid {palette.border_subtle};\n"
+      f"  border-radius: 6px;\n"
+      f"  padding: 4px 8px;\n"
+      f"  font-size: 12px;\n"
+      f"  outline: none;\n"
+      f"  selection-background-color: {palette.accent};\n"
+      f"  selection-color: {palette.text_on_accent};\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QLineEdit:focus,\n"
+      f"#pymol3_plugin_manager QPlainTextEdit:focus,\n"
+      f"#pymol3_plugin_batch_dialog QLineEdit:focus {{\n"
+      f"  border: 1px solid {palette.accent};\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QPushButton,\n"
+      f"#pymol3_plugin_batch_dialog QPushButton,\n"
+      f"#pymol3_plugin_info_dialog QPushButton,\n"
+      f"#pymol3_plugin_remove_dialog QPushButton {{\n"
+      f"  background-color: {palette.surface_card};\n"
+      f"  color: {palette.text_primary};\n"
+      f"  border: 1px solid {palette.border_strong};\n"
+      f"  border-radius: 6px;\n"
+      f"  padding: 5px 12px;\n"
+      f"  min-height: 20px;\n"
+      f"  font-size: 12px;\n"
+      f"  font-weight: 600;\n"
+      f"  outline: none;\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QPushButton:focus,\n"
+      f"#pymol3_plugin_batch_dialog QPushButton:focus,\n"
+      f"#pymol3_plugin_info_dialog QPushButton:focus,\n"
+      f"#pymol3_plugin_remove_dialog QPushButton:focus {{\n"
+      f"  border: 1px solid {palette.accent};\n"
+      f"  outline: none;\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QPushButton:hover,\n"
+      f"#pymol3_plugin_batch_dialog QPushButton:hover,\n"
+      f"#pymol3_plugin_info_dialog QPushButton:hover,\n"
+      f"#pymol3_plugin_remove_dialog QPushButton:hover {{\n"
+      f"  background-color: {palette.surface_card_hover};\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QPushButton:disabled,\n"
+      f"#pymol3_plugin_batch_dialog QPushButton:disabled,\n"
+      f"#pymol3_plugin_remove_dialog QPushButton:disabled {{\n"
+      f"  color: {palette.text_muted};\n"
+      f"  border-color: {palette.border_subtle};\n"
+      f"}}\n"
+      f"#pymol3_plugin_batch_dialog QPushButton[variant='primary'] {{\n"
+      f"  background-color: {palette.accent};\n"
+      f"  color: {palette.text_on_accent};\n"
+      f"  border: 1px solid {palette.accent};\n"
+      f"}}\n"
+      f"#pymol3_plugin_batch_dialog QPushButton[variant='primary']:hover {{\n"
+      f"  background-color: {palette.accent_hover};\n"
+      f"  border-color: {palette.accent_hover};\n"
+      f"}}\n"
+      f"#pymol3_plugin_batch_dialog QPushButton[variant='primary']:pressed {{\n"
+      f"  background-color: {palette.accent_pressed};\n"
+      f"  border-color: {palette.accent_pressed};\n"
+      f"}}\n"
+      f"#pymol3_plugin_batch_dialog "
+      f"QPushButton[variant='primary']:disabled {{\n"
+      f"  background-color: {palette.surface_placeholder};\n"
+      f"  color: {palette.text_muted};\n"
+      f"  border-color: {palette.border_subtle};\n"
+      f"}}\n"
+      f"#pymol3_plugin_remove_dialog QPushButton[variant='danger'] {{\n"
+      f"  background-color: {palette.danger_subtle};\n"
+      f"  color: {palette.danger};\n"
+      f"  border: 1px solid {palette.danger_border};\n"
+      f"}}\n"
+      f"#pymol3_plugin_remove_dialog QPushButton[variant='danger']:hover {{\n"
+      f"  background-color: {palette.danger};\n"
+      f"  color: {palette.text_on_accent};\n"
+      f"  border-color: {palette.danger};\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QToolButton,\n"
+      f"#pymol3_plugin_batch_dialog QToolButton {{\n"
+      f"  background-color: {palette.surface_card};\n"
+      f"  border: 1px solid {palette.border_strong};\n"
+      f"  border-radius: 7px;\n"
+      f"  padding: 0px;\n"
+      f"  outline: none;\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QToolButton:focus,\n"
+      f"#pymol3_plugin_batch_dialog QToolButton:focus {{\n"
+      f"  border: 1px solid {palette.accent};\n"
+      f"  outline: none;\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QToolButton:hover,\n"
+      f"#pymol3_plugin_batch_dialog QToolButton:hover {{\n"
+      f"  background-color: {palette.surface_card_hover};\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QToolButton:disabled,\n"
+      f"#pymol3_plugin_batch_dialog QToolButton:disabled {{\n"
+      f"  background-color: {palette.surface_panel};\n"
+      f"  border-color: {palette.border_subtle};\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QFrame#batch_autoload_chip {{\n"
+      f"  background-color: {palette.surface_card};\n"
+      f"  border: 1px solid {palette.border_strong};\n"
+      f"  border-radius: 7px;\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager "
+      f"QFrame#batch_autoload_chip[disabled_state='false']:hover {{\n"
+      f"  background-color: {palette.surface_card_hover};\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager "
+      f"QFrame#batch_autoload_chip[disabled_state='true'] {{\n"
+      f"  background-color: {palette.surface_panel};\n"
+      f"  border: 1px solid {palette.border_subtle};\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QToolButton[variant='primary'],\n"
+      f"#pymol3_plugin_batch_dialog QToolButton[variant='primary'] {{\n"
+      f"  background-color: {palette.accent};\n"
+      f"  border: 1px solid {palette.accent};\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QToolButton[variant='primary']:hover,\n"
+      f"#pymol3_plugin_batch_dialog QToolButton[variant='primary']:hover {{\n"
+      f"  background-color: {palette.accent_hover};\n"
+      f"  border-color: {palette.accent_hover};\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QToolButton[variant='primary']:pressed,\n"
+      f"#pymol3_plugin_batch_dialog QToolButton[variant='primary']:pressed {{\n"
+      f"  background-color: {palette.accent_pressed};\n"
+      f"  border-color: {palette.accent_pressed};\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QToolButton[variant='primary']:disabled,\n"
+      f"#pymol3_plugin_batch_dialog "
+      f"QToolButton[variant='primary']:disabled {{\n"
+      f"  background-color: {palette.surface_placeholder};\n"
+      f"  border-color: {palette.border_subtle};\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QToolButton[variant='info'] {{\n"
+      f"  background-color: {palette.info_subtle};\n"
+      f"  border-color: {palette.info_border};\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QToolButton[variant='info']:hover {{\n"
+      f"  background-color: {palette.surface_card_hover};\n"
+      f"  border-color: {palette.info};\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QToolButton[variant='danger'] {{\n"
+      f"  border: 1px solid {palette.danger_border};\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QToolButton[variant='danger']:hover {{\n"
+      f"  background-color: {palette.danger_subtle};\n"
+      f"  border-color: {palette.danger};\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QScrollArea,\n"
+      f"#pymol3_plugin_batch_dialog QScrollArea,\n"
+      f"#pymol3_plugin_info_dialog QScrollArea,\n"
+      f"#pymol3_plugin_remove_dialog QScrollArea {{\n"
+      f"  background-color: transparent;\n"
+      f"  border: none;\n"
+      f"  outline: none;\n"
+      f"}}\n"
+      f"{_scoped('QAbstractScrollArea::corner')} {{\n"
+      f"  background-color: transparent;\n"
+      f"  border: none;\n"
+      f"}}\n"
+      f"{_scoped('QScrollBar:vertical')} {{\n"
+      f"  background-color: transparent;\n"
+      f"  width: 10px;\n"
+      f"  padding: 2px 1px 2px 1px;\n"
+      f"  margin: 0px;\n"
+      f"  border: none;\n"
+      f"}}\n"
+      f"{_scoped('QScrollBar:horizontal')} {{\n"
+      f"  background-color: transparent;\n"
+      f"  height: 10px;\n"
+      f"  padding: 1px 2px 1px 2px;\n"
+      f"  margin: 0px;\n"
+      f"  border: none;\n"
+      f"}}\n"
+      f"{_scoped('QScrollBar::handle:vertical')},\n"
+      f"{_scoped('QScrollBar::handle:horizontal')} {{\n"
+      f"  background-color: {palette.scrollbar_thumb};\n"
+      f"  border: none;\n"
+      f"  border-radius: 4px;\n"
+      f"  min-height: 36px;\n"
+      f"  min-width: 36px;\n"
+      f"}}\n"
+      f"{_scoped('QScrollBar::handle:vertical:hover')},\n"
+      f"{_scoped('QScrollBar::handle:horizontal:hover')} {{\n"
+      f"  background-color: {palette.scrollbar_hover};\n"
+      f"}}\n"
+      f"{_scoped('QScrollBar::handle:vertical:pressed')},\n"
+      f"{_scoped('QScrollBar::handle:horizontal:pressed')} {{\n"
+      f"  background-color: {palette.scrollbar_pressed};\n"
+      f"}}\n"
+      f"{_scoped('QScrollBar::add-line')},\n"
+      f"{_scoped('QScrollBar::sub-line')},\n"
+      f"{_scoped('QScrollBar::add-page')},\n"
+      f"{_scoped('QScrollBar::sub-page')},\n"
+      f"{_scoped('QScrollBar::up-arrow')},\n"
+      f"{_scoped('QScrollBar::down-arrow')},\n"
+      f"{_scoped('QScrollBar::left-arrow')},\n"
+      f"{_scoped('QScrollBar::right-arrow')} {{\n"
+      f"  background: transparent;\n"
+      f"  border: none;\n"
+      f"  height: 0px;\n"
+      f"  width: 0px;\n"
+      f"}}\n"
+      f"QToolTip,\n"
+      f"{_scoped('QToolTip')} {{\n"
+      f"  background-color: {palette.tooltip_bg};\n"
+      f"  color: {palette.text_primary};\n"
+      f"  border: 1px solid {palette.tooltip_border};\n"
+      f"  border-radius: 7px;\n"
+      f"  padding: 5px 10px;\n"
+      f"  font-size: 11px;\n"
+      f"  font-weight: 500;\n"
+      f"}}\n"
+      f"#pymol3_plugin_manager QCheckBox {{\n"
+      f"  color: {palette.text_primary};\n"
+      f"  outline: none;\n"
       f"}}\n"
   )

@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "plugins": [
+    {
+      "name": "pyanm",
+      "title": "PyANM",
+      "description": "Build and visualize Anisotropic Network Models (ANM) for protein normal mode analysis in PyMOL.",
+      "version": "1.0.0",
+      "licence": "HPND",
+      "homepage": "https://pymolwiki.org/index.php/PyANM",
+      "url": "https://raw.githubusercontent.com/Pymol-Scripts/Pymol-script-repo/bac3970578d6f154bd0393a6418b3c9e1ca6516e/plugins/pyanm.py",
+      "sha256": "7030da217bf4cf45acca9213b02b40c1020966c6447089ad27cb207644227787",
+      "requirements": ["scipy"],
+      "tested_with": "3.2.0.3+2"
+    },
+    {
+      "name": "coloraf",
+      "title": "AlphaFold pLDDT Coloring",
+      "description": "Color AlphaFold predicted structures by per-residue pLDDT confidence scores.",
+      "version": "1.0.0",
+      "licence": "MIT",
+      "homepage": "https://github.com/cbalbin-bio/pymol-color-alphafold",
+      "url": "https://raw.githubusercontent.com/cbalbin-bio/pymol-color-alphafold/0cef0982b5d1e81eee9eb1594c06528dcfed9c4b/coloraf.py",
+      "sha256": "3bf81929b16217bb14c4dd47c5db3878a14cccafa0f9cf31fb04188f45553be4",
+      "requirements": [],
+      "tested_with": "3.2.0.3+2"
+    },
+    {
+      "name": "colorbyrmsd",
+      "title": "Color by RMSD",
+      "description": "Align two homologous structures and color residues according to pairwise C-alpha RMSD distance.",
+      "version": "1.0.0",
+      "licence": "BSD-2-Clause",
+      "homepage": "https://pymolwiki.org/index.php/ColorByRMSD",
+      "url": "https://raw.githubusercontent.com/Pymol-Scripts/Pymol-script-repo/bac3970578d6f154bd0393a6418b3c9e1ca6516e/scripts/colorbyrmsd.py",
+      "sha256": "7a3161af103ea559e16bdf26c5ca79baa62c6f5f508d7e33990826db42ae384d",
+      "requirements": [],
+      "tested_with": "3.2.0.3+2"
+    },
+    {
+      "name": "spectrumany",
+      "title": "Spectrum Any",
+      "description": "Color structures along arbitrary custom sequences of named PyMOL colors.",
+      "version": "1.0.0",
+      "licence": "BSD-2-Clause",
+      "homepage": "https://pymolwiki.org/index.php/Spectrumany",
+      "url": "https://raw.githubusercontent.com/Pymol-Scripts/Pymol-script-repo/bac3970578d6f154bd0393a6418b3c9e1ca6516e/scripts/spectrumany.py",
+      "sha256": "65630d9c7db7969ee4f23c2ee28d33cf1033649c90931852042475a98412a63f",
+      "requirements": [],
+      "tested_with": "3.2.0.3+2"
+    },
+    {
+      "name": "findSurfaceResidues",
+      "title": "Find Surface Residues",
+      "description": "Identify and select solvent-exposed surface atoms and residues above a configurable area cutoff.",
+      "version": "1.0.0",
+      "licence": "BSD-2-Clause",
+      "homepage": "https://pymolwiki.org/index.php/FindSurfaceResidues",
+      "url": "https://raw.githubusercontent.com/Pymol-Scripts/Pymol-script-repo/bac3970578d6f154bd0393a6418b3c9e1ca6516e/scripts/findSurfaceResidues.py",
+      "sha256": "98b294f8db66b0f69948a78a3404b839460d32ac11a6d0dbc49afe8965b088e0",
+      "requirements": [],
+      "tested_with": "3.2.0.3+2"
+    },
+    {
+      "name": "center_of_mass",
+      "title": "Center of Mass",
+      "description": "Compute geometric or mass-weighted centers of selections and place pseudoatom markers.",
+      "version": "1.0.0",
+      "licence": "BSD-2-Clause",
+      "homepage": "https://pymolwiki.org/index.php/Center_of_mass",
+      "url": "https://raw.githubusercontent.com/Pymol-Scripts/Pymol-script-repo/bac3970578d6f154bd0393a6418b3c9e1ca6516e/scripts/center_of_mass.py",
+      "sha256": "a049381ef599835e2873e025cca3e655e59ee7e59ee0c77a71cb7a4d3d45745a",
+      "requirements": [],
+      "tested_with": "3.2.0.3+2"
+    },
+    {
+      "name": "pymol2_demo_plugin",
+      "title": "PyMOL Qt Demo Plugin",
+      "description": "Official PyMOL Qt plugin example adding a Plugin menu action and rendering dialog.",
+      "version": "1.0.0",
+      "licence": "BSD-2-Clause",
+      "homepage": "https://github.com/Pymol-Scripts/pymol2-demo-plugin",
+      "url": "https://github.com/Pymol-Scripts/pymol2-demo-plugin/archive/7ed305eab4c9381a7d21aeccf825f60616e9641e.zip",
+      "sha256": "99456279e7996f63ebb75c1ab3f0422e4d7962701f6f9de2044422774b639835",
+      "requirements": [],
+      "tested_with": "3.2.0.3+2"
+    }
+  ]
+}

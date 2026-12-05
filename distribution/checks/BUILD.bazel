@@ -55,6 +55,7 @@ _DIST_PYTHON_GROUPS = [
     "//distribution/launcher:python_srcs",
     "//distribution/linux:python_srcs",
     "//distribution/macos:python_srcs",
+    "//distribution/plugin_catalog:python_srcs",
     "//distribution/tests:python_srcs",
     "//distribution/windows:python_srcs",
 ]
