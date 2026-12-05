@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Tests for the folder vector icon and Plugin Manager theme stylesheet."""
+"""Tests for vector icons and the Plugin Manager theme stylesheet."""
 
 from __future__ import annotations
 
@@ -41,17 +41,30 @@ def _has_non_transparent_pixels(pixmap) -> bool:
   return False
 
 
-def test_draw_folder_renders_in_dark_and_light_modes() -> None:
-  """draw_folder renders visible pixmaps in dark and light palettes."""
+def test_plugin_manager_icons_render_in_dark_and_light_modes() -> None:
+  """All Plugin Manager vector icons render visible pixels in both themes."""
   _ensure_qt()
+  tmp_drawer_names = (
+      "draw_folder",
+      "draw_arrow_up",
+      "draw_arrow_down",
+      "draw_download",
+      "draw_upload",
+      "draw_file_plus",
+      "draw_list_import",
+      "draw_update",
+      "draw_info",
+      "draw_check_all",
+      "draw_power_off",
+  )
   for tmp_scheme in (_theme.DARK, _theme.LIGHT):
     tmp_palette = _theme.palette_for(tmp_scheme)
-    tmp_icon = _icons.make_icon(
-        _icons.draw_folder, 16, tmp_palette.text_primary
-    )
-    tmp_pixmap = tmp_icon.pixmap(qt.QtCore.QSize(16, 16))
-    assert not tmp_pixmap.isNull()
-    assert _has_non_transparent_pixels(tmp_pixmap)
+    for tmp_name in tmp_drawer_names:
+      tmp_drawer = getattr(_icons, tmp_name)
+      tmp_icon = _icons.make_icon(tmp_drawer, 16, tmp_palette.text_primary)
+      tmp_pixmap = tmp_icon.pixmap(qt.QtCore.QSize(16, 16))
+      assert not tmp_pixmap.isNull(), tmp_name
+      assert _has_non_transparent_pixels(tmp_pixmap), tmp_name
 
 
 def test_build_plugin_manager_stylesheet_dark_and_light() -> None:
@@ -67,5 +80,8 @@ def test_build_plugin_manager_stylesheet_dark_and_light() -> None:
     assert "#pymol3_plugin_manager" in tmp_qss
     assert "#pymol3_plugin_batch_dialog" in tmp_qss
     assert "#pymol3_plugin_info_dialog" in tmp_qss
+    assert "QToolButton[variant='primary']" in tmp_qss
+    assert "QScrollBar:vertical" in tmp_qss
+    assert "QScrollBar:horizontal" in tmp_qss
     assert tmp_palette.surface_panel in tmp_qss
     assert tmp_palette.accent in tmp_qss

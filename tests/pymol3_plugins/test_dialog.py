@@ -89,9 +89,50 @@ def test_plugin_manager_view_tabs_rows_filter_and_themes(
     assert tmp_view.tabs.tabText(2) == "Settings"
 
     assert tmp_view.location_edit.isReadOnly() is True
+    assert tmp_view.location_edit.height() == view.CONTROL_HEIGHT
+    assert tmp_view.filter_edit.height() == view.CONTROL_HEIGHT
     assert tmp_view.location_button.toolTip() == "Change location"
     assert tmp_view.location_button.accessibleName() == "Change location"
 
+    tmp_icon_buttons = [
+        tmp_view.dismiss_notice_button,
+        tmp_view.install_files_button,
+        tmp_view.export_list_button,
+        tmp_view.import_list_button,
+        tmp_view.install_urls_button,
+        tmp_view.batch_autoload_on_button,
+        tmp_view.batch_autoload_off_button,
+        tmp_view.batch_update_button,
+        tmp_view.batch_uninstall_button,
+        tmp_view.catalog_refresh_button,
+        tmp_view.catalog_update_all_button,
+        tmp_view.catalog_install_button,
+        tmp_view.location_button,
+        tmp_view.path_add_button,
+        tmp_view.path_up_button,
+        tmp_view.path_down_button,
+        tmp_view.path_remove_button,
+        tmp_view.reset_catalog_url_button,
+    ]
+    for tmp_button in tmp_icon_buttons:
+      assert isinstance(tmp_button, qt.QtWidgets.QToolButton)
+      assert tmp_button.text() == ""
+      assert not tmp_button.icon().isNull()
+      assert tmp_button.toolTip()
+      assert tmp_button.accessibleName() == tmp_button.toolTip()
+      assert "..." not in tmp_button.toolTip()
+      assert "\u2026" not in tmp_button.toolTip()
+      assert tmp_button.width() == view.CONTROL_HEIGHT
+      assert tmp_button.height() == view.CONTROL_HEIGHT
+
+    assert isinstance(tmp_view.load_new_checkbox, view.ToggleSwitch)
+
+    tmp_long_path = str(
+        tmp_path
+        / ("very_long_folder_segment_" * 5)
+        / "custom_plugins_directory"
+    )
+    tmp_long_error = "Long plugin error: " + ("something failed " * 12)
     tmp_entries = [
         service.PluginStatusEntry(
             name="alpha_tool",
@@ -109,20 +150,40 @@ def test_plugin_manager_view_tabs_rows_filter_and_themes(
             version="0.5",
             source_kind="local",
             source_ref=str(tmp_path / "beta.py"),
-            folder=str(tmp_path / "other"),
+            folder=tmp_long_path,
             is_default_folder=False,
             status="restart_pending",
             autoload=False,
             loaded=False,
+            load_error=tmp_long_error,
             restart_reasons=("Plugin registered key bindings",),
         ),
     ]
     tmp_view.set_installed_entries(tmp_entries)
     assert len(tmp_view.row_widgets) == 2
-    assert (
-        tmp_view.row_widgets["beta_tool"].status_label.text()
-        == "Removed, restart to finish"
+    tmp_alpha_row = tmp_view.row_widgets["alpha_tool"]
+    tmp_beta_row = tmp_view.row_widgets["beta_tool"]
+    assert isinstance(tmp_alpha_row.select_checkbox, view.ModernCheckBox)
+    assert isinstance(tmp_alpha_row.autoload_checkbox, view.ToggleSwitch)
+    assert isinstance(tmp_alpha_row.info_button, qt.QtWidgets.QToolButton)
+    assert tmp_alpha_row.info_button.text() == ""
+    assert tmp_alpha_row.info_button.toolTip() == "Plugin info"
+    assert not tmp_alpha_row.info_button.icon().isNull()
+    assert tmp_beta_row.status_label.text() == "Removed, restart to finish"
+    assert tmp_beta_row.details_label is not None
+    assert tmp_beta_row.details_label.wordWrap() is True
+    assert tmp_long_path in tmp_beta_row.details_label.text()
+    assert tmp_long_error in tmp_beta_row.details_label.text()
+
+    tmp_view.set_settings(
+        tmp_long_path, [tmp_long_path], "https://example.com/cat.json", True
     )
+    assert tmp_view.location_edit.toolTip() == tmp_long_path
+    assert (
+        tmp_view.startup_paths_list.horizontalScrollBarPolicy()
+        == qt.QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded
+    )
+    assert tmp_view.startup_paths_list.item(0).toolTip() == tmp_long_path
 
     tmp_view.filter_edit.setText("alpha")
     assert tmp_view.row_widgets["alpha_tool"].isHidden() is False
@@ -131,11 +192,40 @@ def test_plugin_manager_view_tabs_rows_filter_and_themes(
 
     tmp_view.apply_theme(_theme.DARK)
     assert _theme.DARK_PALETTE.surface_panel in tmp_view.styleSheet()
+    tmp_view.grab()
     tmp_view.apply_theme(_theme.LIGHT)
     assert _theme.LIGHT_PALETTE.surface_panel in tmp_view.styleSheet()
+    tmp_view.grab()
   finally:
     tmp_view.close()
     tmp_view.deleteLater()
+
+
+def test_modern_checkbox_and_toggle_switch_states() -> None:
+  """ModernCheckBox and ToggleSwitch toggle and paint cleanly in both themes."""
+  _ensure_qt()
+  tmp_box = view.ModernCheckBox("Select")
+  tmp_switch = view.ToggleSwitch("Load at start")
+  try:
+    for tmp_scheme in (_theme.DARK, _theme.LIGHT):
+      tmp_palette = _theme.palette_for(tmp_scheme)
+      tmp_box.apply_palette(tmp_palette)
+      tmp_switch.apply_palette(tmp_palette)
+      tmp_box.setChecked(False)
+      tmp_switch.setChecked(False)
+      tmp_box.grab()
+      tmp_switch.grab()
+      tmp_box.click()
+      tmp_switch.click()
+      assert tmp_box.isChecked() is True
+      assert tmp_switch.isChecked() is True
+      tmp_box.grab()
+      tmp_switch.grab()
+  finally:
+    tmp_box.close()
+    tmp_box.deleteLater()
+    tmp_switch.close()
+    tmp_switch.deleteLater()
 
 
 def test_batch_confirm_dialog_shows_location_button_warnings_and_progress(
@@ -170,8 +260,13 @@ def test_batch_confirm_dialog_shows_location_button_warnings_and_progress(
   try:
     assert tmp_dialog.objectName() == "pymol3_plugin_batch_dialog"
     assert tmp_dialog.location_edit.isReadOnly() is True
+    assert tmp_dialog.location_edit.height() == view.CONTROL_HEIGHT
     assert tmp_dialog.location_button.toolTip() == "Change location"
     assert tmp_dialog.location_button.accessibleName() == "Change location"
+    assert isinstance(tmp_dialog.install_button, qt.QtWidgets.QToolButton)
+    assert tmp_dialog.install_button.text() == ""
+    assert tmp_dialog.install_button.toolTip() == "Install"
+    assert not tmp_dialog.install_button.icon().isNull()
     assert tmp_dialog.shared_note_label.isHidden() is False
 
     tmp_dialog.switch_to_progress(1)

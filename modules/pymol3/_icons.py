@@ -344,6 +344,314 @@ def draw_folder(
   painter.restore()
 
 
+def draw_arrow_up(
+    painter: QtGui.QPainter,
+    rectangle: QtCore.QRectF,
+    color: object,
+) -> None:
+  """Draws a clean upward arrow icon for move-up actions.
+
+  Args:
+    painter: Active Qt painter.
+    rectangle: Target bounding box.
+    color: Stroke color string or QColor.
+  """
+  painter.save()
+  _configure_stroke(painter, rectangle, color, stroke_scale=0.09)
+  painter.drawLine(
+      _point(rectangle, 0.50, 0.22), _point(rectangle, 0.50, 0.78)
+  )
+  painter.drawLine(
+      _point(rectangle, 0.26, 0.44), _point(rectangle, 0.50, 0.22)
+  )
+  painter.drawLine(
+      _point(rectangle, 0.74, 0.44), _point(rectangle, 0.50, 0.22)
+  )
+  painter.restore()
+
+
+def draw_arrow_down(
+    painter: QtGui.QPainter,
+    rectangle: QtCore.QRectF,
+    color: object,
+) -> None:
+  """Draws a clean downward arrow icon for move-down actions.
+
+  Args:
+    painter: Active Qt painter.
+    rectangle: Target bounding box.
+    color: Stroke color string or QColor.
+  """
+  painter.save()
+  _configure_stroke(painter, rectangle, color, stroke_scale=0.09)
+  painter.drawLine(
+      _point(rectangle, 0.50, 0.22), _point(rectangle, 0.50, 0.78)
+  )
+  painter.drawLine(
+      _point(rectangle, 0.26, 0.56), _point(rectangle, 0.50, 0.78)
+  )
+  painter.drawLine(
+      _point(rectangle, 0.74, 0.56), _point(rectangle, 0.50, 0.78)
+  )
+  painter.restore()
+
+
+def draw_download(
+    painter: QtGui.QPainter,
+    rectangle: QtCore.QRectF,
+    color: object,
+) -> None:
+  """Draws a downward arrow into an open tray for install actions.
+
+  Args:
+    painter: Active Qt painter.
+    rectangle: Target bounding box.
+    color: Stroke color string or QColor.
+  """
+  painter.save()
+  _configure_stroke(painter, rectangle, color, stroke_scale=0.09)
+  painter.drawLine(
+      _point(rectangle, 0.50, 0.18), _point(rectangle, 0.50, 0.64)
+  )
+  painter.drawLine(
+      _point(rectangle, 0.30, 0.46), _point(rectangle, 0.50, 0.64)
+  )
+  painter.drawLine(
+      _point(rectangle, 0.70, 0.46), _point(rectangle, 0.50, 0.64)
+  )
+  tmp_tray = QtGui.QPolygonF(
+      [
+          _point(rectangle, 0.20, 0.66),
+          _point(rectangle, 0.20, 0.82),
+          _point(rectangle, 0.80, 0.82),
+          _point(rectangle, 0.80, 0.66),
+      ]
+  )
+  painter.drawPolyline(tmp_tray)
+  painter.restore()
+
+
+def draw_upload(
+    painter: QtGui.QPainter,
+    rectangle: QtCore.QRectF,
+    color: object,
+) -> None:
+  """Draws an upward arrow from an open tray for export actions.
+
+  Args:
+    painter: Active Qt painter.
+    rectangle: Target bounding box.
+    color: Stroke color string or QColor.
+  """
+  painter.save()
+  _configure_stroke(painter, rectangle, color, stroke_scale=0.09)
+  painter.drawLine(
+      _point(rectangle, 0.50, 0.20), _point(rectangle, 0.50, 0.66)
+  )
+  painter.drawLine(
+      _point(rectangle, 0.30, 0.38), _point(rectangle, 0.50, 0.20)
+  )
+  painter.drawLine(
+      _point(rectangle, 0.70, 0.38), _point(rectangle, 0.50, 0.20)
+  )
+  tmp_tray = QtGui.QPolygonF(
+      [
+          _point(rectangle, 0.20, 0.66),
+          _point(rectangle, 0.20, 0.82),
+          _point(rectangle, 0.80, 0.82),
+          _point(rectangle, 0.80, 0.66),
+      ]
+  )
+  painter.drawPolyline(tmp_tray)
+  painter.restore()
+
+
+def draw_file_plus(
+    painter: QtGui.QPainter,
+    rectangle: QtCore.QRectF,
+    color: object,
+) -> None:
+  """Draws a document outline with a plus mark for file-install actions.
+
+  Args:
+    painter: Active Qt painter.
+    rectangle: Target bounding box.
+    color: Stroke color string or QColor.
+  """
+  painter.save()
+  _configure_stroke(painter, rectangle, color, stroke_scale=0.085)
+  tmp_page = QtGui.QPolygonF(
+      [
+          _point(rectangle, 0.22, 0.16),
+          _point(rectangle, 0.60, 0.16),
+          _point(rectangle, 0.78, 0.34),
+          _point(rectangle, 0.78, 0.84),
+          _point(rectangle, 0.22, 0.84),
+      ]
+  )
+  painter.drawPolygon(tmp_page)
+  painter.drawLine(
+      _point(rectangle, 0.50, 0.44), _point(rectangle, 0.50, 0.70)
+  )
+  painter.drawLine(
+      _point(rectangle, 0.37, 0.57), _point(rectangle, 0.63, 0.57)
+  )
+  painter.restore()
+
+
+def draw_list_import(
+    painter: QtGui.QPainter,
+    rectangle: QtCore.QRectF,
+    color: object,
+) -> None:
+  """Draws list rows with an inward arrow for importing a plugin list.
+
+  Args:
+    painter: Active Qt painter.
+    rectangle: Target bounding box.
+    color: Stroke color string or QColor.
+  """
+  painter.save()
+  _configure_stroke(painter, rectangle, color, stroke_scale=0.085)
+  painter.drawLine(
+      _point(rectangle, 0.20, 0.26), _point(rectangle, 0.80, 0.26)
+  )
+  painter.drawLine(
+      _point(rectangle, 0.20, 0.50), _point(rectangle, 0.52, 0.50)
+  )
+  painter.drawLine(
+      _point(rectangle, 0.20, 0.74), _point(rectangle, 0.52, 0.74)
+  )
+  painter.drawLine(
+      _point(rectangle, 0.82, 0.62), _point(rectangle, 0.58, 0.62)
+  )
+  painter.drawLine(
+      _point(rectangle, 0.68, 0.50), _point(rectangle, 0.58, 0.62)
+  )
+  painter.drawLine(
+      _point(rectangle, 0.68, 0.74), _point(rectangle, 0.58, 0.62)
+  )
+  painter.restore()
+
+
+def draw_update(
+    painter: QtGui.QPainter,
+    rectangle: QtCore.QRectF,
+    color: object,
+) -> None:
+  """Draws a circular badge with an upward arrow for update actions.
+
+  Args:
+    painter: Active Qt painter.
+    rectangle: Target bounding box.
+    color: Stroke color string or QColor.
+  """
+  painter.save()
+  _configure_stroke(painter, rectangle, color, stroke_scale=0.085)
+  tmp_circle = QtCore.QRectF(
+      rectangle.left() + rectangle.width() * 0.16,
+      rectangle.top() + rectangle.height() * 0.16,
+      rectangle.width() * 0.68,
+      rectangle.height() * 0.68,
+  )
+  painter.drawEllipse(tmp_circle)
+  painter.drawLine(
+      _point(rectangle, 0.50, 0.34), _point(rectangle, 0.50, 0.68)
+  )
+  painter.drawLine(
+      _point(rectangle, 0.36, 0.48), _point(rectangle, 0.50, 0.34)
+  )
+  painter.drawLine(
+      _point(rectangle, 0.64, 0.48), _point(rectangle, 0.50, 0.34)
+  )
+  painter.restore()
+
+
+def draw_info(
+    painter: QtGui.QPainter,
+    rectangle: QtCore.QRectF,
+    color: object,
+) -> None:
+  """Draws a clean circle-i icon for plugin info actions.
+
+  Args:
+    painter: Active Qt painter.
+    rectangle: Target bounding box.
+    color: Stroke color string or QColor.
+  """
+  painter.save()
+  _configure_stroke(painter, rectangle, color, stroke_scale=0.085)
+  tmp_circle = QtCore.QRectF(
+      rectangle.left() + rectangle.width() * 0.16,
+      rectangle.top() + rectangle.height() * 0.16,
+      rectangle.width() * 0.68,
+      rectangle.height() * 0.68,
+  )
+  painter.drawEllipse(tmp_circle)
+  painter.drawPoint(_point(rectangle, 0.50, 0.34))
+  painter.drawLine(
+      _point(rectangle, 0.50, 0.46), _point(rectangle, 0.50, 0.68)
+  )
+  painter.restore()
+
+
+def draw_check_all(
+    painter: QtGui.QPainter,
+    rectangle: QtCore.QRectF,
+    color: object,
+) -> None:
+  """Draws a circled checkmark icon for enabling autoload on selected items.
+
+  Args:
+    painter: Active Qt painter.
+    rectangle: Target bounding box.
+    color: Stroke color string or QColor.
+  """
+  painter.save()
+  _configure_stroke(painter, rectangle, color, stroke_scale=0.09)
+  tmp_circle = QtCore.QRectF(
+      rectangle.left() + rectangle.width() * 0.16,
+      rectangle.top() + rectangle.height() * 0.16,
+      rectangle.width() * 0.68,
+      rectangle.height() * 0.68,
+  )
+  painter.drawEllipse(tmp_circle)
+  painter.drawLine(
+      _point(rectangle, 0.34, 0.52), _point(rectangle, 0.46, 0.64)
+  )
+  painter.drawLine(
+      _point(rectangle, 0.46, 0.64), _point(rectangle, 0.68, 0.38)
+  )
+  painter.restore()
+
+
+def draw_power_off(
+    painter: QtGui.QPainter,
+    rectangle: QtCore.QRectF,
+    color: object,
+) -> None:
+  """Draws a crossed circle icon for disabling autoload on selected items.
+
+  Args:
+    painter: Active Qt painter.
+    rectangle: Target bounding box.
+    color: Stroke color string or QColor.
+  """
+  painter.save()
+  _configure_stroke(painter, rectangle, color, stroke_scale=0.09)
+  tmp_circle = QtCore.QRectF(
+      rectangle.left() + rectangle.width() * 0.16,
+      rectangle.top() + rectangle.height() * 0.16,
+      rectangle.width() * 0.68,
+      rectangle.height() * 0.68,
+  )
+  painter.drawEllipse(tmp_circle)
+  painter.drawLine(
+      _point(rectangle, 0.36, 0.36), _point(rectangle, 0.64, 0.64)
+  )
+  painter.restore()
+
+
 class _VectorIconEngine(QtGui.QIconEngine):
   """Resolution-independent ``QIconEngine`` drawing via ``IconDrawer``."""
 
