@@ -298,7 +298,7 @@ def test_build_ffmpeg_args_formats_and_quality_monotonicity() -> None:
   )
   assert "mpeg1video" in tmp_mpg
 
-  with pytest.raises(RuntimeError, match="enable_openh264"):
+  with pytest.raises(RuntimeError, match="No H.264 encoder"):
     movie.build_ffmpeg_args("/app/ffmpeg", "mov%04d.png", "out.mp4", 30.0, 90)
 
 
