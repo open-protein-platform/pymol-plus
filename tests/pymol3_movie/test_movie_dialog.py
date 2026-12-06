@@ -13,6 +13,7 @@ import pytest
 
 import pymol.movie
 from pymol3 import _theme
+from pymol3 import _widgets
 from pymol3 import movie as pymol3_movie
 from tests.pymol3_ui import qt_binding
 
@@ -242,17 +243,16 @@ def _patch_env(
   )
 
 
-def test_dialog_applies_dark_and_light_plugin_manager_theme(
+def test_dialog_uses_modern_controls_and_dark_light_theme(
     qt_app, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-  """Dialog uses Plugin Manager theme tokens and switches dark/light cleanly.
+  """Dialog uses ModernSpinBox/ModernComboBox and switches dark/light cleanly.
 
   Args:
     qt_app: Session QApplication fixture.
     monkeypatch: Pytest fixture.
     tmp_path: Per-test temp directory.
   """
-  del qt_app
   tmp_movie_dialog = _movie_dialog_module()
 
   _patch_env(
@@ -265,21 +265,29 @@ def test_dialog_applies_dark_and_light_plugin_manager_theme(
   )
   try:
     assert tmp_dialog.objectName() == "pymol3_movie_export_dialog"
+    assert isinstance(tmp_dialog.width_spin, _widgets.ModernSpinBox)
+    assert isinstance(tmp_dialog.height_spin, _widgets.ModernSpinBox)
+    assert isinstance(tmp_dialog.encoder_combo, _widgets.ModernComboBox)
     assert "#pymol3_movie_export_dialog" in tmp_dialog.styleSheet()
     assert _theme.DARK_PALETTE.accent in tmp_dialog.styleSheet()
     assert _theme.DARK_PALETTE.surface_panel in tmp_dialog.styleSheet()
 
+    tmp_dialog.show()
+    qt_app.processEvents()
+    tmp_dialog.grab()
+
     tmp_dialog.apply_theme(_theme.LIGHT)
     assert _theme.LIGHT_PALETTE.surface_panel in tmp_dialog.styleSheet()
     assert _theme.LIGHT_PALETTE.surface_card in tmp_dialog.styleSheet()
+    tmp_dialog.grab()
   finally:
     tmp_dialog.close()
 
 
-def test_format_chips_preselect_and_quality_visibility(
+def test_format_chips_keep_layout_steady_and_toggle_enabled(
     qt_app, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-  """Format chips update button label, subtitle, and quality row visibility.
+  """Format switches update labels and enable/disable without hiding widgets.
 
   Args:
     qt_app: Session QApplication fixture.
@@ -299,22 +307,26 @@ def test_format_chips_preselect_and_quality_visibility(
     assert tmp_dialog.selected_format() == "mp4"
     assert tmp_dialog.export_button.text() == "Export MP4"
     assert "30 frames" in tmp_dialog.format_subtitle_label.text()
+    assert "mpg" in tmp_dialog.format_buttons
     assert not tmp_dialog.quality_row.isHidden()
+    assert tmp_dialog.quality_row.isEnabled()
 
     tmp_dialog.format_buttons["gif"].click()
     assert tmp_dialog.selected_format() == "gif"
     assert tmp_dialog.export_button.text() == "Export GIF"
-    assert tmp_dialog.quality_row.isHidden()
+    assert not tmp_dialog.quality_row.isHidden()
+    assert not tmp_dialog.quality_row.isEnabled()
 
     tmp_dialog.format_buttons["png"].click()
     assert tmp_dialog.selected_format() == "png"
     assert tmp_dialog.export_button.text() == "Export PNG"
-    assert tmp_dialog.quality_row.isHidden()
+    assert not tmp_dialog.quality_row.isHidden()
+    assert not tmp_dialog.quality_row.isEnabled()
 
     tmp_dialog.format_buttons["webm"].click()
     assert tmp_dialog.selected_format() == "webm"
     assert tmp_dialog.export_button.text() == "Export WebM"
-    assert not tmp_dialog.quality_row.isHidden()
+    assert tmp_dialog.quality_row.isEnabled()
   finally:
     tmp_dialog.close()
 
@@ -355,7 +367,6 @@ def test_resolution_presets_even_rounding_and_aspect_lock(
       _make_parent(tmp_path, tmp_cmd)
   )
   try:
-    # Initial odd viewport rounds down to even for MP4
     assert tmp_dialog.width_spin.value() == 1600
     assert tmp_dialog.height_spin.value() == 900
     assert tmp_dialog.keep_ratio_checkbox.isChecked()
@@ -375,10 +386,10 @@ def test_resolution_presets_even_rounding_and_aspect_lock(
     tmp_dialog.close()
 
 
-def test_openh264_card_inline_prompt_and_fallback(
+def test_openh264_card_stays_visible_and_uses_enable_disable(
     qt_app, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-  """Export MP4 highlights inline OpenH264 card and supports WebM/GIF fallback.
+  """OpenH264 card never hides, dims when inactive, and allows WebM fallback.
 
   Args:
     qt_app: Session QApplication fixture.
@@ -399,15 +410,23 @@ def test_openh264_card_inline_prompt_and_fallback(
   tmp_dialog = tmp_movie_dialog.MovieExportDialog(_make_parent(tmp_path))
   try:
     assert not tmp_dialog.openh264_card.isHidden()
-    assert tmp_dialog.openh264_action_row.isHidden()
+    assert not tmp_dialog.openh264_action_row.isHidden()
+    assert not tmp_dialog.download_row.isHidden()
+    assert tmp_dialog.openh264_card.property("inactive") == "false"
+    assert tmp_dialog.download_export_button.isEnabled()
+    assert tmp_dialog.switch_webm_button.isEnabled()
+    assert not tmp_dialog.download_cancel_button.isEnabled()
 
     tmp_dialog.export_button.click()
     assert tmp_dialog.openh264_card.property("highlighted") == "true"
-    assert not tmp_dialog.openh264_action_row.isHidden()
 
     tmp_dialog.switch_webm_button.click()
     assert tmp_dialog.selected_format() == "webm"
-    assert tmp_dialog.openh264_card.isHidden()
+    assert not tmp_dialog.openh264_card.isHidden()
+    assert tmp_dialog.openh264_card.property("inactive") == "true"
+    assert not tmp_dialog.download_export_button.isEnabled()
+    assert not tmp_dialog.switch_webm_button.isEnabled()
+    assert tmp_dialog.openh264_status_badge.text() == "Not needed"
   finally:
     tmp_dialog.close()
 
@@ -475,10 +494,12 @@ def test_openh264_inline_download_progress_and_error(
       tmp_qt.QtCore.QThread.msleep(10)
     assert len(tmp_cmd.produce_calls) == 1
     assert tmp_cmd.produce_calls[0][0] == (str(tmp_out),)
+    assert tmp_dialog.openh264_status_badge.text() == "Ready"
+    assert not tmp_dialog.download_export_button.isEnabled()
   finally:
     tmp_dialog.close()
 
-  # Verify download error surfaces in inline notice banner cleanly.
+  # Download failure shows error text in the steady status label.
   tmp_state["downloaded"] = False
 
   def _failing_enable(progress_callback=None):
@@ -497,11 +518,11 @@ def test_openh264_inline_download_progress_and_error(
     tmp_err_dialog.download_export_button.click()
     for _ in range(100):
       qt_app.processEvents()
-      if not tmp_err_dialog.error_banner.isHidden():
+      if tmp_err_dialog.download_status_label.property("state") == "error":
         break
       tmp_qt.QtCore.QThread.msleep(10)
-    assert not tmp_err_dialog.error_banner.isHidden()
-    assert "network unreachable" in tmp_err_dialog.error_label.text()
+    assert tmp_err_dialog.download_status_label.property("state") == "error"
+    assert "network unreachable" in tmp_err_dialog.download_status_label.text()
   finally:
     tmp_err_dialog.close()
 
@@ -509,7 +530,7 @@ def test_openh264_inline_download_progress_and_error(
 def test_openh264_download_cancel(
     qt_app, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-  """Clicking Cancel aborts an active inline download cleanly.
+  """Clicking Cancel download aborts an active download cleanly.
 
   Args:
     qt_app: Session QApplication fixture.
@@ -545,24 +566,105 @@ def test_openh264_download_cancel(
   try:
     tmp_dialog.openh264_switch.click()
     assert tmp_started.wait(1.0)
+    assert tmp_dialog.download_cancel_button.isEnabled()
     tmp_dialog.download_cancel_button.click()
     tmp_release.set()
     for _ in range(50):
       qt_app.processEvents()
-      if tmp_dialog.download_row.isHidden():
+      if not tmp_dialog.download_cancel_button.isEnabled():
         break
       tmp_qt.QtCore.QThread.msleep(10)
-    assert tmp_dialog.download_row.isHidden()
-    assert tmp_dialog.error_banner.isHidden()
+    assert not tmp_dialog.download_cancel_button.isEnabled()
+    assert tmp_dialog.download_status_label.property("state") != "error"
   finally:
     tmp_release.set()
     tmp_dialog.close()
 
 
-def test_advanced_toggle_and_export_dispatch(
+def test_destination_folder_browse_open_and_export_sync(
     qt_app, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-  """Advanced section toggles and Export dispatches mpng and movie.produce.
+  """Destination card shows folder, Browse updates it, Open launches URL.
+
+  Args:
+    qt_app: Session QApplication fixture.
+    monkeypatch: Pytest fixture.
+    tmp_path: Per-test temp directory.
+  """
+  del qt_app
+  tmp_qt = _qt()
+  tmp_movie_dialog = _movie_dialog_module()
+
+  _patch_env(
+      monkeypatch,
+      selection=pymol3_movie.H264Selection("/app/ffmpeg", "libx264", {}),
+  )
+  tmp_start_dir = tmp_path / "start"
+  tmp_chosen_dir = tmp_path / "exports"
+  tmp_saved_dir = tmp_path / "final"
+  tmp_start_dir.mkdir()
+  tmp_chosen_dir.mkdir()
+  tmp_saved_dir.mkdir()
+
+  tmp_cmd = _FakeCmd(viewport=(1000, 800))
+  tmp_parent = _make_parent(tmp_start_dir, tmp_cmd)
+  tmp_opened_urls: list[str] = []
+
+  monkeypatch.setattr(
+      tmp_qt.QtWidgets.QFileDialog,
+      "getExistingDirectory",
+      staticmethod(lambda *_args: str(tmp_chosen_dir)),
+  )
+  monkeypatch.setattr(
+      tmp_qt.QtGui.QDesktopServices,
+      "openUrl",
+      staticmethod(
+          lambda url: tmp_opened_urls.append(url.toLocalFile()) or True
+      ),
+  )
+
+  tmp_save_dirs: list[str] = []
+
+  def _fake_save(parent, title, directory, filter=""):
+    """Captures directory passed to getSaveFileNameWithExt.
+
+    Args:
+      parent: Parent dialog widget (unused).
+      title: File dialog window title (unused).
+      directory: Starting directory path.
+      filter: File extension filter string (unused).
+
+    Returns:
+      Target export file path under tmp_saved_dir.
+    """
+    del parent, title, filter
+    tmp_save_dirs.append(directory)
+    return str(tmp_saved_dir / "talk.mp4")
+
+  monkeypatch.setattr(tmp_movie_dialog, "getSaveFileNameWithExt", _fake_save)
+
+  tmp_dialog = tmp_movie_dialog.MovieExportDialog(tmp_parent)
+  try:
+    assert tmp_dialog.destination_dir() == str(tmp_start_dir)
+    tmp_dialog.browse_folder_button.click()
+    assert tmp_dialog.destination_dir() == str(tmp_chosen_dir)
+    assert tmp_parent.initialdir == str(tmp_chosen_dir)
+
+    tmp_dialog.open_folder_button.click()
+    assert tmp_opened_urls == [str(tmp_chosen_dir)]
+
+    tmp_dialog.export_button.click()
+    assert tmp_save_dirs == [str(tmp_chosen_dir)]
+    assert tmp_dialog.destination_dir() == str(tmp_saved_dir)
+    assert tmp_parent.initialdir == str(tmp_saved_dir)
+  finally:
+    tmp_dialog.close()
+
+
+def test_encoder_dropdown_and_export_dispatch(
+    qt_app, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+  """Encoder dropdown disables unsupported formats and exports cleanly.
 
   Args:
     qt_app: Session QApplication fixture.
@@ -587,10 +689,17 @@ def test_advanced_toggle_and_export_dispatch(
 
   tmp_dialog = tmp_movie_dialog.MovieExportDialog(tmp_parent)
   try:
-    assert tmp_dialog.openh264_card.isHidden()
-    assert tmp_dialog.advanced_card.isHidden()
-    tmp_dialog.advanced_toggle.click()
-    assert not tmp_dialog.advanced_card.isHidden()
+    assert not tmp_dialog.encoder_combo.isHidden()
+    assert tmp_dialog.encoder_combo.currentText() == "ffmpeg"
+
+    tmp_dialog.encoder_combo.setCurrentText("convert")
+    assert not tmp_dialog.format_buttons["mp4"].isEnabled()
+    assert tmp_dialog.format_buttons["gif"].isEnabled()
+    assert tmp_dialog.selected_format() == "gif"
+
+    tmp_dialog.encoder_combo.setCurrentText("ffmpeg")
+    assert tmp_dialog.format_buttons["mp4"].isEnabled()
+    tmp_dialog.format_buttons["mp4"].click()
 
     tmp_chosen[:] = [str(tmp_path / "clip.mp4")]
     tmp_dialog.export_button.click()

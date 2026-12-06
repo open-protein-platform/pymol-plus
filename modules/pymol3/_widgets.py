@@ -20,6 +20,581 @@ QtWidgets = pymol.Qt.QtWidgets
 CONTROL_HEIGHT = 30
 """Uniform height in logical pixels for line edits and icon tool buttons."""
 
+_ICON_SIZE = 16
+"""Logical icon size in pixels inside toolbar and row icon buttons."""
+
+
+def _icon_color_for_variant(
+    palette: _theme.ThemePalette, variant: str
+) -> str:
+  """Selects the semantic stroke color token for a button variant.
+
+  Args:
+    palette: Active theme palette.
+    variant: Button variant (default, primary, danger, or info).
+
+  Returns:
+    Color token string from palette.
+  """
+  if variant == "primary":
+    return palette.text_on_accent
+  if variant == "danger":
+    return palette.danger
+  if variant == "info":
+    return palette.info
+  return palette.text_primary
+
+
+class _IconToolButton(QtWidgets.QToolButton):
+  """Icon-only tool button painting pixel-snapped borders and vector icons."""
+
+  def __init__(
+      self,
+      parent: QtWidgets.QWidget,
+      drawer: _icons.IconDrawer,
+      palette: _theme.ThemePalette,
+      variant: str = "default",
+      icon_size: int = _ICON_SIZE,
+  ) -> None:
+    """Initializes the vector-backed tool button with crisp frame painting.
+
+    Args:
+      parent: Parent widget owning the button.
+      drawer: Vector icon drawing callback.
+      palette: Active dark or light ThemePalette.
+      variant: Visual variant (default, primary, danger, or info).
+      icon_size: Logical icon side length in pixels.
+    """
+    super().__init__(parent)
+    self._drawer = drawer
+    """Vector icon drawing callback."""
+    self._palette = palette
+    """Active dark or light ThemePalette."""
+    self._variant = variant
+    """Button visual variant (default, primary, danger, or info)."""
+    self._icon_size = icon_size
+    """Logical icon side length in pixels."""
+    self._hovered = False
+    """Tracks pointer hover state for smooth border and fill transitions."""
+    self.set_icon_spec(drawer, palette, variant, icon_size=icon_size)
+
+  def set_icon_spec(
+      self,
+      drawer: _icons.IconDrawer,
+      palette: _theme.ThemePalette,
+      variant: str,
+      icon_size: int | None = None,
+  ) -> None:
+    """Updates the button drawer, palette, and variant and refreshes icon.
+
+    Args:
+      drawer: Vector icon drawing callback.
+      palette: Active dark or light ThemePalette.
+      variant: Visual variant (default, primary, danger, or info).
+      icon_size: Optional logical icon side length override in pixels.
+    """
+    self._drawer = drawer
+    self._palette = palette
+    self._variant = variant
+    if icon_size is not None:
+      self._icon_size = icon_size
+    self.setIcon(
+        _icons.make_icon(
+            drawer,
+            self._icon_size,
+            _icon_color_for_variant(palette, variant),
+        )
+    )
+    self.update()
+
+  def enterEvent(self, event: QtCore.QEvent) -> None:
+    """Marks button hovered and repaints.
+
+    Args:
+      event: Qt enter event.
+    """
+    self._hovered = True
+    self.update()
+    super().enterEvent(event)
+
+  def leaveEvent(self, event: QtCore.QEvent) -> None:
+    """Clears hover state and repaints.
+
+    Args:
+      event: Qt leave event.
+    """
+    self._hovered = False
+    self.update()
+    super().leaveEvent(event)
+
+  def focusInEvent(self, event: QtGui.QFocusEvent) -> None:
+    """Repaints solid focus outline when keyboard focus enters.
+
+    Args:
+      event: Qt focus-in event.
+    """
+    self.update()
+    super().focusInEvent(event)
+
+  def focusOutEvent(self, event: QtGui.QFocusEvent) -> None:
+    """Clears focus outline repaint when keyboard focus leaves.
+
+    Args:
+      event: Qt focus-out event.
+    """
+    self.update()
+    super().focusOutEvent(event)
+
+  def paintEvent(self, _event: QtGui.QPaintEvent) -> None:
+    """Paints a pixel-snapped rounded border, fill, and centered icon.
+
+    Args:
+      _event: Qt paint event (unused).
+    """
+    tmp_painter = QtGui.QPainter(self)
+    tmp_painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
+    tmp_enabled = self.isEnabled()
+    tmp_pressed = self.isDown()
+    tmp_focused = self.hasFocus() and tmp_enabled
+
+    if self._variant == "primary":
+      if not tmp_enabled:
+        tmp_fill = _theme.parse_color(self._palette.surface_placeholder)
+        tmp_border = _theme.parse_color(self._palette.border_subtle)
+      elif tmp_pressed:
+        tmp_fill = _theme.parse_color(self._palette.accent_pressed)
+        tmp_border = _theme.parse_color(self._palette.accent_pressed)
+      elif self._hovered:
+        tmp_fill = _theme.parse_color(self._palette.accent_hover)
+        tmp_border = _theme.parse_color(self._palette.accent_hover)
+      else:
+        tmp_fill = _theme.parse_color(self._palette.accent)
+        tmp_border = _theme.parse_color(self._palette.accent)
+      if tmp_focused:
+        tmp_border = _theme.parse_color(self._palette.text_on_accent)
+    elif self._variant == "info":
+      tmp_fill = _theme.parse_color(
+          self._palette.surface_card_hover
+          if self._hovered and tmp_enabled
+          else self._palette.info_subtle
+      )
+      tmp_border = _theme.parse_color(
+          self._palette.accent
+          if tmp_focused
+          else (
+              self._palette.info
+              if self._hovered and tmp_enabled
+              else self._palette.info_border
+          )
+      )
+    elif self._variant == "danger":
+      tmp_fill = _theme.parse_color(
+          self._palette.danger_subtle
+          if self._hovered and tmp_enabled
+          else (
+              self._palette.surface_card
+              if tmp_enabled
+              else self._palette.surface_panel
+          )
+      )
+      tmp_border = _theme.parse_color(
+          self._palette.danger
+          if tmp_focused
+          else (
+              self._palette.danger
+              if self._hovered and tmp_enabled
+              else (
+                  self._palette.danger_border
+                  if tmp_enabled
+                  else self._palette.border_strong
+              )
+          )
+      )
+    else:
+      if not tmp_enabled:
+        tmp_fill = _theme.parse_color(self._palette.surface_panel)
+        tmp_border = _theme.parse_color(self._palette.border_subtle)
+      elif tmp_pressed or self._hovered:
+        tmp_fill = _theme.parse_color(self._palette.surface_card_hover)
+        tmp_border = _theme.parse_color(
+            self._palette.accent
+            if tmp_focused
+            else self._palette.border_strong
+        )
+      else:
+        tmp_fill = _theme.parse_color(self._palette.surface_card)
+        tmp_border = _theme.parse_color(
+            self._palette.accent
+            if tmp_focused
+            else self._palette.border_strong
+        )
+
+    tmp_scale = _icons.painter_device_scale(tmp_painter)
+    tmp_pen_px = max(1, round(1.0 * tmp_scale))
+    tmp_pen_width = tmp_pen_px / tmp_scale
+    tmp_inset = tmp_pen_width * 0.5
+    tmp_rectangle = QtCore.QRectF(
+        tmp_inset,
+        tmp_inset,
+        max(1.0, self.width() - tmp_pen_width),
+        max(1.0, self.height() - tmp_pen_width),
+    )
+    tmp_pen = QtGui.QPen(tmp_border, tmp_pen_width)
+    tmp_pen.setJoinStyle(QtCore.Qt.PenJoinStyle.RoundJoin)
+    tmp_painter.setPen(tmp_pen)
+    tmp_painter.setBrush(tmp_fill)
+    tmp_painter.drawRoundedRect(tmp_rectangle, 6.0, 6.0)
+
+    tmp_icon_x = round((self.width() - self._icon_size) * 0.5)
+    tmp_icon_y = round((self.height() - self._icon_size) * 0.5)
+    tmp_icon_rectangle = QtCore.QRectF(
+        float(tmp_icon_x),
+        float(tmp_icon_y),
+        float(self._icon_size),
+        float(self._icon_size),
+    )
+    tmp_icon_color = _icon_color_for_variant(self._palette, self._variant)
+    if not tmp_enabled:
+      tmp_painter.setOpacity(0.42)
+    self._drawer(tmp_painter, tmp_icon_rectangle, tmp_icon_color)
+    tmp_painter.end()
+
+
+def _make_icon_button(
+    parent: QtWidgets.QWidget,
+    drawer: _icons.IconDrawer,
+    tooltip: str,
+    palette: _theme.ThemePalette,
+    registry_list: list[tuple[_IconToolButton, _icons.IconDrawer, str]],
+    variant: str = "default",
+    icon_size: int = _ICON_SIZE,
+) -> _IconToolButton:
+  """Builds a uniform icon-only QToolButton and registers it for theming.
+
+  Args:
+    parent: Parent widget owning the button.
+    drawer: Vector icon callback.
+    tooltip: Operation label shown on hover and used as accessible name.
+    palette: Active theme palette.
+    registry_list: List collecting themed icon buttons for theme refreshes.
+    variant: Visual variant (default, primary, danger, or info).
+    icon_size: Logical icon side length in pixels.
+
+  Returns:
+    Configured icon-only _IconToolButton.
+  """
+  tmp_button = _IconToolButton(
+      parent, drawer, palette, variant=variant, icon_size=icon_size
+  )
+  tmp_button.setText("")
+  tmp_button.setToolTip(tooltip)
+  tmp_button.setAccessibleName(tooltip)
+  tmp_button.setFixedSize(CONTROL_HEIGHT, CONTROL_HEIGHT)
+  tmp_button.setIconSize(QtCore.QSize(icon_size, icon_size))
+  tmp_button.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+  tmp_button.setAutoRaise(False)
+  if variant != "default":
+    tmp_button.setProperty("variant", variant)
+  registry_list.append((tmp_button, drawer, variant))
+  return tmp_button
+
+
+def _refresh_icon_buttons(
+    registry_list: list[tuple[_IconToolButton, _icons.IconDrawer, str]],
+    palette: _theme.ThemePalette,
+) -> None:
+  """Repaints registered icon buttons when the color scheme changes.
+
+  Args:
+    registry_list: Registered (button, drawer, variant) tuples.
+    palette: Newly active theme palette.
+  """
+  for tmp_button, tmp_drawer, tmp_variant in registry_list:
+    tmp_button.set_icon_spec(tmp_drawer, palette, tmp_variant)
+
+
+def _configure_line_edit(
+    edit: QtWidgets.QLineEdit, readonly: bool = False
+) -> QtWidgets.QLineEdit:
+  """Applies uniform height metrics to a QLineEdit control.
+
+  Args:
+    edit: Line edit widget to configure.
+    readonly: Whether the field is read-only.
+
+  Returns:
+    Configured QLineEdit.
+  """
+  edit.setReadOnly(readonly)
+  edit.setFixedHeight(CONTROL_HEIGHT)
+  edit.resize(edit.width(), CONTROL_HEIGHT)
+  return edit
+
+
+def _make_location_row(
+    parent: QtWidgets.QWidget,
+    palette: _theme.ThemePalette,
+    registry_list: list[tuple[_IconToolButton, _icons.IconDrawer, str]],
+) -> tuple[QtWidgets.QHBoxLayout, QtWidgets.QLineEdit, _IconToolButton]:
+  """Builds a read-only path field paired with a Change location icon button.
+
+  Args:
+    parent: Parent widget owning the controls.
+    palette: Active theme palette.
+    registry_list: List collecting themed icon buttons.
+
+  Returns:
+    (layout, path_edit, folder_button).
+  """
+  tmp_layout = QtWidgets.QHBoxLayout()
+  tmp_layout.setContentsMargins(0, 0, 0, 0)
+  tmp_layout.setSpacing(6)
+  tmp_edit = _configure_line_edit(QtWidgets.QLineEdit(parent), readonly=True)
+  tmp_button = _make_icon_button(
+      parent,
+      _icons.draw_folder,
+      "Change location",
+      palette,
+      registry_list,
+  )
+  tmp_layout.addWidget(tmp_edit, 1)
+  tmp_layout.addWidget(tmp_button)
+  return tmp_layout, tmp_edit, tmp_button
+
+
+def _paint_chevron(
+    painter: QtGui.QPainter,
+    rect: QtCore.QRect,
+    palette: _theme.ThemePalette,
+    enabled: bool,
+    hovered: bool,
+    direction: str,
+    half_width: float = 3.2,
+    half_height: float = 1.6,
+) -> None:
+  """Paints an antialiased up or down vector chevron inside rect.
+
+  Args:
+    painter: Active QPainter on the target widget.
+    rect: Sub-control rectangle to center the chevron inside.
+    palette: Active ThemePalette providing text colors.
+    enabled: Whether the control is enabled.
+    hovered: Whether the pointer is hovering the control.
+    direction: Chevron direction, either up or down.
+    half_width: Horizontal half-span of the chevron legs in logical pixels.
+    half_height: Vertical half-span of the chevron legs in logical pixels.
+  """
+  if not rect.isValid() or rect.width() <= 0 or rect.height() <= 0:
+    return
+  tmp_color_token = (
+      palette.text_muted
+      if not enabled
+      else (palette.text_primary if hovered else palette.text_secondary)
+  )
+  tmp_painter_pen = QtGui.QPen(
+      _theme.parse_color(tmp_color_token),
+      1.6,
+      QtCore.Qt.PenStyle.SolidLine,
+      QtCore.Qt.PenCapStyle.RoundCap,
+      QtCore.Qt.PenJoinStyle.RoundJoin,
+  )
+  painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
+  painter.setPen(tmp_painter_pen)
+  tmp_cx = float(rect.center().x())
+  tmp_cy = float(rect.center().y())
+  tmp_dy = -half_height if direction == "up" else half_height
+  tmp_path = QtGui.QPainterPath()
+  tmp_path.moveTo(tmp_cx - half_width, tmp_cy - tmp_dy)
+  tmp_path.lineTo(tmp_cx, tmp_cy + tmp_dy)
+  tmp_path.lineTo(tmp_cx + half_width, tmp_cy - tmp_dy)
+  painter.drawPath(tmp_path)
+
+
+class ModernSpinBox(QtWidgets.QSpinBox):
+  """SpinBox with uniform control height and crisp vector chevrons."""
+
+  def __init__(
+      self,
+      parent: QtWidgets.QWidget | None = None,
+      palette: _theme.ThemePalette | None = None,
+  ) -> None:
+    """Initializes the modern spinbox with uniform height and theme palette.
+
+    Args:
+      parent: Optional parent widget.
+      palette: Optional initial ThemePalette.
+    """
+    super().__init__(parent)
+    self._palette = (
+        _theme.palette_for(_theme.detect_color_scheme())
+        if palette is None
+        else palette
+    )
+    """Active ThemePalette for painting chevrons."""
+    self._hovered = False
+    """Tracks pointer hover state over the spinbox."""
+    self.setFixedHeight(CONTROL_HEIGHT)
+
+  def apply_palette(self, palette: _theme.ThemePalette) -> None:
+    """Updates palette tokens and schedules a repaint.
+
+    Args:
+      palette: Newly active ThemePalette.
+    """
+    self._palette = palette
+    self.update()
+
+  def enterEvent(self, event: QtCore.QEvent) -> None:
+    """Marks spinbox hovered and repaints.
+
+    Args:
+      event: Qt enter event.
+    """
+    self._hovered = True
+    self.update()
+    super().enterEvent(event)
+
+  def leaveEvent(self, event: QtCore.QEvent) -> None:
+    """Clears hover highlight and repaints.
+
+    Args:
+      event: Qt leave event.
+    """
+    self._hovered = False
+    self.update()
+    super().leaveEvent(event)
+
+  def paintEvent(self, event: QtGui.QPaintEvent) -> None:
+    """Paints the styled frame/value and overlays crisp vector chevrons.
+
+    Args:
+      event: Qt paint event.
+    """
+    super().paintEvent(event)
+    tmp_option = QtWidgets.QStyleOptionSpinBox()
+    self.initStyleOption(tmp_option)
+    tmp_style = self.style()
+    if tmp_style is None:
+      return
+    tmp_up_rect = tmp_style.subControlRect(
+        QtWidgets.QStyle.ComplexControl.CC_SpinBox,
+        tmp_option,
+        QtWidgets.QStyle.SubControl.SC_SpinBoxUp,
+        self,
+    )
+    tmp_down_rect = tmp_style.subControlRect(
+        QtWidgets.QStyle.ComplexControl.CC_SpinBox,
+        tmp_option,
+        QtWidgets.QStyle.SubControl.SC_SpinBoxDown,
+        self,
+    )
+    tmp_painter = QtGui.QPainter(self)
+    _paint_chevron(
+        tmp_painter,
+        tmp_up_rect,
+        self._palette,
+        self.isEnabled(),
+        self._hovered,
+        "up",
+    )
+    _paint_chevron(
+        tmp_painter,
+        tmp_down_rect,
+        self._palette,
+        self.isEnabled(),
+        self._hovered,
+        "down",
+    )
+    tmp_painter.end()
+
+
+class ModernComboBox(QtWidgets.QComboBox):
+  """ComboBox with uniform control height, custom popup, and chevron."""
+
+  def __init__(
+      self,
+      parent: QtWidgets.QWidget | None = None,
+      palette: _theme.ThemePalette | None = None,
+  ) -> None:
+    """Initializes the modern combobox with themed popup item delegate.
+
+    Args:
+      parent: Optional parent widget.
+      palette: Optional initial ThemePalette.
+    """
+    super().__init__(parent)
+    self._palette = (
+        _theme.palette_for(_theme.detect_color_scheme())
+        if palette is None
+        else palette
+    )
+    """Active ThemePalette for painting the dropdown chevron."""
+    self._hovered = False
+    """Tracks pointer hover state over the combobox."""
+    self.setFixedHeight(CONTROL_HEIGHT)
+    self.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+    self.setItemDelegate(QtWidgets.QStyledItemDelegate(self))
+
+  def apply_palette(self, palette: _theme.ThemePalette) -> None:
+    """Updates palette tokens and schedules a repaint.
+
+    Args:
+      palette: Newly active ThemePalette.
+    """
+    self._palette = palette
+    self.update()
+
+  def enterEvent(self, event: QtCore.QEvent) -> None:
+    """Marks combobox hovered and repaints.
+
+    Args:
+      event: Qt enter event.
+    """
+    self._hovered = True
+    self.update()
+    super().enterEvent(event)
+
+  def leaveEvent(self, event: QtCore.QEvent) -> None:
+    """Clears hover highlight and repaints.
+
+    Args:
+      event: Qt leave event.
+    """
+    self._hovered = False
+    self.update()
+    super().leaveEvent(event)
+
+  def paintEvent(self, event: QtGui.QPaintEvent) -> None:
+    """Paints the styled selector and overlays a crisp vector down chevron.
+
+    Args:
+      event: Qt paint event.
+    """
+    super().paintEvent(event)
+    tmp_option = QtWidgets.QStyleOptionComboBox()
+    self.initStyleOption(tmp_option)
+    tmp_style = self.style()
+    if tmp_style is None:
+      return
+    tmp_arrow_rect = tmp_style.subControlRect(
+        QtWidgets.QStyle.ComplexControl.CC_ComboBox,
+        tmp_option,
+        QtWidgets.QStyle.SubControl.SC_ComboBoxArrow,
+        self,
+    )
+    tmp_painter = QtGui.QPainter(self)
+    _paint_chevron(
+        tmp_painter,
+        tmp_arrow_rect,
+        self._palette,
+        self.isEnabled(),
+        self._hovered,
+        "down",
+        half_width=3.8,
+        half_height=2.0,
+    )
+    tmp_painter.end()
+
 
 class ModernCheckBox(QtWidgets.QCheckBox):
   """Rounded-square vector checkbox styled with PyMOL+ theme tokens."""

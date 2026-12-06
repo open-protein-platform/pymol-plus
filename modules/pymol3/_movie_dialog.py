@@ -11,6 +11,7 @@ import threading
 import pymol.movie
 import pymol.Qt
 from pymol.Qt.utils import getSaveFileNameWithExt
+from pymol3 import _icons
 from pymol3 import _theme
 from pymol3 import _widgets
 from pymol3 import movie as pymol3_movie
@@ -56,7 +57,6 @@ class FormatSpec:
     button_label: Primary action button label when selected.
     uses_quality: Whether PyMOL's quality slider affects output.
     requires_even: Whether dimensions must be rounded to even pixels.
-    primary: Whether shown in the main format strip (vs. Advanced).
   """
 
   key: str
@@ -66,7 +66,6 @@ class FormatSpec:
   button_label: str
   uses_quality: bool
   requires_even: bool
-  primary: bool = True
 
 
 FORMAT_SPECS: tuple[FormatSpec, ...] = (
@@ -117,13 +116,12 @@ FORMAT_SPECS: tuple[FormatSpec, ...] = (
   ),
   FormatSpec(
     key="mpg",
-    label="MPEG 1 (.mpg)",
-    hint="Legacy MPEG-1 video",
+    label="MPEG 1",
+    hint="Legacy MPEG-1 video (.mpg)",
     file_filter="MPEG 1 movie file (*.mpg *.mpeg)",
     button_label="Export MPG",
     uses_quality=True,
     requires_even=False,
-    primary=False,
   ),
 )
 """All supported export formats in UI order."""
@@ -146,7 +144,7 @@ def _round_even(value: float, minimum: int = 2) -> int:
     minimum: Lowest allowed even dimension.
 
   Returns:
-    Even integer >= minimum.
+    Even integer greater than or equal to minimum.
   """
   return max(minimum, int(round(value / 2.0)) * 2)
 
@@ -159,7 +157,7 @@ def _floor_even(value: int, minimum: int = 2) -> int:
     minimum: Lowest allowed even dimension.
 
   Returns:
-    Even integer <= value (clamped to >= minimum).
+    Even integer less than or equal to value and at least minimum.
   """
   return max(minimum, (int(value) // 2) * 2)
 
@@ -211,6 +209,10 @@ class MovieExportDialog(QtWidgets.QDialog):
     """Active Dark/Light color scheme identifier."""
     self._palette = _theme.palette_for(self._scheme)
     """Active ThemePalette tokens."""
+    self._icon_buttons: list[
+        tuple[_widgets._IconToolButton, _icons.IconDrawer, str]
+    ] = []
+    """Registered vector icon buttons inside this dialog."""
     self._tooltip_popup = _widgets._ModernToolTip(
         self, palette=self._palette
     )
@@ -234,6 +236,8 @@ class MovieExportDialog(QtWidgets.QDialog):
     self._download_timer.timeout.connect(self._poll_download)
     self._export_after_download = False
     """Whether to immediately open Save As when the active download ends."""
+    self._openh264_error_message = ""
+    """Latest inline OpenH264 download error string shown in status label."""
 
     tmp_vp_w, tmp_vp_h = self._safe_viewport()
     self._aspect_ratio = float(tmp_vp_w) / float(max(1, tmp_vp_h))
@@ -241,7 +245,7 @@ class MovieExportDialog(QtWidgets.QDialog):
 
     self.setObjectName("pymol3_movie_export_dialog")
     self.setWindowTitle("Export Movie")
-    self.setMinimumWidth(460)
+    self.setMinimumWidth(560)
 
     self.format_buttons: dict[str, QtWidgets.QPushButton] = {}
     """Exclusive format pill buttons keyed by format key."""
@@ -259,7 +263,7 @@ class MovieExportDialog(QtWidgets.QDialog):
     """Reads PyMOL's viewport size with a sensible fallback.
 
     Returns:
-      (width, height) in pixels.
+      Width and height tuple in pixels.
     """
     try:
       tmp_width, tmp_height = self._cmd.get_viewport()
@@ -286,7 +290,7 @@ class MovieExportDialog(QtWidgets.QDialog):
     """Builds a concise frame count and duration suffix for the format card.
 
     Returns:
-      Summary text such as 30 frames (1.0 s) or Current view.
+      Summary text such as 30 frames (1.0 s) or Current view (1 frame).
     """
     try:
       tmp_frames = int(self._cmd.count_frames())
@@ -302,6 +306,44 @@ class MovieExportDialog(QtWidgets.QDialog):
       tmp_fps = 30.0
     tmp_seconds = tmp_frames / tmp_fps
     return f"{tmp_frames} frames ({tmp_seconds:.1f} s)"
+
+  def _initial_destination_dir(self) -> str:
+    """Resolves the initial destination folder shown in the dialog.
+
+    Returns:
+      Absolute or normalized folder path string.
+    """
+    tmp_dir = getattr(self._parent_window, "initialdir", "") or ""
+    if tmp_dir and os.path.isdir(tmp_dir):
+      return os.path.abspath(tmp_dir)
+    if tmp_dir:
+      return tmp_dir
+    return os.getcwd()
+
+  def destination_dir(self) -> str:
+    """Returns the currently selected destination folder path.
+
+    Returns:
+      Folder path string from destination_edit.
+    """
+    tmp_text = self.destination_edit.text().strip()
+    return tmp_text or os.getcwd()
+
+  def _set_destination_dir(self, folder_path: str) -> None:
+    """Updates destination_edit and parent.initialdir to folder_path.
+
+    Args:
+      folder_path: Chosen destination directory path.
+    """
+    if not folder_path:
+      return
+    tmp_normalized = os.path.normpath(folder_path)
+    self.destination_edit.setText(tmp_normalized)
+    self.destination_edit.setToolTip(tmp_normalized)
+    if self._parent_window is not None and hasattr(
+        self._parent_window, "initialdir"
+    ):
+      self._parent_window.initialdir = tmp_normalized
 
   def _make_section_label(self, text: str) -> QtWidgets.QLabel:
     """Creates an uppercase muted section heading label.
@@ -335,7 +377,7 @@ class MovieExportDialog(QtWidgets.QDialog):
     return tmp_button
 
   def _build_ui(self) -> None:
-    """Constructs all cards, controls, inline OpenH264 banner, and footer."""
+    """Constructs all cards in a constant, jump-free layout."""
     tmp_root = QtWidgets.QVBoxLayout(self)
     tmp_root.setContentsMargins(16, 16, 16, 16)
     tmp_root.setSpacing(12)
@@ -343,13 +385,16 @@ class MovieExportDialog(QtWidgets.QDialog):
     tmp_root.addWidget(self._make_section_label("FORMAT"))
     self._build_format_card(tmp_root)
     self._build_openh264_card(tmp_root)
-    tmp_root.addWidget(self._make_section_label("RESOLUTION & RENDERING"))
+    tmp_root.addWidget(
+        self._make_section_label("RESOLUTION, RENDERING & ENCODER")
+    )
     self._build_settings_card(tmp_root)
-    self._build_advanced_section(tmp_root)
+    tmp_root.addWidget(self._make_section_label("DESTINATION"))
+    self._build_destination_card(tmp_root)
     self._build_footer(tmp_root)
 
   def _build_format_card(self, parent_layout: QtWidgets.QVBoxLayout) -> None:
-    """Builds the primary format pill-chip strip and live summary subtitle.
+    """Builds the format pill-chip strip and live summary subtitle.
 
     Args:
       parent_layout: Parent vertical box layout.
@@ -361,16 +406,15 @@ class MovieExportDialog(QtWidgets.QDialog):
     tmp_layout.setSpacing(8)
 
     self._format_group = QtWidgets.QButtonGroup(self)
-    """Exclusive button group across primary and Advanced formats."""
+    """Exclusive button group across all export formats."""
     self._format_group.setExclusive(True)
 
     tmp_row = QtWidgets.QHBoxLayout()
     tmp_row.setSpacing(6)
     for tmp_spec in FORMAT_SPECS:
-      if not tmp_spec.primary:
-        continue
       tmp_button = self._make_chip_button(tmp_spec.label, checkable=True)
       tmp_button.setProperty("format_key", tmp_spec.key)
+      tmp_button.setToolTip(tmp_spec.hint)
       self._format_group.addButton(tmp_button)
       self.format_buttons[tmp_spec.key] = tmp_button
       tmp_row.addWidget(tmp_button)
@@ -389,7 +433,7 @@ class MovieExportDialog(QtWidgets.QDialog):
   def _build_openh264_card(
       self, parent_layout: QtWidgets.QVBoxLayout
   ) -> None:
-    """Builds the inline Cisco OpenH264 card (hidden unless needed).
+    """Builds the constant-layout inline Cisco OpenH264 card.
 
     Args:
       parent_layout: Parent vertical box layout.
@@ -398,20 +442,24 @@ class MovieExportDialog(QtWidgets.QDialog):
     """Inline Cisco OpenH264 opt-in, download progress, and fallback card."""
     self.openh264_card.setObjectName("movie_openh264_card")
     self.openh264_card.setProperty("highlighted", "false")
+    self.openh264_card.setProperty("inactive", "false")
     tmp_layout = QtWidgets.QVBoxLayout(self.openh264_card)
     tmp_layout.setContentsMargins(12, 10, 12, 10)
     tmp_layout.setSpacing(8)
 
     tmp_top = QtWidgets.QHBoxLayout()
     tmp_top.setSpacing(8)
-    tmp_title = QtWidgets.QLabel("Cisco OpenH264", self.openh264_card)
-    tmp_title_font = tmp_title.font()
+    self.openh264_title_label = QtWidgets.QLabel(
+        "Cisco OpenH264", self.openh264_card
+    )
+    """Title label inside the OpenH264 card."""
+    tmp_title_font = self.openh264_title_label.font()
     tmp_title_font.setWeight(QtGui.QFont.Weight.DemiBold)
-    tmp_title.setFont(tmp_title_font)
-    tmp_top.addWidget(tmp_title)
+    self.openh264_title_label.setFont(tmp_title_font)
+    tmp_top.addWidget(self.openh264_title_label)
 
     self.openh264_status_badge = QtWidgets.QLabel("", self.openh264_card)
-    """Status pill showing whether OpenH264 is ready or needs download."""
+    """Status pill showing whether OpenH264 is ready, needed, or inactive."""
     tmp_top.addWidget(self.openh264_status_badge)
     tmp_top.addStretch(1)
 
@@ -424,17 +472,15 @@ class MovieExportDialog(QtWidgets.QDialog):
     tmp_top.addWidget(self.openh264_switch)
     tmp_layout.addLayout(tmp_top)
 
-    tmp_desc = QtWidgets.QLabel(
-        "Needed for H.264 MP4/MOV (~1 MB, free from Cisco; patent-covered).",
-        self.openh264_card,
-    )
-    tmp_desc.setProperty("role", "muted")
-    tmp_desc.setWordWrap(True)
-    tmp_layout.addWidget(tmp_desc)
+    self.openh264_desc_label = QtWidgets.QLabel("", self.openh264_card)
+    """Explanatory description showing why OpenH264 is active or inactive."""
+    self.openh264_desc_label.setProperty("role", "muted")
+    self.openh264_desc_label.setWordWrap(True)
+    tmp_layout.addWidget(self.openh264_desc_label)
 
-    # Inline action row shown when Export MP4/MOV needs user action.
+    # Always-visible inline action row using enable/disable states.
     self.openh264_action_row = QtWidgets.QWidget(self.openh264_card)
-    """Inline action buttons replacing modal OpenH264 prompt popups."""
+    """Always-visible action bar replacing modal OpenH264 prompt popups."""
     tmp_actions = QtWidgets.QHBoxLayout(self.openh264_action_row)
     tmp_actions.setContentsMargins(0, 2, 0, 0)
     tmp_actions.setSpacing(8)
@@ -469,61 +515,49 @@ class MovieExportDialog(QtWidgets.QDialog):
     self.switch_gif_button.clicked.connect(
         lambda: self._switch_format("gif")
     )
-    tmp_actions.addWidget(self.download_export_button)
-    tmp_actions.addWidget(self.switch_webm_button)
-    tmp_actions.addWidget(self.switch_gif_button)
-    tmp_actions.addStretch(1)
-    self.openh264_action_row.hide()
-    tmp_layout.addWidget(self.openh264_action_row)
-
-    # Inline progress row shown while downloading from Cisco.
-    self.download_row = QtWidgets.QWidget(self.openh264_card)
-    """Inline pill progress bar and cancel button during download."""
-    tmp_dl = QtWidgets.QHBoxLayout(self.download_row)
-    tmp_dl.setContentsMargins(0, 2, 0, 0)
-    tmp_dl.setSpacing(8)
-    self.download_progress_bar = QtWidgets.QProgressBar(self.download_row)
-    """Pill progress bar showing Cisco OpenH264 download progress."""
-    self.download_progress_bar.setTextVisible(False)
-    self.download_status_label = QtWidgets.QLabel(
-        "Downloading...", self.download_row
-    )
-    """Short status label next to the download progress bar."""
-    self.download_status_label.setProperty("role", "muted")
     self.download_cancel_button = QtWidgets.QPushButton(
-        "Cancel", self.download_row
+        "Cancel download", self.openh264_action_row
     )
     """Aborts an active OpenH264 download."""
     self.download_cancel_button.setCursor(
         QtCore.Qt.CursorShape.PointingHandCursor
     )
     self.download_cancel_button.clicked.connect(self._cancel_download)
+    tmp_actions.addWidget(self.download_export_button)
+    tmp_actions.addWidget(self.switch_webm_button)
+    tmp_actions.addWidget(self.switch_gif_button)
+    tmp_actions.addStretch(1)
+    tmp_actions.addWidget(self.download_cancel_button)
+    tmp_layout.addWidget(self.openh264_action_row)
+
+    # Always-visible inline progress bar and status label.
+    self.download_row = QtWidgets.QWidget(self.openh264_card)
+    """Always-visible progress track and status text for OpenH264."""
+    tmp_dl = QtWidgets.QHBoxLayout(self.download_row)
+    tmp_dl.setContentsMargins(0, 2, 0, 0)
+    tmp_dl.setSpacing(10)
+    self.download_progress_bar = QtWidgets.QProgressBar(self.download_row)
+    """Pill progress bar showing Cisco OpenH264 download progress."""
+    self.download_progress_bar.setTextVisible(False)
+    self.download_progress_bar.setRange(0, 100)
+    self.download_progress_bar.setValue(0)
+    self.download_status_label = QtWidgets.QLabel(
+        "Not downloaded", self.download_row
+    )
+    """Short status or error text beside the OpenH264 progress bar."""
+    self.download_status_label.setObjectName("movie_download_status")
+    self.download_status_label.setProperty("role", "muted")
+    self.download_status_label.setProperty("state", "idle")
     tmp_dl.addWidget(self.download_progress_bar, 1)
     tmp_dl.addWidget(self.download_status_label)
-    tmp_dl.addWidget(self.download_cancel_button)
-    self.download_row.hide()
     tmp_layout.addWidget(self.download_row)
-
-    # Inline error banner when download fails.
-    self.error_banner = QtWidgets.QFrame(self.openh264_card)
-    """Inline error notice shown when Cisco download fails."""
-    self.error_banner.setProperty("role", "notice")
-    tmp_error_layout = QtWidgets.QHBoxLayout(self.error_banner)
-    tmp_error_layout.setContentsMargins(10, 6, 10, 6)
-    self.error_label = QtWidgets.QLabel("", self.error_banner)
-    """Error message text inside error_banner."""
-    self.error_label.setProperty("role", "notice_text")
-    self.error_label.setWordWrap(True)
-    tmp_error_layout.addWidget(self.error_label, 1)
-    self.error_banner.hide()
-    tmp_layout.addWidget(self.error_banner)
 
     parent_layout.addWidget(self.openh264_card)
 
   def _build_settings_card(
       self, parent_layout: QtWidgets.QVBoxLayout
   ) -> None:
-    """Builds resolution presets, dimension inputs, Draw/Ray, and quality.
+    """Builds resolution presets, size, render, quality, and encoder rows.
 
     Args:
       parent_layout: Parent vertical box layout.
@@ -552,19 +586,21 @@ class MovieExportDialog(QtWidgets.QDialog):
     tmp_presets.addStretch(1)
     tmp_layout.addLayout(tmp_presets)
 
-    # Dimensions + Keep ratio row
+    # Dimensions + Keep ratio row using ModernSpinBox
     tmp_dims = QtWidgets.QHBoxLayout()
     tmp_dims.setSpacing(8)
-    self.width_spin = QtWidgets.QSpinBox(tmp_card)
+    self.width_spin = _widgets.ModernSpinBox(tmp_card, palette=self._palette)
     """Movie width in pixels."""
     self.width_spin.setRange(16, 9999)
     self.width_spin.setSingleStep(2)
+    self.width_spin.setMinimumWidth(92)
     self.width_spin.valueChanged.connect(self._on_width_changed)
 
-    self.height_spin = QtWidgets.QSpinBox(tmp_card)
+    self.height_spin = _widgets.ModernSpinBox(tmp_card, palette=self._palette)
     """Movie height in pixels."""
     self.height_spin.setRange(16, 9999)
     self.height_spin.setSingleStep(2)
+    self.height_spin.setMinimumWidth(92)
     self.height_spin.valueChanged.connect(self._on_height_changed)
 
     tmp_times = QtWidgets.QLabel("x", tmp_card)
@@ -605,13 +641,14 @@ class MovieExportDialog(QtWidgets.QDialog):
     tmp_render_row.addStretch(1)
     tmp_layout.addLayout(tmp_render_row)
 
-    # Quality slider row (hidden for PNG/GIF/convert)
+    # Always-visible Quality slider row (enabled/disabled by format)
     self.quality_row = QtWidgets.QWidget(tmp_card)
-    """Quality slider container hidden for lossless/GIF formats."""
+    """Quality slider container enabled when the format supports quality."""
     tmp_qual = QtWidgets.QHBoxLayout(self.quality_row)
     tmp_qual.setContentsMargins(0, 0, 0, 0)
     tmp_qual.setSpacing(10)
-    tmp_qual.addWidget(QtWidgets.QLabel("Quality", self.quality_row))
+    self.quality_label = QtWidgets.QLabel("Quality", self.quality_row)
+    """Quality label paired with quality_slider."""
     self.quality_slider = QtWidgets.QSlider(
         QtCore.Qt.Orientation.Horizontal, self.quality_row
     )
@@ -623,67 +660,66 @@ class MovieExportDialog(QtWidgets.QDialog):
     self.quality_slider.valueChanged.connect(
         lambda val: self.quality_value_label.setText(f"{val}%")
     )
+    tmp_qual.addWidget(self.quality_label)
     tmp_qual.addWidget(self.quality_slider, 1)
     tmp_qual.addWidget(self.quality_value_label)
     tmp_layout.addWidget(self.quality_row)
 
-    parent_layout.addWidget(tmp_card)
-
-  def _build_advanced_section(
-      self, parent_layout: QtWidgets.QVBoxLayout
-  ) -> None:
-    """Builds the collapsible Advanced disclosure row for encoders and MPG.
-
-    Args:
-      parent_layout: Parent vertical box layout.
-    """
-    self.advanced_toggle = QtWidgets.QToolButton(self)
-    """Collapsible header button showing active encoder summary."""
-    self.advanced_toggle.setObjectName("movie_advanced_toggle")
-    self.advanced_toggle.setCheckable(True)
-    self.advanced_toggle.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
-    self.advanced_toggle.toggled.connect(self._on_advanced_toggled)
-    parent_layout.addWidget(self.advanced_toggle)
-
-    self.advanced_card = QtWidgets.QFrame(self)
-    """Collapsible card holding raw encoder choice and legacy MPEG-1."""
-    self.advanced_card.setProperty("role", "card")
-    tmp_layout = QtWidgets.QVBoxLayout(self.advanced_card)
-    tmp_layout.setContentsMargins(12, 10, 12, 10)
-    tmp_layout.setSpacing(8)
-
+    # Always-visible modern Encoder dropdown row
     tmp_enc_row = QtWidgets.QHBoxLayout()
     tmp_enc_row.setSpacing(8)
-    tmp_enc_row.addWidget(QtWidgets.QLabel("Encoder", self.advanced_card))
-    self.encoder_combo = QtWidgets.QComboBox(self.advanced_card)
+    tmp_enc_row.addWidget(QtWidgets.QLabel("Encoder", tmp_card))
+    self.encoder_combo = _widgets.ModernComboBox(
+        tmp_card, palette=self._palette
+    )
     """Underlying encoder backend selector."""
+    self.encoder_combo.setMinimumWidth(148)
     for tmp_enc in _ENCODER_ORDER:
       self.encoder_combo.addItem(tmp_enc)
     self.encoder_combo.currentTextChanged.connect(self._on_encoder_changed)
     tmp_enc_row.addWidget(self.encoder_combo)
-    self.encoder_status_badge = QtWidgets.QLabel("", self.advanced_card)
+    self.encoder_status_badge = QtWidgets.QLabel("", tmp_card)
     """Badge showing whether the selected encoder uses bundled or system bin."""
     tmp_enc_row.addWidget(self.encoder_status_badge)
     tmp_enc_row.addStretch(1)
     tmp_layout.addLayout(tmp_enc_row)
 
-    tmp_extra_row = QtWidgets.QHBoxLayout()
-    tmp_extra_row.setSpacing(8)
-    tmp_extra_row.addWidget(
-        QtWidgets.QLabel("More formats", self.advanced_card)
-    )
-    tmp_mpg = self._make_chip_button(
-        _FORMAT_BY_KEY["mpg"].label, checkable=True
-    )
-    tmp_mpg.setProperty("format_key", "mpg")
-    self._format_group.addButton(tmp_mpg)
-    self.format_buttons["mpg"] = tmp_mpg
-    tmp_extra_row.addWidget(tmp_mpg)
-    tmp_extra_row.addStretch(1)
-    tmp_layout.addLayout(tmp_extra_row)
+    parent_layout.addWidget(tmp_card)
 
-    self.advanced_card.hide()
-    parent_layout.addWidget(self.advanced_card)
+  def _build_destination_card(
+      self, parent_layout: QtWidgets.QVBoxLayout
+  ) -> None:
+    """Builds the Destination folder card with Browse and Open Folder buttons.
+
+    Args:
+      parent_layout: Parent vertical box layout.
+    """
+    tmp_card = QtWidgets.QFrame(self)
+    tmp_card.setProperty("role", "card")
+    tmp_layout = QtWidgets.QVBoxLayout(tmp_card)
+    tmp_layout.setContentsMargins(12, 10, 12, 10)
+    tmp_layout.setSpacing(6)
+
+    tmp_row, self.destination_edit, self.browse_folder_button = (
+        _widgets._make_location_row(tmp_card, self._palette, self._icon_buttons)
+    )
+    """Read-only destination path field and Browse folder button."""
+    self.browse_folder_button.setToolTip("Browse destination folder")
+    self.browse_folder_button.setAccessibleName("Browse destination folder")
+    self.browse_folder_button.clicked.connect(self._browse_destination_folder)
+
+    self.open_folder_button = _widgets._make_icon_button(
+        tmp_card,
+        _icons.draw_external_link,
+        "Open destination folder",
+        self._palette,
+        self._icon_buttons,
+    )
+    """Opens the active destination folder in the OS file manager."""
+    self.open_folder_button.clicked.connect(self._open_destination_folder)
+    tmp_row.addWidget(self.open_folder_button)
+    tmp_layout.addLayout(tmp_row)
+    parent_layout.addWidget(tmp_card)
 
   def _build_footer(self, parent_layout: QtWidgets.QVBoxLayout) -> None:
     """Builds the bottom Cancel and dynamic primary Export buttons.
@@ -712,7 +748,7 @@ class MovieExportDialog(QtWidgets.QDialog):
     parent_layout.addLayout(tmp_footer)
 
   def _initialize_state(self, preselect: str | None) -> None:
-    """Initializes encoder, format, viewport dimensions, render, and quality.
+    """Initializes encoder, format, destination, viewport, render, quality.
 
     Args:
       preselect: Optional preselected format key (png or mov).
@@ -738,6 +774,7 @@ class MovieExportDialog(QtWidgets.QDialog):
     else:
       tmp_initial_fmt = "gif"
 
+    self._set_destination_dir(self._initial_destination_dir())
     self._switch_format(tmp_initial_fmt)
 
     tmp_quality = self._safe_setting_int("movie_quality", 90)
@@ -749,8 +786,8 @@ class MovieExportDialog(QtWidgets.QDialog):
 
     self._apply_viewport_preset()
     self._refresh_encoder_ui()
+    self._refresh_encoder_badge()
     self._refresh_openh264_card()
-    self._refresh_advanced_toggle_text()
 
   def selected_format(self) -> str:
     """Returns the currently selected format key.
@@ -788,13 +825,13 @@ class MovieExportDialog(QtWidgets.QDialog):
       self._sync_format_ui()
 
   def _sync_format_ui(self) -> None:
-    """Updates subtitle, export CTA text, quality visibility, and OpenH264."""
+    """Updates subtitle, export CTA text, quality enabled state, OpenH264."""
     tmp_spec = _FORMAT_BY_KEY[self.selected_format()]
     tmp_summary = self._movie_summary_suffix()
     self.format_subtitle_label.setText(f"{tmp_spec.hint} · {tmp_summary}")
     self.export_button.setText(tmp_spec.button_label)
     tmp_enc = self.encoder_combo.currentText()
-    self.quality_row.setVisible(tmp_spec.uses_quality and tmp_enc != "convert")
+    self.quality_row.setEnabled(tmp_spec.uses_quality and tmp_enc != "convert")
     self._refresh_openh264_card()
 
   def _apply_viewport_preset(self) -> None:
@@ -881,18 +918,8 @@ class MovieExportDialog(QtWidgets.QDialog):
     self.width_spin.setValue(max(16, min(9999, tmp_new_w)))
     self.width_spin.blockSignals(False)
 
-  def _on_advanced_toggled(self, expanded: bool) -> None:
-    """Shows or hides the Advanced encoder and MPEG-1 card.
-
-    Args:
-      expanded: True when Advanced is expanded.
-    """
-    self.advanced_card.setVisible(expanded)
-    self._refresh_advanced_toggle_text()
-
-  def _refresh_advanced_toggle_text(self) -> None:
-    """Updates the disclosure arrow and active encoder label."""
-    tmp_arrow = "▾" if self.advanced_toggle.isChecked() else "▸"
+  def _refresh_encoder_badge(self) -> None:
+    """Updates the status badge beside the encoder dropdown."""
     tmp_enc = self.encoder_combo.currentText()
     if tmp_enc == "ffmpeg":
       tmp_first = pymol.movie.find_exe("ffmpeg")
@@ -908,25 +935,22 @@ class MovieExportDialog(QtWidgets.QDialog):
         tmp_source = "bundled"
       else:
         tmp_source = "missing"
-      tmp_desc = f"ffmpeg ({tmp_source})"
       self.encoder_status_badge.setText(tmp_source.capitalize())
       tmp_variant = "accent" if tmp_source != "missing" else "danger"
     else:
       tmp_ok = _has_encoder_exe(tmp_enc)
-      tmp_desc = tmp_enc
       self.encoder_status_badge.setText("Found" if tmp_ok else "Missing")
       tmp_variant = "accent" if tmp_ok else "danger"
-    self.advanced_toggle.setText(f"{tmp_arrow} Advanced · Encoder: {tmp_desc}")
     self._set_widget_property(self.encoder_status_badge, "badge", tmp_variant)
 
   def _on_encoder_changed(self, _text: str) -> None:
-    """Updates enabled formats and OpenH264 visibility for the chosen encoder.
+    """Updates enabled formats and OpenH264 state for the chosen encoder.
 
     Args:
       _text: Newly selected encoder name (unused).
     """
     self._refresh_encoder_ui()
-    self._refresh_advanced_toggle_text()
+    self._refresh_encoder_badge()
     self._sync_format_ui()
 
   def _refresh_encoder_ui(self) -> None:
@@ -962,7 +986,7 @@ class MovieExportDialog(QtWidgets.QDialog):
     widget.update()
 
   def _set_openh264_highlighted(self, highlighted: bool) -> None:
-    """Highlights the inline OpenH264 card and toggles its action buttons.
+    """Highlights the inline OpenH264 card when prompting the user inline.
 
     Args:
       highlighted: True when prompting the user inline for OpenH264 action.
@@ -972,24 +996,81 @@ class MovieExportDialog(QtWidgets.QDialog):
       "highlighted",
       "true" if highlighted else "false",
     )
-    self.openh264_action_row.setVisible(highlighted)
+
+  def _set_download_status(self, text: str, state: str = "idle") -> None:
+    """Updates the steady OpenH264 download status text and state styling.
+
+    Args:
+      text: Short status text to show beside the progress bar.
+      state: Semantic state (idle, active, ready, error).
+    """
+    self.download_status_label.setText(text)
+    self._set_widget_property(self.download_status_label, "state", state)
+
+  def _is_downloading(self) -> bool:
+    """Returns True while an OpenH264 background download is active.
+
+    Returns:
+      True when the download worker thread is alive.
+    """
+    return (
+        self._download_thread is not None and self._download_thread.is_alive()
+    )
 
   def _refresh_openh264_card(self) -> None:
-    """Shows/hides the inline Cisco OpenH264 card and syncs its badge."""
+    """Updates steady enabled/disabled states and labels in OpenH264 card."""
     tmp_enc = self.encoder_combo.currentText()
-    tmp_fmt = self.selected_format()
+    tmp_spec = _FORMAT_BY_KEY[self.selected_format()]
     tmp_first = pymol.movie.find_exe("ffmpeg")
     tmp_bundled = pymol3_movie.bundled_ffmpeg_path()
     tmp_needed = (
       tmp_enc == "ffmpeg"
-      and tmp_fmt in ("mp4", "mov")
+      and tmp_spec.key in ("mp4", "mov")
       and pymol3_movie.needs_openh264_option(tmp_first, tmp_bundled)
     )
-    self.openh264_card.setVisible(tmp_needed)
+    tmp_downloading = self._is_downloading()
+
+    self._set_widget_property(
+      self.openh264_card, "inactive", "false" if tmp_needed else "true"
+    )
+    self.openh264_title_label.setEnabled(tmp_needed)
+    self.openh264_desc_label.setEnabled(tmp_needed)
+    self.openh264_switch.setEnabled(tmp_needed and not tmp_downloading)
+    self.download_progress_bar.setEnabled(tmp_downloading)
+    self.download_cancel_button.setEnabled(tmp_downloading)
+    self.export_button.setEnabled(not tmp_downloading)
+
     if not tmp_needed:
       self._set_openh264_highlighted(False)
+      self.openh264_switch.blockSignals(True)
+      self.openh264_switch.setChecked(False)
+      self.openh264_switch.blockSignals(False)
+      self.openh264_status_badge.setText("Not needed")
+      self._set_widget_property(self.openh264_status_badge, "badge", "muted")
+      if tmp_enc != "ffmpeg":
+        self.openh264_desc_label.setText(
+            f"Only used when Encoder is set to ffmpeg (current: {tmp_enc})."
+        )
+      elif tmp_spec.key in ("mp4", "mov"):
+        self.openh264_desc_label.setText(
+            "System H.264 encoder is available; no download required."
+        )
+      else:
+        self.openh264_desc_label.setText(
+            f"Not needed for {tmp_spec.label}."
+        )
+      self.download_export_button.setEnabled(False)
+      self.switch_webm_button.setEnabled(False)
+      self.switch_gif_button.setEnabled(False)
+      self.download_progress_bar.setRange(0, 100)
+      self.download_progress_bar.setValue(0)
+      if not self._openh264_error_message:
+        self._set_download_status("Inactive", "idle")
       return
 
+    self.openh264_desc_label.setText(
+        "Needed for H.264 MP4/MOV (~1 MB, free from Cisco; patent-covered)."
+    )
     tmp_pref = pymol3_movie.openh264_preference()
     self.openh264_switch.blockSignals(True)
     self.openh264_switch.setChecked(tmp_pref is True)
@@ -998,16 +1079,34 @@ class MovieExportDialog(QtWidgets.QDialog):
     tmp_ready = (
         pymol3_movie.select_h264_encoder(tmp_first, tmp_bundled) is not None
     )
+    self.download_export_button.setEnabled(
+        not tmp_ready and not tmp_downloading
+    )
+    self.switch_webm_button.setEnabled(not tmp_downloading)
+    self.switch_gif_button.setEnabled(not tmp_downloading)
+
     if tmp_ready:
       self.openh264_status_badge.setText("Ready")
       self._set_widget_property(self.openh264_status_badge, "badge", "accent")
       self._set_openh264_highlighted(False)
+      if not tmp_downloading:
+        self.download_progress_bar.setRange(0, 100)
+        self.download_progress_bar.setValue(100)
+        self._set_download_status("Ready", "ready")
     elif tmp_pref is False:
       self.openh264_status_badge.setText("Disabled")
       self._set_widget_property(self.openh264_status_badge, "badge", "muted")
+      if not tmp_downloading and not self._openh264_error_message:
+        self.download_progress_bar.setRange(0, 100)
+        self.download_progress_bar.setValue(0)
+        self._set_download_status("Not downloaded", "idle")
     else:
       self.openh264_status_badge.setText("~1 MB download")
       self._set_widget_property(self.openh264_status_badge, "badge", "info")
+      if not tmp_downloading and not self._openh264_error_message:
+        self.download_progress_bar.setRange(0, 100)
+        self.download_progress_bar.setValue(0)
+        self._set_download_status("Not downloaded", "idle")
 
   def _on_openh264_switch_clicked(self, checked: bool) -> None:
     """Handles clicks on the Cisco OpenH264 ToggleSwitch.
@@ -1015,7 +1114,7 @@ class MovieExportDialog(QtWidgets.QDialog):
     Args:
       checked: True if toggled on; False if toggled off.
     """
-    self.error_banner.hide()
+    self._openh264_error_message = ""
     if not checked:
       self._cancel_download()
       pymol3_movie.disable_openh264()
@@ -1040,20 +1139,14 @@ class MovieExportDialog(QtWidgets.QDialog):
     Args:
       export_after: Whether to open Save As once the download finishes.
     """
-    if self._download_thread is not None and self._download_thread.is_alive():
+    if self._is_downloading():
       self._export_after_download = self._export_after_download or export_after
       return
 
     self._export_after_download = export_after
+    self._openh264_error_message = ""
     self._cancel_event = threading.Event()
     tmp_cancel = self._cancel_event
-    self.error_banner.hide()
-    self.openh264_action_row.hide()
-    self.download_progress_bar.setRange(0, 0)
-    self.download_status_label.setText("Downloading...")
-    self.download_row.show()
-    self.export_button.setEnabled(False)
-    self.openh264_switch.setEnabled(False)
 
     with self._download_lock:
       self._download_state = {
@@ -1094,6 +1187,9 @@ class MovieExportDialog(QtWidgets.QDialog):
 
     self._download_thread = threading.Thread(target=_worker, daemon=True)
     self._download_thread.start()
+    self.download_progress_bar.setRange(0, 0)
+    self._set_download_status("Downloading...", "active")
+    self._refresh_openh264_card()
     self._download_timer.start()
 
   def _cancel_download(self) -> None:
@@ -1105,9 +1201,6 @@ class MovieExportDialog(QtWidgets.QDialog):
       self._download_thread.join(timeout=1.0)
     self._download_thread = None
     self._export_after_download = False
-    self.download_row.hide()
-    self.export_button.setEnabled(True)
-    self.openh264_switch.setEnabled(True)
     self._refresh_openh264_card()
 
   def _poll_download(self) -> None:
@@ -1122,7 +1215,7 @@ class MovieExportDialog(QtWidgets.QDialog):
       self.download_progress_bar.setRange(0, tmp_total)
       self.download_progress_bar.setValue(min(tmp_bytes, tmp_total))
       tmp_pct = int(round((min(tmp_bytes, tmp_total) / tmp_total) * 100))
-      self.download_status_label.setText(f"{tmp_pct}%")
+      self._set_download_status(f"{tmp_pct}%", "active")
     else:
       self.download_progress_bar.setRange(0, 0)
 
@@ -1131,9 +1224,6 @@ class MovieExportDialog(QtWidgets.QDialog):
 
     self._download_timer.stop()
     self._download_thread = None
-    self.download_row.hide()
-    self.export_button.setEnabled(True)
-    self.openh264_switch.setEnabled(True)
 
     if self._cancel_event is not None and self._cancel_event.is_set():
       self._refresh_openh264_card()
@@ -1142,15 +1232,37 @@ class MovieExportDialog(QtWidgets.QDialog):
     if tmp_error is not None:
       self._export_after_download = False
       pymol3_movie.disable_openh264()
-      self.error_label.setText(f"Could not download OpenH264: {tmp_error}")
-      self.error_banner.show()
+      self._openh264_error_message = (
+          f"Could not download OpenH264: {tmp_error}"
+      )
+      self.download_progress_bar.setRange(0, 100)
+      self.download_progress_bar.setValue(0)
+      self._set_download_status(self._openh264_error_message, "error")
       self._refresh_openh264_card()
       return
 
+    self._openh264_error_message = ""
     self._refresh_openh264_card()
     if self._export_after_download:
       self._export_after_download = False
       self._open_save_dialog_and_export()
+
+  def _browse_destination_folder(self) -> None:
+    """Lets the user pick a destination directory for exported files."""
+    tmp_chosen = QtWidgets.QFileDialog.getExistingDirectory(
+        self, "Choose Destination Folder", self.destination_dir()
+    )
+    if tmp_chosen:
+      self._set_destination_dir(tmp_chosen)
+
+  def _open_destination_folder(self) -> None:
+    """Opens the active destination directory in the OS file manager."""
+    tmp_dir = self.destination_dir()
+    if not os.path.isdir(tmp_dir):
+      tmp_parent = os.path.dirname(tmp_dir)
+      if tmp_parent and os.path.isdir(tmp_parent):
+        tmp_dir = tmp_parent
+    QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(tmp_dir))
 
   def _on_export_clicked(self) -> None:
     """Handles primary Export button clicks without blocking modal popups."""
@@ -1172,19 +1284,15 @@ class MovieExportDialog(QtWidgets.QDialog):
   def _open_save_dialog_and_export(self) -> None:
     """Opens the Save As dialog and runs cmd.movie.produce or mpng."""
     tmp_spec = _FORMAT_BY_KEY[self.selected_format()]
-    tmp_initialdir = getattr(self._parent_window, "initialdir", "")
     tmp_fname = getSaveFileNameWithExt(
       self._parent_window,
       "Save As...",
-      tmp_initialdir,
+      self.destination_dir(),
       filter=tmp_spec.file_filter,
     )
     if not tmp_fname:
       return
-    if self._parent_window is not None and hasattr(
-        self._parent_window, "initialdir"
-    ):
-      self._parent_window.initialdir = os.path.dirname(tmp_fname)
+    self._set_destination_dir(os.path.dirname(tmp_fname))
 
     tmp_width = self.width_spin.value()
     tmp_height = self.height_spin.value()
@@ -1222,6 +1330,10 @@ class MovieExportDialog(QtWidgets.QDialog):
     self._tooltip_popup.apply_palette(self._palette)
     self.keep_ratio_checkbox.apply_palette(self._palette)
     self.openh264_switch.apply_palette(self._palette)
+    self.width_spin.apply_palette(self._palette)
+    self.height_spin.apply_palette(self._palette)
+    self.encoder_combo.apply_palette(self._palette)
+    _widgets._refresh_icon_buttons(self._icon_buttons, self._palette)
 
   def reject(self) -> None:
     """Cancels any running download cleanly before dismissing the dialog."""
