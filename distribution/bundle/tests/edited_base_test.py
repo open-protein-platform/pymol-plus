@@ -69,7 +69,22 @@ class EditedBaseTest(unittest.TestCase):
   def test_every_edited_copy_listed(self) -> None:
     """Every edited copy of an upstream file has a recorded original."""
     tmp_recorded = _recorded()
-    for tmp_copy in sorted((_EDITED / "pmg_qt").glob("*.py")):
+    tmp_candidates: list[pathlib.Path] = []
+    for tmp_package in ("pmg_qt", "pymol"):
+      tmp_folder = _EDITED / tmp_package
+      if not tmp_folder.is_dir():
+        continue
+      for tmp_copy in sorted(tmp_folder.rglob("*")):
+        if not tmp_copy.is_file() or tmp_copy.suffix not in (".py", ".ui"):
+          continue
+        tmp_rel = tmp_copy.relative_to(_EDITED).as_posix()
+        if tmp_rel == "pymol/startup_wrapper.py" or tmp_copy.name.endswith(
+          "_test.py"
+        ):
+          continue
+        tmp_candidates.append(tmp_copy)
+    self.assertTrue(tmp_candidates)
+    for tmp_copy in tmp_candidates:
       tmp_path = tmp_copy.relative_to(_EDITED).as_posix()
       with self.subTest(path=tmp_path):
         self.assertIn(
