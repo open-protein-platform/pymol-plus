@@ -4,6 +4,7 @@
 import pathlib
 import subprocess
 import sys
+import tempfile
 import unittest
 
 import verify_ffmpeg
@@ -169,6 +170,19 @@ class VerifyFfmpegTest(unittest.TestCase):
     self.assertTrue(
       verify_ffmpeg.check_muxers(tmp_muxers.replace("  E mpeg ", "  E avi "))
     )
+
+  def test_read_base_system_libraries_parses_bzl_list(self) -> None:
+    """_read_base_system_libraries extracts BASE_SYSTEM_LIBRARIES safely."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      tmp_bzl = pathlib.Path(tmp_dir) / "dependencies.bzl"
+      tmp_bzl.write_text(
+        'OTHER = ["foo"]\nBASE_SYSTEM_LIBRARIES = ["libc.so.6", "libz.so.1"]\n',
+        encoding="utf-8",
+      )
+      self.assertEqual(
+        verify_ffmpeg._read_base_system_libraries(tmp_bzl),
+        {"libc.so.6", "libz.so.1"},
+      )
 
   def test_smoke_jobs_exercise_gif_and_strip_openh264_env(self) -> None:
     """Smoke jobs include paletteuse GIF and strip PYMOL_OPENH264_PATH."""

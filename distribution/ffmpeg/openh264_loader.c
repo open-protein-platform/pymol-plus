@@ -20,7 +20,6 @@
 #include <wels/codec_api.h>
 #else
 typedef struct ISVCEncoderVtbl ISVCEncoder;
-typedef struct ISVCDecoderVtbl ISVCDecoder;
 
 /** ABI-compatible version struct matching Cisco OpenH264's codec_api.h. */
 typedef struct OpenH264VersionTag {
@@ -41,8 +40,6 @@ typedef struct OpenH264VersionTag {
 
 typedef int (*WelsCreateSVCEncoderFn)(ISVCEncoder** ppEncoder);
 typedef void (*WelsDestroySVCEncoderFn)(ISVCEncoder* pEncoder);
-typedef long (*WelsCreateDecoderFn)(ISVCDecoder** ppDecoder);
-typedef void (*WelsDestroyDecoderFn)(ISVCDecoder* pDecoder);
 typedef OpenH264Version (*WelsGetCodecVersionFn)(void);
 typedef void (*WelsGetCodecVersionExFn)(OpenH264Version* pVersion);
 
@@ -50,13 +47,11 @@ typedef void (*WelsGetCodecVersionExFn)(OpenH264Version* pVersion);
 typedef struct OpenH264ApiTag {
   WelsCreateSVCEncoderFn create_encoder;
   WelsDestroySVCEncoderFn destroy_encoder;
-  WelsCreateDecoderFn create_decoder;
-  WelsDestroyDecoderFn destroy_decoder;
   WelsGetCodecVersionFn get_version;
   WelsGetCodecVersionExFn get_version_ex;
 } OpenH264Api;
 
-static OpenH264Api g_api = {NULL, NULL, NULL, NULL, NULL, NULL};
+static OpenH264Api g_api = {NULL, NULL, NULL, NULL};
 
 #ifdef _WIN32
 static INIT_ONCE g_load_once = INIT_ONCE_STATIC_INIT;
@@ -109,8 +104,6 @@ static BOOL CALLBACK load_openh264_once(PINIT_ONCE once, PVOID param,
   }
   if(!load_symbol(module, "WelsCreateSVCEncoder", &g_api.create_encoder) ||
      !load_symbol(module, "WelsDestroySVCEncoder", &g_api.destroy_encoder) ||
-     !load_symbol(module, "WelsCreateDecoder", &g_api.create_decoder) ||
-     !load_symbol(module, "WelsDestroyDecoder", &g_api.destroy_decoder) ||
      !load_symbol(module, "WelsGetCodecVersion", &g_api.get_version) ||
      !load_symbol(module, "WelsGetCodecVersionEx", &g_api.get_version_ex)) {
     clear_api();
@@ -151,8 +144,6 @@ static void load_openh264_once(void)
   }
   if(!load_symbol(handle, "WelsCreateSVCEncoder", &g_api.create_encoder) ||
      !load_symbol(handle, "WelsDestroySVCEncoder", &g_api.destroy_encoder) ||
-     !load_symbol(handle, "WelsCreateDecoder", &g_api.create_decoder) ||
-     !load_symbol(handle, "WelsDestroyDecoder", &g_api.destroy_decoder) ||
      !load_symbol(handle, "WelsGetCodecVersion", &g_api.get_version) ||
      !load_symbol(handle, "WelsGetCodecVersionEx", &g_api.get_version_ex)) {
     clear_api();
@@ -191,28 +182,6 @@ void WelsDestroySVCEncoder(ISVCEncoder* pEncoder)
   const OpenH264Api* api = ensure_openh264();
   if(api->destroy_encoder != NULL && pEncoder != NULL) {
     api->destroy_encoder(pEncoder);
-  }
-}
-
-/** Creates an OpenH264 decoder instance or returns -1 if unavailable. */
-long WelsCreateDecoder(ISVCDecoder** ppDecoder)
-{
-  const OpenH264Api* api = ensure_openh264();
-  if(api->create_decoder == NULL) {
-    if(ppDecoder != NULL) {
-      *ppDecoder = NULL;
-    }
-    return -1;
-  }
-  return api->create_decoder(ppDecoder);
-}
-
-/** Destroys an OpenH264 decoder instance if the library is loaded. */
-void WelsDestroyDecoder(ISVCDecoder* pDecoder)
-{
-  const OpenH264Api* api = ensure_openh264();
-  if(api->destroy_decoder != NULL && pDecoder != NULL) {
-    api->destroy_decoder(pDecoder);
   }
 }
 

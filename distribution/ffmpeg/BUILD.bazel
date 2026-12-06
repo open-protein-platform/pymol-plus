@@ -35,8 +35,9 @@ cc_binary(
 cc_binary(
     name = "fake_incomplete_openh264",
     testonly = True,
-    srcs = ["fake_incomplete_openh264.c"],
+    srcs = ["fake_openh264.c"],
     linkshared = True,
+    local_defines = ["OMIT_CREATE_ENCODER"],
 )
 
 # Exercises all six OpenH264 entry points through :openh264_loader.

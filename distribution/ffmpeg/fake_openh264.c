@@ -1,6 +1,7 @@
 /**
  * @file fake_openh264.c
- * Test double implementing Cisco OpenH264's six C API symbols.
+ * Test double implementing Cisco OpenH264's encoder C API symbols.
+ * Compile with -DOMIT_CREATE_ENCODER to simulate an incomplete library.
  *
  * @copyright Copyright (c) 2026, Hannah Kullik.
  * SPDX-License-Identifier: BSD-3-Clause
@@ -15,7 +16,6 @@
 #endif
 
 typedef struct ISVCEncoderVtbl ISVCEncoder;
-typedef struct ISVCDecoderVtbl ISVCDecoder;
 
 typedef struct OpenH264VersionTag {
   unsigned int uMajor;
@@ -24,8 +24,8 @@ typedef struct OpenH264VersionTag {
   unsigned int uReserved;
 } OpenH264Version;
 
+#ifndef OMIT_CREATE_ENCODER
 static int fake_encoder_sentinel = 1;
-static int fake_decoder_sentinel = 2;
 
 /** Returns a sentinel encoder pointer and success status 0. */
 EXPORT int WelsCreateSVCEncoder(ISVCEncoder** ppEncoder)
@@ -36,27 +36,12 @@ EXPORT int WelsCreateSVCEncoder(ISVCEncoder** ppEncoder)
   *ppEncoder = (ISVCEncoder*) &fake_encoder_sentinel;
   return 0;
 }
+#endif
 
 /** Accepts a sentinel encoder pointer safely. */
 EXPORT void WelsDestroySVCEncoder(ISVCEncoder* pEncoder)
 {
   (void) pEncoder;
-}
-
-/** Returns a sentinel decoder pointer and success status 0. */
-EXPORT long WelsCreateDecoder(ISVCDecoder** ppDecoder)
-{
-  if(ppDecoder == NULL) {
-    return -1;
-  }
-  *ppDecoder = (ISVCDecoder*) &fake_decoder_sentinel;
-  return 0;
-}
-
-/** Accepts a sentinel decoder pointer safely. */
-EXPORT void WelsDestroyDecoder(ISVCDecoder* pDecoder)
-{
-  (void) pDecoder;
 }
 
 /** Returns OpenH264 version 2.6.0. */

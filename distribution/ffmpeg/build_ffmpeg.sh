@@ -169,11 +169,9 @@ JOBS="$(cpu_count)"
 
 FFMPEG_TAR="${WORK_DIR}/downloads/ffmpeg-${FFMPEG_VERSION}.tar.xz"
 LIBVPX_TAR="${WORK_DIR}/downloads/libvpx-${LIBVPX_VERSION}.tar.gz"
-OPENH264_TAR="${WORK_DIR}/downloads/openh264-${OPENH264_VERSION}.tar.gz"
 
 download_checked "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz" "$FFMPEG_TAR" "$FFMPEG_SHA256"
 download_checked "https://github.com/webmproject/libvpx/archive/refs/tags/v${LIBVPX_VERSION}.tar.gz" "$LIBVPX_TAR" "$LIBVPX_SHA256"
-download_checked "https://github.com/cisco/openh264/archive/refs/tags/v${OPENH264_VERSION}.tar.gz" "$OPENH264_TAR" "$OPENH264_SHA256"
 
 if [ "$PLATFORM" = "macos-arm64" ] || [ "$PLATFORM" = "macos-x86_64" ]; then
   export MACOSX_DEPLOYMENT_TARGET="12.0"
@@ -211,6 +209,8 @@ popd > /dev/null
 
 # 2. Static OpenH264 loader stub (Linux and Windows)
 if [ "$PLATFORM" = "linux-x86_64" ] || [ "$PLATFORM" = "windows-x86_64" ]; then
+  OPENH264_TAR="${WORK_DIR}/downloads/openh264-${OPENH264_VERSION}.tar.gz"
+  download_checked "https://github.com/cisco/openh264/archive/refs/tags/v${OPENH264_VERSION}.tar.gz" "$OPENH264_TAR" "$OPENH264_SHA256"
   rm -rf "${SRC_DIR}/openh264-${OPENH264_VERSION}"
   tar -xzf "$OPENH264_TAR" -C "$SRC_DIR"
   mkdir -p "${PREFIX}/include/wels" "${PREFIX}/lib/pkgconfig"

@@ -2,6 +2,8 @@
 """Verifies LGPL FFmpeg builds for license, encoders, deps, and encoding."""
 
 import argparse
+import ast
+import importlib.util
 import os
 import pathlib
 import re
@@ -13,30 +15,14 @@ import zlib
 from collections.abc import Sequence
 
 
+_COMMON_ENCODERS: tuple[str, ...] = ("libvpx-vp9", "gif", "mpeg1video", "png")
+"""Encoders present in every platform's LGPL FFmpeg build."""
+
 REQUIRED_ENCODERS: dict[str, tuple[str, ...]] = {
-  "linux-x86_64": ("libopenh264", "libvpx-vp9", "gif", "mpeg1video", "png"),
-  "macos-arm64": (
-    "h264_videotoolbox",
-    "libvpx-vp9",
-    "gif",
-    "mpeg1video",
-    "png",
-  ),
-  "macos-x86_64": (
-    "h264_videotoolbox",
-    "libvpx-vp9",
-    "gif",
-    "mpeg1video",
-    "png",
-  ),
-  "windows-x86_64": (
-    "h264_mf",
-    "libopenh264",
-    "libvpx-vp9",
-    "gif",
-    "mpeg1video",
-    "png",
-  ),
+  "linux-x86_64": ("libopenh264", *_COMMON_ENCODERS),
+  "macos-arm64": ("h264_videotoolbox", *_COMMON_ENCODERS),
+  "macos-x86_64": ("h264_videotoolbox", *_COMMON_ENCODERS),
+  "windows-x86_64": ("h264_mf", "libopenh264", *_COMMON_ENCODERS),
 }
 """Encoders expected in `ffmpeg -encoders` for each target platform."""
 
@@ -69,6 +55,47 @@ _ENCODER_LINE_RE = re.compile(r"^\s*[VAS][A-Z.]{5}\s+([^\s]+)\s+")
 
 _MUXER_LINE_RE = re.compile(r"^\s*[D ][E ]\s+([^\s]+)\s+")
 """Matches one format line in `ffmpeg -muxers` output."""
+
+_DISTRIBUTION_DIR = pathlib.Path(__file__).resolve().parent.parent
+"""Root `distribution/` folder holding platform binary inspection helpers."""
+
+
+def _load_module(name: str, path: pathlib.Path):
+  """Loads a standalone Python helper module by path.
+
+  Args:
+    name: Module name for importlib registration.
+    path: Absolute path to the Python file.
+
+  Returns:
+    The loaded module object.
+  """
+  tmp_spec = importlib.util.spec_from_file_location(name, path)
+  assert tmp_spec is not None and tmp_spec.loader is not None, path
+  tmp_module = importlib.util.module_from_spec(tmp_spec)
+  tmp_spec.loader.exec_module(tmp_module)
+  return tmp_module
+
+
+def _read_base_system_libraries(path: pathlib.Path) -> set[str]:
+  """Extracts `BASE_SYSTEM_LIBRARIES` from `dependencies.bzl` using AST.
+
+  Args:
+    path: Path to `distribution/linux/dependencies.bzl`.
+
+  Returns:
+    Set of allowed base system shared library names.
+  """
+  tmp_tree = ast.parse(path.read_text(encoding="utf-8"))
+  for tmp_node in tmp_tree.body:
+    if isinstance(tmp_node, ast.Assign):
+      for tmp_target in tmp_node.targets:
+        if (
+          isinstance(tmp_target, ast.Name)
+          and tmp_target.id == "BASE_SYSTEM_LIBRARIES"
+        ):
+          return set(ast.literal_eval(tmp_node.value))
+  raise ValueError(f"BASE_SYSTEM_LIBRARIES not found in {path}")
 
 
 def check_lgpl_build(license_output: str, buildconf_output: str) -> list[str]:
@@ -109,7 +136,7 @@ def parse_encoders(encoders_output: str) -> set[str]:
   tmp_encoders: set[str] = set()
   for tmp_line in encoders_output.splitlines():
     tmp_match = _ENCODER_LINE_RE.match(tmp_line)
-    if tmp_match is not None:
+    if tmp_match is not None and tmp_match.group(1) != "=":
       tmp_encoders.add(tmp_match.group(1))
   return tmp_encoders
 
@@ -175,23 +202,6 @@ def check_muxers(muxers_output: str) -> list[str]:
   ]
 
 
-def _env_without_openh264(env: dict[str, str] | None = None) -> dict[str, str]:
-  """Returns an environment copy without PYMOL_OPENH264_PATH.
-
-  Args:
-    env: Source environment mapping, or None to read ``os.environ``.
-
-  Returns:
-    Copy of the mapping without ``PYMOL_OPENH264_PATH``.
-  """
-  tmp_source = os.environ if env is None else env
-  return {
-    tmp_key: tmp_value
-    for tmp_key, tmp_value in tmp_source.items()
-    if tmp_key != "PYMOL_OPENH264_PATH"
-  }
-
-
 def check_windows_imports(imported_dlls: Sequence[str]) -> list[str]:
   """Checks that Windows ffmpeg.exe has no forbidden static DLL imports.
 
@@ -234,20 +244,78 @@ def check_macos_dylibs(otool_output: str) -> list[str]:
   return tmp_errors
 
 
-def _png_chunk(tag: bytes, payload: bytes) -> bytes:
-  """Serializes one PNG chunk with length and CRC32.
+def _check_platform_binary(
+  ffmpeg_path: pathlib.Path, platform: str
+) -> list[str]:
+  """Checks binary format, dynamic dependencies, and OS floor per platform.
 
   Args:
-    tag: Four-byte chunk type.
-    payload: Chunk data bytes.
+    ffmpeg_path: Path to the built ffmpeg binary.
+    platform: Target platform identifier.
 
   Returns:
-    Encoded PNG chunk bytes.
+    List of error descriptions, empty when clean.
   """
-  tmp_crc = zlib.crc32(tag + payload) & 0xFFFFFFFF
-  return (
-    struct.pack(">I", len(payload)) + tag + payload + struct.pack(">I", tmp_crc)
-  )
+  tmp_errors: list[str] = []
+  if platform == "linux-x86_64":
+    tmp_elf = _load_module("elf", _DISTRIBUTION_DIR / "linux" / "elf.py")
+    tmp_allowed = _read_base_system_libraries(
+      _DISTRIBUTION_DIR / "linux" / "dependencies.bzl"
+    )
+    tmp_extra = sorted(set(tmp_elf.needed_libraries(ffmpeg_path)) - tmp_allowed)
+    if tmp_extra:
+      tmp_errors.append(f"unexpected Linux FFmpeg dependencies: {tmp_extra}")
+    tmp_glibc = tmp_elf.glibc_versions(ffmpeg_path)
+    if tmp_glibc and max(tmp_glibc) > (2, 28):
+      tmp_errors.append(f"FFmpeg glibc > 2.28: {sorted(tmp_glibc)}")
+  elif platform.startswith("macos-"):
+    tmp_otool = subprocess.run(
+      ["otool", "-L", str(ffmpeg_path)],
+      capture_output=True,
+      encoding="utf-8",
+      errors="replace",
+      check=False,
+      timeout=30,
+    )
+    if tmp_otool.returncode != 0:
+      tmp_errors.append(f"otool -L failed: {tmp_otool.stderr.strip()}")
+    else:
+      tmp_errors.extend(check_macos_dylibs(tmp_otool.stdout))
+    tmp_macho = _load_module("macho", _DISTRIBUTION_DIR / "macos" / "macho.py")
+    tmp_expected_arch = platform.removeprefix("macos-")
+    tmp_archs = tmp_macho.architectures(ffmpeg_path)
+    if tmp_archs != [tmp_expected_arch]:
+      tmp_errors.append(
+        f"unexpected Mach-O arch {tmp_archs}; expected [{tmp_expected_arch}]"
+      )
+    tmp_min_os = tmp_macho.minimum_macos(ffmpeg_path)
+    if tmp_min_os is None or tmp_min_os > (12, 0):
+      tmp_errors.append(f"macOS deployment target too high: {tmp_min_os}")
+  elif platform == "windows-x86_64":
+    tmp_pe = _load_module(
+      "pe_imports", _DISTRIBUTION_DIR / "windows" / "pe_imports.py"
+    )
+    tmp_errors.extend(
+      check_windows_imports(tmp_pe.imported_dlls(ffmpeg_path))
+    )
+  return tmp_errors
+
+
+def _env_without_openh264(env: dict[str, str] | None = None) -> dict[str, str]:
+  """Returns an environment copy without PYMOL_OPENH264_PATH.
+
+  Args:
+    env: Source environment mapping, or None to read ``os.environ``.
+
+  Returns:
+    Copy of the mapping without ``PYMOL_OPENH264_PATH``.
+  """
+  tmp_source = os.environ if env is None else env
+  return {
+    tmp_key: tmp_value
+    for tmp_key, tmp_value in tmp_source.items()
+    if tmp_key != "PYMOL_OPENH264_PATH"
+  }
 
 
 def _write_test_png(
@@ -260,16 +328,32 @@ def _write_test_png(
     width: Image width in pixels.
     height: Image height in pixels.
   """
+  def _chunk(tag: bytes, payload: bytes) -> bytes:
+    """Encodes one PNG chunk with length and CRC32.
+
+    Args:
+      tag: Four-byte chunk type.
+      payload: Chunk payload bytes.
+
+    Returns:
+      Serialized PNG chunk bytes.
+    """
+    tmp_crc = zlib.crc32(tag + payload) & 0xFFFFFFFF
+    return (
+      struct.pack(">I", len(payload))
+      + tag
+      + payload
+      + struct.pack(">I", tmp_crc)
+    )
+
   tmp_ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
-  tmp_row = b"\x00" + (b"\x20\x60\xc0" * width)
-  tmp_idat = zlib.compress(tmp_row * height)
-  tmp_bytes = (
+  tmp_idat = zlib.compress((b"\x00" + b"\x20\x60\xc0" * width) * height)
+  path.write_bytes(
     b"\x89PNG\r\n\x1a\n"
-    + _png_chunk(b"IHDR", tmp_ihdr)
-    + _png_chunk(b"IDAT", tmp_idat)
-    + _png_chunk(b"IEND", b"")
+    + _chunk(b"IHDR", tmp_ihdr)
+    + _chunk(b"IDAT", tmp_idat)
+    + _chunk(b"IEND", b"")
   )
-  path.write_bytes(tmp_bytes)
 
 
 def _run_ffmpeg(
@@ -311,73 +395,38 @@ def _smoke_jobs(
   Returns:
     List of (label, ffmpeg arguments) pairs.
   """
-  tmp_common = ["-y", "-f", "image2", "-framerate", "10", "-i", input_pattern]
+  tmp_in = ["-y", "-f", "image2", "-framerate", "10", "-i", input_pattern]
   tmp_jobs: list[tuple[str, list[str]]] = [
     (
       "webm",
-      [
-        *tmp_common,
-        "-c:v",
-        "libvpx-vp9",
-        "-b:v",
-        "0",
-        "-crf",
-        "30",
-        str(out_dir / "out.webm"),
-      ],
+      [*tmp_in, "-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "30",
+       str(out_dir / "out.webm")],
     ),
     (
       "gif-palette",
-      [*tmp_common, "-vf", "palettegen", str(out_dir / "palette.png")],
+      [*tmp_in, "-vf", "palettegen", str(out_dir / "palette.png")],
     ),
     (
       "gif",
-      [
-        *tmp_common,
-        "-i",
-        str(out_dir / "palette.png"),
-        "-lavfi",
-        "fps=10 [x]; [x][1:v] paletteuse",
-        str(out_dir / "out.gif"),
-      ],
+      [*tmp_in, "-i", str(out_dir / "palette.png"), "-lavfi",
+       "fps=10 [x]; [x][1:v] paletteuse", str(out_dir / "out.gif")],
     ),
     (
       "mpg",
-      [
-        *tmp_common,
-        "-c:v",
-        "mpeg1video",
-        "-q:v",
-        "4",
-        str(out_dir / "out.mpg"),
-      ],
+      [*tmp_in, "-c:v", "mpeg1video", "-q:v", "4", str(out_dir / "out.mpg")],
     ),
   ]
   if platform.startswith("macos-"):
     tmp_jobs.append((
       "mp4-videotoolbox",
-      [
-        *tmp_common,
-        "-c:v",
-        "h264_videotoolbox",
-        "-allow_sw",
-        "1",
-        "-pix_fmt",
-        "yuv420p",
-        str(out_dir / "out.mp4"),
-      ],
+      [*tmp_in, "-c:v", "h264_videotoolbox", "-allow_sw", "1",
+       "-pix_fmt", "yuv420p", str(out_dir / "out.mp4")],
     ))
   elif platform == "windows-x86_64":
     tmp_jobs.append((
       "mp4-mf",
-      [
-        *tmp_common,
-        "-c:v",
-        "h264_mf",
-        "-pix_fmt",
-        "yuv420p",
-        str(out_dir / "out.mp4"),
-      ],
+      [*tmp_in, "-c:v", "h264_mf", "-pix_fmt", "yuv420p",
+       str(out_dir / "out.mp4")],
     ))
   return tmp_jobs
 
@@ -393,37 +442,21 @@ def verify_binary(ffmpeg_path: pathlib.Path, platform: str) -> list[str]:
     List of error strings, empty when every check passes.
   """
   tmp_errors: list[str] = []
-  tmp_license = _run_ffmpeg(ffmpeg_path, ["-L"])
-  tmp_buildconf = _run_ffmpeg(ffmpeg_path, ["-buildconf"])
-  tmp_encoders = _run_ffmpeg(ffmpeg_path, ["-encoders"])
-  tmp_muxers = _run_ffmpeg(ffmpeg_path, ["-muxers"])
-  for tmp_name, tmp_result in (
-    ("-L", tmp_license),
-    ("-buildconf", tmp_buildconf),
-    ("-encoders", tmp_encoders),
-    ("-muxers", tmp_muxers),
-  ):
+  tmp_outputs: dict[str, str] = {}
+  for tmp_flag in ("-L", "-buildconf", "-encoders", "-muxers"):
+    tmp_result = _run_ffmpeg(ffmpeg_path, [tmp_flag])
     if tmp_result.returncode != 0:
       tmp_errors.append(
-        f"ffmpeg {tmp_name} failed: {tmp_result.stderr.strip()}"
+        f"ffmpeg {tmp_flag} failed: {tmp_result.stderr.strip()}"
       )
-  tmp_errors.extend(check_lgpl_build(tmp_license.stdout, tmp_buildconf.stdout))
-  tmp_errors.extend(check_encoders(tmp_encoders.stdout, platform))
-  tmp_errors.extend(check_muxers(tmp_muxers.stdout))
+    tmp_outputs[tmp_flag] = tmp_result.stdout
 
-  if platform.startswith("macos-"):
-    tmp_otool = subprocess.run(
-      ["otool", "-L", str(ffmpeg_path)],
-      capture_output=True,
-      encoding="utf-8",
-      errors="replace",
-      check=False,
-      timeout=30,
-    )
-    if tmp_otool.returncode != 0:
-      tmp_errors.append(f"otool -L failed: {tmp_otool.stderr.strip()}")
-    else:
-      tmp_errors.extend(check_macos_dylibs(tmp_otool.stdout))
+  tmp_errors.extend(
+    check_lgpl_build(tmp_outputs["-L"], tmp_outputs["-buildconf"])
+  )
+  tmp_errors.extend(check_encoders(tmp_outputs["-encoders"], platform))
+  tmp_errors.extend(check_muxers(tmp_outputs["-muxers"]))
+  tmp_errors.extend(_check_platform_binary(ffmpeg_path, platform))
 
   tmp_clean_env = _env_without_openh264()
   with tempfile.TemporaryDirectory() as tmp_dir_str:
@@ -448,18 +481,8 @@ def verify_binary(ffmpeg_path: pathlib.Path, platform: str) -> list[str]:
       tmp_stub_res = _run_ffmpeg(
         ffmpeg_path,
         [
-          "-y",
-          "-f",
-          "image2",
-          "-framerate",
-          "10",
-          "-i",
-          tmp_in,
-          "-c:v",
-          "libopenh264",
-          "-f",
-          "null",
-          "-",
+          "-y", "-f", "image2", "-framerate", "10", "-i", tmp_in,
+          "-c:v", "libopenh264", "-f", "null", "-",
         ],
         env=tmp_clean_env,
       )

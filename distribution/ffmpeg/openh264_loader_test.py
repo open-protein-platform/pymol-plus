@@ -68,8 +68,6 @@ class OpenH264LoaderTest(unittest.TestCase):
     self.assertEqual(payload["version_ex"], [0, 0, 0, 0])
     self.assertNotEqual(payload["enc_rc"], 0)
     self.assertFalse(payload["enc_nonnull"])
-    self.assertNotEqual(payload["dec_rc"], 0)
-    self.assertFalse(payload["dec_nonnull"])
 
   def test_unset_env_returns_error_and_reports_variable(self) -> None:
     """Unset PYMOL_OPENH264_PATH fails safely and names the env var."""
@@ -105,8 +103,6 @@ class OpenH264LoaderTest(unittest.TestCase):
     self.assertEqual(tmp_payload["version_ex"], [2, 6, 0, 0])
     self.assertEqual(tmp_payload["enc_rc"], 0)
     self.assertTrue(tmp_payload["enc_nonnull"])
-    self.assertEqual(tmp_payload["dec_rc"], 0)
-    self.assertTrue(tmp_payload["dec_nonnull"])
 
   def test_probe_has_no_static_openh264_dependency(self) -> None:
     """The binary linked against the loader does not depend on OpenH264."""

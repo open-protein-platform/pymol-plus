@@ -98,28 +98,10 @@ jobs:
           --out-dir "${RUNNER_TEMP}/out"
 
       - name: Verify binary, ELF imports, and glibc <= 2.28
-        run: |
-          PYTHON=/opt/python/cp313-cp313/bin/python3
-          FFMPEG_BIN="${RUNNER_TEMP}/out/stage-linux-x86_64/ffmpeg"
-          "$PYTHON" distribution/ffmpeg/verify_ffmpeg.py --ffmpeg "$FFMPEG_BIN" --platform linux-x86_64
-          "$PYTHON" - "$FFMPEG_BIN" <<'PY'
-          import pathlib
-          import sys
-
-          sys.path.insert(0, "distribution/linux")
-          import elf
-
-          deps = {}
-          exec(pathlib.Path("distribution/linux/dependencies.bzl").read_text(encoding="utf-8"), deps)
-          allowed = set(deps["BASE_SYSTEM_LIBRARIES"])
-          ffmpeg_path = pathlib.Path(sys.argv[1])
-          needed = set(elf.needed_libraries(ffmpeg_path))
-          extra = sorted(needed - allowed)
-          assert not extra, f"Unexpected Linux FFmpeg dependencies: {extra}"
-          glibc = elf.glibc_versions(ffmpeg_path)
-          assert not glibc or max(glibc) <= (2, 28), f"glibc > 2.28: {sorted(glibc)}"
-          print("Linux ELF and glibc checks OK:", sorted(needed))
-          PY
+        run: >-
+          /opt/python/cp313-cp313/bin/python3 distribution/ffmpeg/verify_ffmpeg.py
+          --ffmpeg "${RUNNER_TEMP}/out/stage-linux-x86_64/ffmpeg"
+          --platform linux-x86_64
 
       - name: Upload Linux FFmpeg assets
         uses: actions/upload-artifact@v7
@@ -150,6 +132,9 @@ jobs:
           python-version: '3.13'
 
       - name: Install build tools
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: brew install nasm pkgconf
 
       - name: Build LGPL FFmpeg (${{ matrix.platform }})
@@ -161,23 +146,10 @@ jobs:
           --out-dir "${RUNNER_TEMP}/out"
 
       - name: Verify binary, Mach-O arch, and macOS 12 minimum
-        run: |
-          FFMPEG_BIN="${RUNNER_TEMP}/out/stage-${{ matrix.platform }}/ffmpeg"
-          python3 distribution/ffmpeg/verify_ffmpeg.py --ffmpeg "$FFMPEG_BIN" --platform "${{ matrix.platform }}"
-          python3 - "$FFMPEG_BIN" "${{ matrix.arch }}" <<'PY'
-          import pathlib
-          import sys
-
-          sys.path.insert(0, "distribution/macos")
-          import macho
-
-          ffmpeg_path = pathlib.Path(sys.argv[1])
-          arch = sys.argv[2]
-          assert macho.architectures(ffmpeg_path) == [arch], macho.architectures(ffmpeg_path)
-          min_os = macho.minimum_macos(ffmpeg_path)
-          assert min_os is not None and min_os <= (12, 0), f"Minimum macOS too high: {min_os}"
-          print(f"Mach-O check OK: arch={arch}, min_os={min_os}")
-          PY
+        run: >-
+          python3 distribution/ffmpeg/verify_ffmpeg.py
+          --ffmpeg "${RUNNER_TEMP}/out/stage-${{ matrix.platform }}/ffmpeg"
+          --platform "${{ matrix.platform }}"
 
       - name: Upload macOS FFmpeg assets (${{ matrix.platform }})
         uses: actions/upload-artifact@v7
@@ -206,7 +178,7 @@ jobs:
           msystem: MINGW64
           update: false
           install: >-
-            mingw-w64-x86_64-toolchain
+            mingw-w64-x86_64-gcc
             mingw-w64-x86_64-nasm
             mingw-w64-x86_64-pkgconf
             mingw-w64-x86_64-zlib
@@ -230,22 +202,9 @@ jobs:
         shell: bash
         run: |
           OUT_DIR="$(cygpath -u "$RUNNER_TEMP")/out"
-          FFMPEG_BIN="${OUT_DIR}/stage-windows-x86_64/ffmpeg.exe"
-          python distribution/ffmpeg/verify_ffmpeg.py --ffmpeg "$FFMPEG_BIN" --platform windows-x86_64
-          python - "$FFMPEG_BIN" <<'PY'
-          import pathlib
-          import sys
-
-          sys.path.insert(0, "distribution/ffmpeg")
-          sys.path.insert(0, "distribution/windows")
-          import pe_imports
-          import verify_ffmpeg
-
-          imports = pe_imports.imported_dlls(pathlib.Path(sys.argv[1]))
-          errors = verify_ffmpeg.check_windows_imports(imports)
-          assert not errors, errors
-          print("Windows PE import check OK:", imports)
-          PY
+          python distribution/ffmpeg/verify_ffmpeg.py \
+            --ffmpeg "${OUT_DIR}/stage-windows-x86_64/ffmpeg.exe" \
+            --platform windows-x86_64
 
       - name: Upload Windows FFmpeg assets
         uses: actions/upload-artifact@v7
