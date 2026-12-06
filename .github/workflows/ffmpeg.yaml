@@ -1,0 +1,336 @@
+#A* -------------------------------------------------------------------
+#B* This file contains source code for running a GitHub automation
+#-* related to the build process of the PyMOL computer program
+#C* Copyright 2026 by Hannah Kullik.
+#D* -------------------------------------------------------------------
+#E* It is unlawful to modify or remove this copyright notice.
+#F* -------------------------------------------------------------------
+#G* Please see the accompanying LICENSE file for further information.
+#H* -------------------------------------------------------------------
+#I* Additional authors of this source file include:
+#-* Martin Urban
+#-*
+#-*
+#Z* -------------------------------------------------------------------
+name: Build FFmpeg
+
+# Builds minimal LGPL FFmpeg binaries and collects the exact upstream sources
+# and build scripts into a draft pre-release (Step 1.1/1.2 of mp4-export.md).
+# Runs only on manual dispatch or ffmpeg-* tags, never on pull requests.
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: 'Build suffix for tag ffmpeg-<version>-<build>'
+        required: true
+        default: '1'
+        type: string
+  push:
+    tags:
+      - 'ffmpeg-*'
+
+permissions:
+  contents: read
+
+env:
+  FFMPEG_VERSION: "7.1.3"
+  FFMPEG_SHA256: "f0bf043299db9e3caacb435a712fc541fbb07df613c4b893e8b77e67baf3adbe"
+  LIBVPX_VERSION: "1.15.2"
+  LIBVPX_SHA256: "d6116cedce51f7947d5bf8d041180d44eaea26c7cb17995be7035b12a1683c87"
+  OPENH264_VERSION: "2.6.0"
+  OPENH264_SHA256: "558544ad358283a7ab2930d69a9ceddf913f4a51ee9bf1bfb9e377322af81a69"
+
+jobs:
+  metadata:
+    runs-on: ubuntu-latest
+    outputs:
+      build_number: ${{ steps.resolve.outputs.build_number }}
+      tag: ${{ steps.resolve.outputs.tag }}
+    steps:
+      - name: Resolve release tag and build number
+        id: resolve
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            BUILD_NUMBER="${{ inputs.build_number }}"
+            if ! [[ "$BUILD_NUMBER" =~ ^[0-9]+$ ]]; then
+              echo "build_number must be numeric, got '${BUILD_NUMBER}'" >&2
+              exit 1
+            fi
+            TAG="ffmpeg-${FFMPEG_VERSION}-${BUILD_NUMBER}"
+          else
+            TAG="$GITHUB_REF_NAME"
+            PREFIX="ffmpeg-${FFMPEG_VERSION}-"
+            if [[ "$TAG" != "${PREFIX}"* ]]; then
+              echo "Tag '${TAG}' does not match pinned FFmpeg version ${FFMPEG_VERSION}" >&2
+              exit 1
+            fi
+            BUILD_NUMBER="${TAG#"$PREFIX"}"
+            if ! [[ "$BUILD_NUMBER" =~ ^[0-9]+$ ]]; then
+              echo "Tag build suffix must be numeric, got '${BUILD_NUMBER}'" >&2
+              exit 1
+            fi
+          fi
+          echo "build_number=${BUILD_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+  build-linux:
+    needs: metadata
+    runs-on: ubuntu-22.04
+    container: quay.io/pypa/manylinux_2_28_x86_64
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Install build prerequisites
+        run: dnf install -y -q nasm zlib-devel xz bzip2
+
+      - name: Build LGPL FFmpeg (linux-x86_64)
+        run: >-
+          distribution/ffmpeg/build_ffmpeg.sh
+          --platform linux-x86_64
+          --build-number "${{ needs.metadata.outputs.build_number }}"
+          --work-dir "${RUNNER_TEMP}/work"
+          --out-dir "${RUNNER_TEMP}/out"
+
+      - name: Verify binary, ELF imports, and glibc <= 2.28
+        run: |
+          PYTHON=/opt/python/cp313-cp313/bin/python3
+          FFMPEG_BIN="${RUNNER_TEMP}/out/stage-linux-x86_64/ffmpeg"
+          "$PYTHON" distribution/ffmpeg/verify_ffmpeg.py --ffmpeg "$FFMPEG_BIN" --platform linux-x86_64
+          "$PYTHON" - "$FFMPEG_BIN" <<'PY'
+          import pathlib
+          import sys
+
+          sys.path.insert(0, "distribution/linux")
+          import elf
+
+          deps = {}
+          exec(pathlib.Path("distribution/linux/dependencies.bzl").read_text(encoding="utf-8"), deps)
+          allowed = set(deps["BASE_SYSTEM_LIBRARIES"])
+          ffmpeg_path = pathlib.Path(sys.argv[1])
+          needed = set(elf.needed_libraries(ffmpeg_path))
+          extra = sorted(needed - allowed)
+          assert not extra, f"Unexpected Linux FFmpeg dependencies: {extra}"
+          glibc = elf.glibc_versions(ffmpeg_path)
+          assert not glibc or max(glibc) <= (2, 28), f"glibc > 2.28: {sorted(glibc)}"
+          print("Linux ELF and glibc checks OK:", sorted(needed))
+          PY
+
+      - name: Upload Linux FFmpeg assets
+        uses: actions/upload-artifact@v7
+        with:
+          name: ffmpeg-linux-x86_64
+          path: |
+            ${{ runner.temp }}/out/*.tar.gz
+            ${{ runner.temp }}/out/configure-linux-x86_64.txt
+          compression-level: 0
+
+  build-macos:
+    needs: metadata
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, arch: arm64, platform: macos-arm64 }
+          - { runner: macos-15-intel, arch: x86_64, platform: macos-x86_64 }
+    name: build-macos (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Python 3.13
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+
+      - name: Install build tools
+        run: brew install nasm pkgconf
+
+      - name: Build LGPL FFmpeg (${{ matrix.platform }})
+        run: >-
+          distribution/ffmpeg/build_ffmpeg.sh
+          --platform "${{ matrix.platform }}"
+          --build-number "${{ needs.metadata.outputs.build_number }}"
+          --work-dir "${RUNNER_TEMP}/work"
+          --out-dir "${RUNNER_TEMP}/out"
+
+      - name: Verify binary, Mach-O arch, and macOS 12 minimum
+        run: |
+          FFMPEG_BIN="${RUNNER_TEMP}/out/stage-${{ matrix.platform }}/ffmpeg"
+          python3 distribution/ffmpeg/verify_ffmpeg.py --ffmpeg "$FFMPEG_BIN" --platform "${{ matrix.platform }}"
+          python3 - "$FFMPEG_BIN" "${{ matrix.arch }}" <<'PY'
+          import pathlib
+          import sys
+
+          sys.path.insert(0, "distribution/macos")
+          import macho
+
+          ffmpeg_path = pathlib.Path(sys.argv[1])
+          arch = sys.argv[2]
+          assert macho.architectures(ffmpeg_path) == [arch], macho.architectures(ffmpeg_path)
+          min_os = macho.minimum_macos(ffmpeg_path)
+          assert min_os is not None and min_os <= (12, 0), f"Minimum macOS too high: {min_os}"
+          print(f"Mach-O check OK: arch={arch}, min_os={min_os}")
+          PY
+
+      - name: Upload macOS FFmpeg assets (${{ matrix.platform }})
+        uses: actions/upload-artifact@v7
+        with:
+          name: ffmpeg-${{ matrix.platform }}
+          path: |
+            ${{ runner.temp }}/out/*.tar.gz
+            ${{ runner.temp }}/out/configure-${{ matrix.platform }}.txt
+          compression-level: 0
+
+  build-windows:
+    needs: metadata
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Python 3.13
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+
+      - name: Setup MSYS2 MINGW64
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          install: >-
+            mingw-w64-x86_64-toolchain
+            mingw-w64-x86_64-nasm
+            mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-zlib
+            make
+            diffutils
+            curl
+            zip
+
+      - name: Build LGPL FFmpeg (windows-x86_64)
+        shell: msys2 {0}
+        run: |
+          WORK_DIR="$(cygpath -u "$RUNNER_TEMP")/work"
+          OUT_DIR="$(cygpath -u "$RUNNER_TEMP")/out"
+          distribution/ffmpeg/build_ffmpeg.sh \
+            --platform windows-x86_64 \
+            --build-number "${{ needs.metadata.outputs.build_number }}" \
+            --work-dir "$WORK_DIR" \
+            --out-dir "$OUT_DIR"
+
+      - name: Verify binary and PE imports
+        shell: bash
+        run: |
+          OUT_DIR="$(cygpath -u "$RUNNER_TEMP")/out"
+          FFMPEG_BIN="${OUT_DIR}/stage-windows-x86_64/ffmpeg.exe"
+          python distribution/ffmpeg/verify_ffmpeg.py --ffmpeg "$FFMPEG_BIN" --platform windows-x86_64
+          python - "$FFMPEG_BIN" <<'PY'
+          import pathlib
+          import sys
+
+          sys.path.insert(0, "distribution/ffmpeg")
+          sys.path.insert(0, "distribution/windows")
+          import pe_imports
+          import verify_ffmpeg
+
+          imports = pe_imports.imported_dlls(pathlib.Path(sys.argv[1]))
+          errors = verify_ffmpeg.check_windows_imports(imports)
+          assert not errors, errors
+          print("Windows PE import check OK:", imports)
+          PY
+
+      - name: Upload Windows FFmpeg assets
+        uses: actions/upload-artifact@v7
+        with:
+          name: ffmpeg-windows-x86_64
+          path: |
+            ${{ runner.temp }}/out/*.zip
+            ${{ runner.temp }}/out/configure-windows-x86_64.txt
+          compression-level: 0
+
+  sources:
+    needs: metadata
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Download and archive exact upstream sources and build scripts
+        run: |
+          SRC_OUT="${RUNNER_TEMP}/sources"
+          mkdir -p "$SRC_OUT"
+          download_verified() {
+            local url="$1"
+            local out="$2"
+            local sha="$3"
+            curl -fsSL --retry 3 --retry-delay 5 -o "$out" "$url"
+            echo "${sha}  ${out}" | sha256sum -c -
+          }
+          download_verified \
+            "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz" \
+            "${SRC_OUT}/ffmpeg-${FFMPEG_VERSION}.tar.xz" \
+            "$FFMPEG_SHA256"
+          download_verified \
+            "https://github.com/webmproject/libvpx/archive/refs/tags/v${LIBVPX_VERSION}.tar.gz" \
+            "${SRC_OUT}/libvpx-${LIBVPX_VERSION}.tar.gz" \
+            "$LIBVPX_SHA256"
+          download_verified \
+            "https://github.com/cisco/openh264/archive/refs/tags/v${OPENH264_VERSION}.tar.gz" \
+            "${SRC_OUT}/openh264-${OPENH264_VERSION}.tar.gz" \
+            "$OPENH264_SHA256"
+          tar -czf "${SRC_OUT}/ffmpeg-${FFMPEG_VERSION}-${{ needs.metadata.outputs.build_number }}-build-scripts.tar.gz" \
+            distribution/ffmpeg/build_ffmpeg.sh \
+            distribution/ffmpeg/openh264_loader.c \
+            distribution/ffmpeg/verify_ffmpeg.py \
+            .github/workflows/ffmpeg.yaml
+
+      - name: Upload source tarballs and build scripts
+        uses: actions/upload-artifact@v7
+        with:
+          name: ffmpeg-sources
+          path: ${{ runner.temp }}/sources/*
+          compression-level: 0
+
+  release:
+    needs: [metadata, build-linux, build-macos, build-windows, sources]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download build and source artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: ffmpeg-*
+          path: release-files
+          merge-multiple: true
+
+      - name: Compute SHA-256 checksums
+        run: |
+          (cd release-files && sha256sum -- * > SHA256SUMS.txt)
+          cat release-files/SHA256SUMS.txt
+
+      - name: Create or update draft pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.metadata.outputs.tag }}
+          BUILD_NUMBER: ${{ needs.metadata.outputs.build_number }}
+        run: |
+          IS_DRAFT="$(gh release list --limit 100 --json tagName,isDraft \
+            --jq ".[] | select(.tagName == \"${TAG}\") | .isDraft")"
+          if [ -z "$IS_DRAFT" ]; then
+            gh release create "$TAG" release-files/* \
+              --draft --prerelease --target "$GITHUB_SHA" \
+              --title "FFmpeg ${FFMPEG_VERSION} (build ${BUILD_NUMBER})" \
+              --notes "LGPL build of FFmpeg ${FFMPEG_VERSION} (with libvpx ${LIBVPX_VERSION} and OpenH264 ${OPENH264_VERSION} loader stub) for PyMOL-Open-Source. Publish as a pre-release so the website workflow skips it."
+          elif [ "$IS_DRAFT" = "true" ]; then
+            gh release upload "$TAG" release-files/* --clobber
+          else
+            echo "Release ${TAG} is already published; its assets cannot be overwritten." >&2
+            exit 1
+          fi

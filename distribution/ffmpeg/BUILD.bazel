@@ -88,6 +88,22 @@ py_test(
     deps = [":verify_ffmpeg_lib"],
 )
 
+py_test(
+    name = "workflow_test",
+    size = "small",
+    srcs = ["workflow_test.py"],
+    args = [
+        "$(rootpath //:.github/workflows/ffmpeg.yaml)",
+        "$(rootpath :build_ffmpeg.sh)",
+    ],
+    data = [
+        ":build_ffmpeg.sh",
+        "//:.github/workflows/ffmpeg.yaml",
+    ],
+    legacy_create_init = False,
+    python_version = "3.13",
+)
+
 filegroup(
     name = "python_srcs",
     srcs = glob(["**/*.py"]),
