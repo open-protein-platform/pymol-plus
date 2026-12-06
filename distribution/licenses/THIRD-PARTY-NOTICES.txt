@@ -89,6 +89,20 @@ libxcb-cursor (Linux only; MIT license)
 OpenBLAS, libgfortran and libquadmath (bundled by numpy)
     Covered by numpy/LICENSE.txt.
 
+FFmpeg 7.1.3 (LGPL v2.1 or later) and libvpx 1.15.2 (BSD-3-Clause)
+    FFmpeg is compiled with `--disable-gpl --disable-nonfree` and links static
+    libvpx for VP9 WebM encoding. See ffmpeg/LICENSE.ffmpeg-LGPLv2.1.txt,
+    ffmpeg/LICENSE.libvpx.txt, and the exact configure line in
+    ffmpeg/configure-*.txt. Matching upstream source tarballs and build scripts
+    are published at
+    https://github.com/open-protein-platform/pymol-plus/releases/tag/ffmpeg-7.1.3-1
+
+OpenH264 dynamic loader API (Linux and Windows; BSD-2-Clause)
+    FFmpeg compiles Cisco's OpenH264 2.6.0 API headers behind a runtime
+    loader stub; see ffmpeg/LICENSE.openh264-headers.txt. When enabled by the
+    user on Linux or Windows N, the OpenH264 binary is downloaded separately
+    from Cisco Systems, Inc.: OpenH264 Video Codec provided by Cisco Systems, Inc.
+
 
 Source code
 -----------

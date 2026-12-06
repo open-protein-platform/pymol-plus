@@ -122,11 +122,43 @@ def _take_gui_option(argv: list[str]) -> list[str]:
   return tmp_arguments
 
 
+BUNDLED_FFMPEG_VARIABLE = "PYMOL_BUNDLED_FFMPEG"
+"""The environment variable holding the bundled ffmpeg executable path."""
+
+
+def _add_bundled_ffmpeg_to_path() -> None:
+  """Appends the bundled ffmpeg directory to PATH after user entries.
+
+  Putting the bundled binary at the back of PATH keeps a user-installed
+  ffmpeg ahead of it while making ffmpeg available to PyMOL's movie export
+  and any user plugin.
+  """
+  tmp_root = os.environ.get("PYMOL_APP_ROOT")
+  if not tmp_root:
+    return
+  tmp_dir = os.path.join(tmp_root, "ffmpeg")
+  tmp_name = "ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"
+  tmp_binary = os.path.join(tmp_dir, tmp_name)
+  if not os.path.isfile(tmp_binary):
+    return
+  os.environ.setdefault(BUNDLED_FFMPEG_VARIABLE, tmp_binary)
+  tmp_current = os.environ.get("PATH", "")
+  tmp_entries = [tmp_entry for tmp_entry in tmp_current.split(os.pathsep) if tmp_entry]
+  tmp_norm_dir = os.path.normcase(os.path.normpath(tmp_dir))
+  if not any(
+    os.path.normcase(os.path.normpath(tmp_entry)) == tmp_norm_dir
+    for tmp_entry in tmp_entries
+  ):
+    tmp_entries.append(tmp_dir)
+    os.environ["PATH"] = os.pathsep.join(tmp_entries)
+
+
 if __name__ == '__main__':
   _use_app_user_model_id()
   _use_system_ca_certificates()
   _use_pyside6()
   _use_whole_scale_on_wayland()
+  _add_bundled_ffmpeg_to_path()
   sys.argv[:] = _take_gui_option(sys.argv)
 
   import pymol  # only after the environment is set up (imports ssl)

@@ -4,7 +4,7 @@
 
 load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
 load("//tools/bazel:wheel_merge.bzl", "merge_wheel_files")
-load(":app_bundle.bzl", "app_bundle")
+load(":app_bundle.bzl", "app_bundle", "ffmpeg_bundle_files", "select_target_platform")
 
 exports_files([
     "tests/edited_base_test.py",
@@ -91,7 +91,15 @@ app_bundle(
         "@platforms//os:linux": {
             "@gomp_linux//:libgomp": "runtime/lib/libgomp.so.1",
             "//distribution/linux:libxcb_cursor": "runtime/lib/python3.13/site-packages/PySide6/Qt/lib/libxcb-cursor.so.0",
-        },
+        } | ffmpeg_bundle_files("@ffmpeg_linux_x86_64", "linux-x86_64", openh264 = True),
+        "@platforms//os:windows": ffmpeg_bundle_files(
+            "@ffmpeg_windows_x86_64",
+            "windows-x86_64",
+            exe = "ffmpeg.exe",
+            openh264 = True,
+        ),
+        ":macos_arm64": ffmpeg_bundle_files("@ffmpeg_macos_arm64", "macos-arm64"),
+        "@platforms//os:macos": ffmpeg_bundle_files("@ffmpeg_macos_x86_64", "macos-x86_64"),
         "//conditions:default": {},
     }),
     distributions = [
@@ -154,12 +162,7 @@ app_bundle(
         "//conditions:default": [],
     }),
     site_packages = ":site_packages",
-    target = select({
-        "@platforms//os:windows": "windows-x86_64",
-        ":macos_arm64": "macos-arm64",
-        "@platforms//os:macos": "macos-x86_64",
-        "//conditions:default": "linux-x86_64",
-    }),
+    target = select_target_platform(),
     visibility = ["//distribution:__subpackages__"],
     wheel = "//tools/bazel/wheel",
 )
@@ -174,6 +177,23 @@ py_test(
     legacy_create_init = False,
     target_compatible_with = ["@platforms//os:windows"],
     deps = ["//distribution/windows:pe_imports"],
+)
+
+# Bundled FFmpeg: LGPL build, expected encoders, no GPL flags, WebM/GIF without OpenH264.
+py_test(
+    name = "ffmpeg_bundle_test",
+    size = "medium",
+    srcs = ["tests/ffmpeg_bundle_test.py"],
+    args = ["$(rootpath :bundle)"] + select_target_platform(as_list = True) + [
+        "$(rootpath //distribution/ffmpeg:versions.env)",
+    ],
+    data = [
+        ":bundle",
+        "//distribution/ffmpeg:versions.env",
+    ],
+    legacy_create_init = False,
+    python_version = "3.13",
+    deps = ["//distribution/ffmpeg:verify_ffmpeg_lib"],
 )
 
 filegroup(

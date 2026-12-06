@@ -11,9 +11,12 @@ Prints "SMOKE TEST OK" on success, otherwise exits with status 1.
 """
 import ctypes
 import faulthandler
+import importlib
 import os
 import pathlib
+import shutil
 import ssl
+import subprocess
 import sys
 import tempfile
 import time
@@ -74,6 +77,19 @@ def check_licenses() -> None:
                    "LGPL-3.0.txt", "PySide6_Essentials/LGPL-3.0.txt", "Python/LICENSE.txt"):
     tmp_text = tmp_licenses_dir / tmp_name
     assert tmp_text.is_file(), f"license file missing: {tmp_name}"
+  if tmp_app_root:
+    tmp_ffmpeg_licenses = [
+      "ffmpeg/LICENSE.ffmpeg-LGPLv2.1.txt",
+      "ffmpeg/LICENSE.libvpx.txt",
+    ]
+    if sys.platform in ("win32", "linux"):
+      tmp_ffmpeg_licenses.append("ffmpeg/LICENSE.openh264-headers.txt")
+    for tmp_name in tmp_ffmpeg_licenses:
+      tmp_text = tmp_licenses_dir / tmp_name
+      assert tmp_text.is_file(), f"license file missing: {tmp_name}"
+    assert list((tmp_licenses_dir / "ffmpeg").glob("configure-*.txt")), (
+      "ffmpeg configure line missing in licenses/ffmpeg/"
+    )
   # The Windows app bundles the Microsoft C++ runtime with its license: the
   # Bazel-built app in licenses/, the cx_Freeze app in share/licenses/.
   if sys.platform == "win32":
@@ -204,6 +220,128 @@ def check_commands(a_tmp_dir: str) -> None:
   assert os.path.getsize(tmp_png) > 1000, "ray-traced image is empty"
 
 
+def _run_bundled_ffmpeg(
+  a_ffmpeg_bin: str,
+  a_frame_pattern: str,
+  a_output_path: str,
+  a_label: str,
+  a_h264: object = None,
+) -> None:
+  """Encodes rendered frames with bundled ffmpeg and asserts non-empty output.
+
+  Args:
+    a_ffmpeg_bin: Path to the bundled ffmpeg executable.
+    a_frame_pattern: Printf-style input PNG pattern.
+    a_output_path: Destination movie file path.
+    a_label: Short format label for failure messages.
+    a_h264: Optional H.264 encoder selection from ``select_h264_encoder``.
+  """
+  tmp_pymol3_movie = importlib.import_module("pymol3.movie")
+  if a_h264 is None:
+    tmp_command, _ = tmp_pymol3_movie.build_ffmpeg_args(
+      a_ffmpeg_bin, a_frame_pattern, a_output_path, 10.0, 80
+    )
+  else:
+    tmp_command, _ = tmp_pymol3_movie.build_ffmpeg_args(
+      a_ffmpeg_bin,
+      a_frame_pattern,
+      a_output_path,
+      10.0,
+      80,
+      width=64,
+      height=64,
+      h264=a_h264,
+    )
+  tmp_result = subprocess.run(
+    tmp_command, capture_output=True, text=True, check=False, timeout=60
+  )
+  assert tmp_result.returncode == 0, (
+    f"bundled {a_label} failed: {tmp_result.stderr}"
+  )
+  assert os.path.getsize(a_output_path) > 200
+
+
+def check_movie_export(a_tmp_dir: str) -> None:
+  """Verifies bundled ffmpeg is on PATH and exports WebM (and native MP4).
+
+  Args:
+    a_tmp_dir: Temporary directory for test output artifacts.
+  """
+  tmp_app_root = os.environ.get("PYMOL_APP_ROOT")
+  if not tmp_app_root:
+    return
+  tmp_bundled = os.environ.get("PYMOL_BUNDLED_FFMPEG")
+  assert tmp_bundled and os.path.isfile(tmp_bundled), (
+    f"PYMOL_BUNDLED_FFMPEG missing: {tmp_bundled!r}"
+  )
+  if sys.platform != "win32":
+    assert os.access(tmp_bundled, os.X_OK), (
+      f"bundled ffmpeg is not executable: {tmp_bundled}"
+    )
+  tmp_ffmpeg_dir = os.path.normcase(
+    os.path.normpath(os.path.join(tmp_app_root, "ffmpeg"))
+  )
+  tmp_path_entries = [
+    os.path.normcase(os.path.normpath(tmp_entry))
+    for tmp_entry in os.environ.get("PATH", "").split(os.pathsep)
+    if tmp_entry
+  ]
+  assert tmp_ffmpeg_dir in tmp_path_entries, (
+    f"{tmp_ffmpeg_dir!r} missing from PATH"
+  )
+  assert shutil.which("ffmpeg", path=os.path.dirname(tmp_bundled)) is not None
+  if not pymol.invocation.options.no_gui:
+    return
+  cmd.mset("1 x2")
+  tmp_webm = os.path.join(a_tmp_dir, "smoke.webm")
+  cmd.movie.produce(
+    tmp_webm, mode="ray", width=160, height=120, encoder="ffmpeg", quiet=1
+  )
+  assert os.path.isfile(tmp_webm) and os.path.getsize(tmp_webm) > 200, (
+    f"WebM smoke export failed: {tmp_webm}"
+  )
+  tmp_pymol3_movie = importlib.import_module("pymol3.movie")
+  tmp_png_dir = os.path.join(a_tmp_dir, "bundled_frames")
+  os.makedirs(tmp_png_dir, exist_ok=True)
+  cmd.png(os.path.join(tmp_png_dir, "mov0001.png"), width=64, height=64, ray=1)
+  cmd.png(os.path.join(tmp_png_dir, "mov0002.png"), width=64, height=64, ray=1)
+  tmp_frame_pattern = os.path.join(tmp_png_dir, "mov%04d.png")
+  _run_bundled_ffmpeg(
+    tmp_bundled,
+    tmp_frame_pattern,
+    os.path.join(a_tmp_dir, "bundled_smoke.webm"),
+    "WebM",
+  )
+  if sys.platform in ("darwin", "win32"):
+    tmp_pymol_movie = importlib.import_module("pymol.movie")
+    tmp_selection = tmp_pymol3_movie.select_h264_encoder(
+      tmp_pymol_movie.find_exe("ffmpeg"), tmp_pymol3_movie.bundled_ffmpeg_path()
+    )
+    if sys.platform == "darwin":
+      assert tmp_selection is not None, (
+        "macOS VideoToolbox H.264 encoder unavailable"
+      )
+      tmp_bundled_selection = tmp_pymol3_movie.select_h264_encoder(
+        None, tmp_bundled
+      )
+      assert tmp_bundled_selection is not None
+      _run_bundled_ffmpeg(
+        tmp_bundled,
+        tmp_frame_pattern,
+        os.path.join(a_tmp_dir, "bundled_smoke.mp4"),
+        "MP4",
+        tmp_bundled_selection,
+      )
+    if tmp_selection is not None:
+      tmp_mp4 = os.path.join(a_tmp_dir, "smoke.mp4")
+      cmd.movie.produce(
+        tmp_mp4, mode="ray", width=160, height=120, encoder="ffmpeg", quiet=1
+      )
+      assert os.path.isfile(tmp_mp4) and os.path.getsize(tmp_mp4) > 200, (
+        f"MP4 smoke export failed: {tmp_mp4}"
+      )
+
+
 def check_gui(a_tmp_dir: str) -> str:
   """Checks the Qt GUI and OpenGL rendering.
 
@@ -241,6 +379,7 @@ try:
   check_certificates()
   with tempfile.TemporaryDirectory() as tmp_dir:
     check_commands(tmp_dir)
+    check_movie_export(tmp_dir)
     tmp_mode = check_gui(tmp_dir)
     if check_online(tmp_dir):
       tmp_mode += ", online"

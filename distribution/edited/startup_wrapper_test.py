@@ -9,6 +9,7 @@ import importlib.util
 import os
 import pathlib
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -113,6 +114,109 @@ class TakeGuiOptionTest(unittest.TestCase):
     self.assertEqual(_WRAPPER.GUI_VARIABLE, app.ENVIRONMENT_VARIABLE)
     self.assertEqual(
         sorted(_WRAPPER.GUI_OPTIONS.values()), sorted(app.STYLES)
+    )
+
+
+class BundledFfmpegPathTest(unittest.TestCase):
+  """Bundled ffmpeg is appended after user PATH and exported if present."""
+
+  def setUp(self) -> None:
+    """Isolates environment variables modified by startup_wrapper."""
+    tmp_patch = mock.patch.dict(os.environ)
+    tmp_patch.start()
+    self.addCleanup(tmp_patch.stop)
+    os.environ.pop("PYMOL_APP_ROOT", None)
+    os.environ.pop(_WRAPPER.BUNDLED_FFMPEG_VARIABLE, None)
+
+  def _create_bundled_binary(self, root: pathlib.Path) -> pathlib.Path:
+    """Creates a placeholder bundled ffmpeg binary in a temp app folder.
+
+    Args:
+      root: Temporary app root folder.
+
+    Returns:
+      Path to the created placeholder executable.
+    """
+    tmp_name = "ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"
+    tmp_binary = root / "ffmpeg" / tmp_name
+    tmp_binary.parent.mkdir(parents=True, exist_ok=True)
+    tmp_binary.write_text("", encoding="utf-8")
+    return tmp_binary
+
+  def test_appends_ffmpeg_dir_and_sets_bundled_env(self) -> None:
+    """Appends <root>/ffmpeg after existing PATH entries once."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      tmp_root = pathlib.Path(tmp_dir)
+      tmp_binary = self._create_bundled_binary(tmp_root)
+      os.environ["PYMOL_APP_ROOT"] = str(tmp_root)
+      os.environ["PATH"] = os.pathsep.join(["/user/bin", "/usr/bin"])
+
+      _WRAPPER._add_bundled_ffmpeg_to_path()
+      self.assertEqual(
+        os.environ["PATH"].split(os.pathsep),
+        ["/user/bin", "/usr/bin", str(tmp_binary.parent)],
+      )
+      self.assertEqual(
+        os.environ[_WRAPPER.BUNDLED_FFMPEG_VARIABLE], str(tmp_binary)
+      )
+
+      _WRAPPER._add_bundled_ffmpeg_to_path()
+      self.assertEqual(
+        os.environ["PATH"].split(os.pathsep),
+        ["/user/bin", "/usr/bin", str(tmp_binary.parent)],
+      )
+
+  def test_preserves_existing_bundled_ffmpeg_override(self) -> None:
+    """An explicit PYMOL_BUNDLED_FFMPEG override is kept via setdefault."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      tmp_root = pathlib.Path(tmp_dir)
+      self._create_bundled_binary(tmp_root)
+      os.environ["PYMOL_APP_ROOT"] = str(tmp_root)
+      os.environ[_WRAPPER.BUNDLED_FFMPEG_VARIABLE] = "/custom/ffmpeg"
+
+      _WRAPPER._add_bundled_ffmpeg_to_path()
+      self.assertEqual(
+        os.environ[_WRAPPER.BUNDLED_FFMPEG_VARIABLE], "/custom/ffmpeg"
+      )
+
+  def test_missing_app_root_or_ffmpeg_leaves_env_unchanged(self) -> None:
+    """Unset PYMOL_APP_ROOT or missing ffmpeg folder changes nothing."""
+    os.environ["PATH"] = "/usr/bin"
+    _WRAPPER._add_bundled_ffmpeg_to_path()
+    self.assertEqual(os.environ["PATH"], "/usr/bin")
+    self.assertNotIn(_WRAPPER.BUNDLED_FFMPEG_VARIABLE, os.environ)
+
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      os.environ["PYMOL_APP_ROOT"] = tmp_dir
+      _WRAPPER._add_bundled_ffmpeg_to_path()
+      self.assertEqual(os.environ["PATH"], "/usr/bin")
+      self.assertNotIn(_WRAPPER.BUNDLED_FFMPEG_VARIABLE, os.environ)
+
+  def test_unset_or_empty_path_and_trailing_slash_dedupe(self) -> None:
+    """Empty/unset PATH gets no leading separator and trailing slash dedupes."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      tmp_root = pathlib.Path(tmp_dir)
+      tmp_binary = self._create_bundled_binary(tmp_root)
+      os.environ["PYMOL_APP_ROOT"] = str(tmp_root)
+
+      os.environ.pop("PATH", None)
+      _WRAPPER._add_bundled_ffmpeg_to_path()
+      self.assertEqual(os.environ["PATH"], str(tmp_binary.parent))
+
+      os.environ["PATH"] = ""
+      _WRAPPER._add_bundled_ffmpeg_to_path()
+      self.assertEqual(os.environ["PATH"], str(tmp_binary.parent))
+
+      os.environ["PATH"] = str(tmp_binary.parent) + os.sep
+      _WRAPPER._add_bundled_ffmpeg_to_path()
+      self.assertEqual(os.environ["PATH"], str(tmp_binary.parent) + os.sep)
+
+  def test_bundled_ffmpeg_variable_matches_pymol3_movie(self) -> None:
+    """startup_wrapper and pymol3.movie share the exact bundled env var name."""
+    from pymol3 import movie
+
+    self.assertEqual(
+      _WRAPPER.BUNDLED_FFMPEG_VARIABLE, movie.BUNDLED_FFMPEG_ENV_VAR
     )
 
 

@@ -158,3 +158,28 @@ app_bundle = rule(
         ),
     },
 )
+
+_TARGET_PLATFORMS = {
+    "@platforms//os:windows": "windows-x86_64",
+    "//distribution/bundle:macos_arm64": "macos-arm64",
+    "@platforms//os:macos": "macos-x86_64",
+    "//conditions:default": "linux-x86_64",
+}
+
+def select_target_platform(as_list = False):
+    """Selects the app target triple, or a one-item list for test args."""
+    if as_list:
+        return select({key: [value] for key, value in _TARGET_PLATFORMS.items()})
+    return select(_TARGET_PLATFORMS)
+
+def ffmpeg_bundle_files(repo, platform, exe = "ffmpeg", openh264 = False):
+    """Returns bundle_files entries for one platform's bundled FFmpeg archive."""
+    files = {
+        "{}//:binary".format(repo): "ffmpeg/{}".format(exe),
+        "{}//:LICENSE.ffmpeg-LGPLv2.1.txt".format(repo): "licenses/ffmpeg/LICENSE.ffmpeg-LGPLv2.1.txt",
+        "{}//:LICENSE.libvpx.txt".format(repo): "licenses/ffmpeg/LICENSE.libvpx.txt",
+        "{}//:configure-{}.txt".format(repo, platform): "licenses/ffmpeg/configure-{}.txt".format(platform),
+    }
+    if openh264:
+        files["{}//:LICENSE.openh264-headers.txt".format(repo)] = "licenses/ffmpeg/LICENSE.openh264-headers.txt"
+    return files
