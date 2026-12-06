@@ -126,7 +126,8 @@ class OpenH264LoaderTest(unittest.TestCase):
         check=True,
         timeout=30,
       )
-      self.assertNotIn("openh264", tmp_otool.stdout.lower())
+      tmp_linked = "\n".join(tmp_otool.stdout.splitlines()[1:])
+      self.assertNotIn("openh264", tmp_linked.lower(), tmp_otool.stdout)
 
 
 if __name__ == "__main__":
