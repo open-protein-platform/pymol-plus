@@ -21,22 +21,22 @@ def _qt():
   """Imports the active Qt binding for GUI tests.
 
   Returns:
-    The ``pymol.Qt`` module.
+    The pymol.Qt module.
   """
   return qt_binding.import_qt()
 
 
 def _movie_dialog_module():
-  """Imports ``pymol3._movie_dialog`` lazily after Qt is available.
+  """Imports pymol3._movie_dialog lazily after Qt is available.
 
   Returns:
-    The ``pymol3._movie_dialog`` module.
+    The pymol3._movie_dialog module.
   """
   return importlib.import_module("pymol3._movie_dialog")
 
 
 class _FakeCmd:
-  """Minimal mock of PyMOL's ``cmd`` API for dialog tests."""
+  """Minimal mock of PyMOL's cmd API for dialog tests."""
 
   def __init__(
       self,
@@ -49,28 +49,28 @@ class _FakeCmd:
     """Configures mocked viewport, frame count, and settings.
 
     Args:
-      viewport: Width and height tuple returned by ``get_viewport``.
-      frames: Frame count returned by ``count_frames``.
-      fps: Movie frame rate returned for ``movie_fps``.
-      quality: Movie quality percent returned for ``movie_quality``.
-      ray_trace: Initial ray-tracing toggle for ``ray_trace_frames``.
+      viewport: Width and height tuple returned by get_viewport.
+      frames: Frame count returned by count_frames.
+      fps: Movie frame rate returned for movie_fps.
+      quality: Movie quality percent returned for movie_quality.
+      ray_trace: Initial ray-tracing toggle for ray_trace_frames.
     """
     self._viewport = viewport
-    """Mocked ``(width, height)`` viewport dimensions."""
+    """Mocked (width, height) viewport dimensions."""
     self._frames = frames
     """Mocked movie frame count."""
     self._fps = fps
     """Mocked movie frame rate."""
     self._quality = quality
-    """Mocked ``movie_quality`` percentage."""
+    """Mocked movie_quality percentage."""
     self._ray_trace = ray_trace
-    """Mocked ``ray_trace_frames`` toggle."""
+    """Mocked ray_trace_frames toggle."""
     self.produce_calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
-    """Recorded calls to ``cmd.movie.produce``."""
+    """Recorded calls to cmd.movie.produce."""
     self.mpng_calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
-    """Recorded calls to ``cmd.mpng``."""
+    """Recorded calls to cmd.mpng."""
     self.movie = types.SimpleNamespace(produce=self._record_produce)
-    """Mocked ``cmd.movie`` namespace exposing ``produce``."""
+    """Mocked cmd.movie namespace exposing produce."""
 
   def _record_produce(
       self,
@@ -83,14 +83,14 @@ class _FakeCmd:
       encoder: str = "ffmpeg",
       quiet: int = 0,
   ) -> None:
-    """Records calls to ``cmd.movie.produce``.
+    """Records calls to cmd.movie.produce.
 
     Args:
       filename: Destination file path.
       width: Output width in pixels.
       height: Output height in pixels.
       quality: Quality percentage.
-      mode: Render mode (``draw`` or ``ray``).
+      mode: Render mode (draw or ray).
       encoder: Selected encoder tool name.
       quiet: PyMOL quietness flag.
     """
@@ -118,7 +118,7 @@ class _FakeCmd:
       quiet: int = 0,
       modal: int = -1,
   ) -> None:
-    """Records calls to ``cmd.mpng``.
+    """Records calls to cmd.mpng.
 
     Args:
       filename: Output path prefix.
@@ -126,7 +126,7 @@ class _FakeCmd:
       height: Output height in pixels.
       mode: PyMOL mpng render mode integer.
       quiet: PyMOL quietness flag.
-      modal: Modal flag forwarded to ``mpng``.
+      modal: Modal flag forwarded to mpng.
     """
     self.mpng_calls.append(
         (
@@ -145,7 +145,7 @@ class _FakeCmd:
     """Returns configured viewport dimensions.
 
     Returns:
-      ``(width, height)`` in pixels.
+      (width, height) in pixels.
     """
     return self._viewport
 
@@ -190,11 +190,11 @@ def _make_parent(tmp_path: pathlib.Path, cmd: _FakeCmd | None = None):
   """Creates a lightweight mock PyMOL main window object.
 
   Args:
-    tmp_path: Temporary directory used as ``initialdir``.
-    cmd: Optional ``_FakeCmd`` instance.
+    tmp_path: Temporary directory used as initialdir.
+    cmd: Optional _FakeCmd instance.
 
   Returns:
-    Object with ``cmd`` and ``initialdir`` attributes.
+    Object with cmd and initialdir attributes.
   """
   return types.SimpleNamespace(
       cmd=_FakeCmd() if cmd is None else cmd,
@@ -215,11 +215,11 @@ def _patch_env(
 
   Args:
     monkeypatch: Pytest fixture for patching module attributes.
-    platform: Target ``sys.platform`` value.
-    first_ffmpeg: Value returned by ``pymol.movie.find_exe('ffmpeg')``.
-    bundled_ffmpeg: Value returned by ``pymol3.movie.bundled_ffmpeg_path``.
-    selection: Value returned by ``select_h264_encoder``.
-    needs_openh264: Value returned by ``needs_openh264_option``.
+    platform: Target sys.platform value.
+    first_ffmpeg: Value returned by pymol.movie.find_exe('ffmpeg').
+    bundled_ffmpeg: Value returned by pymol3.movie.bundled_ffmpeg_path.
+    selection: Value returned by select_h264_encoder.
+    needs_openh264: Value returned by needs_openh264_option.
   """
   monkeypatch.setattr(pymol3_movie.sys, "platform", platform)
   monkeypatch.setattr(
@@ -445,7 +445,7 @@ def test_openh264_inline_download_progress_and_error(
       progress_callback: Optional byte progress callback.
 
     Returns:
-      Fake library path under ``tmp_path``.
+      Fake library path under tmp_path.
     """
     if progress_callback is not None:
       progress_callback(512, 1024)
@@ -530,7 +530,7 @@ def test_openh264_download_cancel(
       progress_callback: Optional byte progress callback.
 
     Returns:
-      Fake library path under ``tmp_path``.
+      Fake library path under tmp_path.
     """
     tmp_started.set()
     for _ in range(40):

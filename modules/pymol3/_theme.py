@@ -1020,11 +1020,11 @@ def build_plugin_manager_stylesheet(palette: ThemePalette) -> str:
 
 
 def _build_dialog_base_stylesheet(root_id: str, palette: ThemePalette) -> str:
-  """Builds shared Plugin-Manager-style QSS rules scoped to ``root_id``.
+  """Builds shared Plugin-Manager-style QSS rules scoped to root_id.
 
   Args:
-    root_id: CSS ID selector such as ``#pymol3_movie_export_dialog``.
-    palette: Active dark or light ``ThemePalette``.
+    root_id: CSS ID selector such as #pymol3_movie_export_dialog.
+    palette: Active dark or light ThemePalette.
 
   Returns:
     Scoped Qt stylesheet covering cards, pill chips, inputs, buttons, badges,
@@ -1232,10 +1232,10 @@ def _build_dialog_base_stylesheet(root_id: str, palette: ThemePalette) -> str:
 
 
 def build_movie_export_stylesheet(palette: ThemePalette) -> str:
-  """Builds a scoped QSS stylesheet for ``#pymol3_movie_export_dialog``.
+  """Builds a scoped QSS stylesheet for #pymol3_movie_export_dialog.
 
   Args:
-    palette: Active dark or light ``ThemePalette``.
+    palette: Active dark or light ThemePalette.
 
   Returns:
     Scoped Qt stylesheet string affecting the Movie Export dialog.

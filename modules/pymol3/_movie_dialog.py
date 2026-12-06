@@ -49,12 +49,12 @@ class FormatSpec:
   """Metadata and UI copy for one movie export output format.
 
   Attributes:
-    key: Short internal format key (e.g., ``mp4``, ``webm``, ``png``).
+    key: Short internal format key (e.g., mp4, webm, png).
     label: Pill chip text in the dialog.
     hint: Concise one-line suitability hint displayed below the chips.
     file_filter: Save-dialog file filter string.
     button_label: Primary action button label when selected.
-    uses_quality: Whether PyMOL's ``quality`` slider affects output.
+    uses_quality: Whether PyMOL's quality slider affects output.
     requires_even: Whether dimensions must be rounded to even pixels.
     primary: Whether shown in the main format strip (vs. Advanced).
   """
@@ -131,7 +131,7 @@ FORMAT_SPECS: tuple[FormatSpec, ...] = (
 _FORMAT_BY_KEY: dict[str, FormatSpec] = {
   tmp_spec.key: tmp_spec for tmp_spec in FORMAT_SPECS
 }
-"""Lookup mapping from format key to ``FormatSpec``."""
+"""Lookup mapping from format key to FormatSpec."""
 
 
 class _DownloadCancelled(Exception):
@@ -146,7 +146,7 @@ def _round_even(value: float, minimum: int = 2) -> int:
     minimum: Lowest allowed even dimension.
 
   Returns:
-    Even integer >= ``minimum``.
+    Even integer >= minimum.
   """
   return max(minimum, int(round(value / 2.0)) * 2)
 
@@ -159,7 +159,7 @@ def _floor_even(value: int, minimum: int = 2) -> int:
     minimum: Lowest allowed even dimension.
 
   Returns:
-    Even integer <= ``value`` (clamped to >= ``minimum``).
+    Even integer <= value (clamped to >= minimum).
   """
   return max(minimum, (int(value) // 2) * 2)
 
@@ -168,10 +168,10 @@ def _has_encoder_exe(name: str) -> bool:
   """Checks whether the named movie encoder executable is available.
 
   Args:
-    name: Encoder tool name (``ffmpeg``, ``mpeg_encode``, or ``convert``).
+    name: Encoder tool name (ffmpeg, mpeg_encode, or convert).
 
   Returns:
-    True when the system executable exists (or bundled ffmpeg for ``ffmpeg``).
+    True when the system executable exists (or bundled ffmpeg for ffmpeg).
   """
   if not name:
     return False
@@ -194,15 +194,15 @@ class MovieExportDialog(QtWidgets.QDialog):
     """Builds and populates the Movie Export dialog from PyMOL state.
 
     Args:
-      parent: PyMOL main window owning ``cmd`` and ``initialdir``.
-      preselect: Optional preselected format key (e.g., ``png`` or ``mov``).
-      scheme: Optional initial theme scheme override (``dark`` or ``light``).
+      parent: PyMOL main window owning cmd and initialdir.
+      preselect: Optional preselected format key (e.g., png or mov).
+      scheme: Optional initial theme scheme override (dark or light).
     """
     super().__init__(
         parent if isinstance(parent, QtWidgets.QWidget) else None
     )
     self._parent_window = parent
-    """PyMOL main window object exposing ``cmd`` and ``initialdir``."""
+    """PyMOL main window object exposing cmd and initialdir."""
     self._cmd = parent.cmd
     """PyMOL command API bound to the parent window."""
     self._scheme = (
@@ -218,16 +218,16 @@ class MovieExportDialog(QtWidgets.QDialog):
     self._tooltip_filter = _widgets._ModernToolTipFilter(
         self._tooltip_popup, self
     )
-    """Event filter routing child widget tooltips to ``_tooltip_popup``."""
+    """Event filter routing child widget tooltips to _tooltip_popup."""
 
     self._cancel_event: threading.Event | None = None
     """Cancellation event for active OpenH264 background downloads."""
     self._download_thread: threading.Thread | None = None
     """Active background OpenH264 download worker thread."""
     self._download_state: dict[str, object] = {}
-    """Shared progress/completion snapshot protected by ``_download_lock``."""
+    """Shared progress/completion snapshot protected by _download_lock."""
     self._download_lock = threading.Lock()
-    """Mutex guarding ``_download_state`` between worker and poll timer."""
+    """Mutex guarding _download_state between worker and poll timer."""
     self._download_timer = QtCore.QTimer(self)
     """30 ms UI poll timer updating the inline OpenH264 progress bar."""
     self._download_timer.setInterval(30)
@@ -259,7 +259,7 @@ class MovieExportDialog(QtWidgets.QDialog):
     """Reads PyMOL's viewport size with a sensible fallback.
 
     Returns:
-      ``(width, height)`` in pixels.
+      (width, height) in pixels.
     """
     try:
       tmp_width, tmp_height = self._cmd.get_viewport()
@@ -275,7 +275,7 @@ class MovieExportDialog(QtWidgets.QDialog):
       default: Fallback integer if unavailable.
 
     Returns:
-      Setting value or ``default``.
+      Setting value or default.
     """
     try:
       return int(self._cmd.get_setting_int(name))
@@ -286,7 +286,7 @@ class MovieExportDialog(QtWidgets.QDialog):
     """Builds a concise frame count and duration suffix for the format card.
 
     Returns:
-      Summary text such as ``30 frames (1.0 s)`` or ``Current view``.
+      Summary text such as 30 frames (1.0 s) or Current view.
     """
     try:
       tmp_frames = int(self._cmd.count_frames())
@@ -310,7 +310,7 @@ class MovieExportDialog(QtWidgets.QDialog):
       text: Section title string.
 
     Returns:
-      Configured ``QLabel``.
+      Configured QLabel.
     """
     tmp_label = QtWidgets.QLabel(text, self)
     tmp_label.setProperty("role", "section")
@@ -326,7 +326,7 @@ class MovieExportDialog(QtWidgets.QDialog):
       checkable: Whether the chip acts as a toggle.
 
     Returns:
-      Configured ``QPushButton``.
+      Configured QPushButton.
     """
     tmp_button = QtWidgets.QPushButton(text, self)
     tmp_button.setProperty("role", "pill_chip")
@@ -511,7 +511,7 @@ class MovieExportDialog(QtWidgets.QDialog):
     tmp_error_layout = QtWidgets.QHBoxLayout(self.error_banner)
     tmp_error_layout.setContentsMargins(10, 6, 10, 6)
     self.error_label = QtWidgets.QLabel("", self.error_banner)
-    """Error message text inside ``error_banner``."""
+    """Error message text inside error_banner."""
     self.error_label.setProperty("role", "notice_text")
     self.error_label.setWordWrap(True)
     tmp_error_layout.addWidget(self.error_label, 1)
@@ -618,7 +618,7 @@ class MovieExportDialog(QtWidgets.QDialog):
     """Video quality percentage slider (0..100)."""
     self.quality_slider.setRange(0, 100)
     self.quality_value_label = QtWidgets.QLabel("90%", self.quality_row)
-    """Live percentage readout next to ``quality_slider``."""
+    """Live percentage readout next to quality_slider."""
     self.quality_value_label.setObjectName("movie_quality_value")
     self.quality_slider.valueChanged.connect(
         lambda val: self.quality_value_label.setText(f"{val}%")
@@ -715,7 +715,7 @@ class MovieExportDialog(QtWidgets.QDialog):
     """Initializes encoder, format, viewport dimensions, render, and quality.
 
     Args:
-      preselect: Optional preselected format key (``png`` or ``mov``).
+      preselect: Optional preselected format key (png or mov).
     """
     tmp_found_index = 0
     for tmp_index, tmp_name in enumerate(_ENCODER_ORDER):
@@ -756,7 +756,7 @@ class MovieExportDialog(QtWidgets.QDialog):
     """Returns the currently selected format key.
 
     Returns:
-      One of ``mp4``, ``webm``, ``gif``, ``mov``, ``png``, or ``mpg``.
+      One of mp4, webm, gif, mov, png, or mpg.
     """
     for tmp_key, tmp_button in self.format_buttons.items():
       if tmp_button.isChecked():
@@ -764,7 +764,7 @@ class MovieExportDialog(QtWidgets.QDialog):
     return "mp4"
 
   def _switch_format(self, format_key: str) -> None:
-    """Selects ``format_key`` cleanly if present.
+    """Selects format_key cleanly if present.
 
     Args:
       format_key: Target format key.
@@ -810,7 +810,7 @@ class MovieExportDialog(QtWidgets.QDialog):
     """Applies a standard height preset scaled to the current aspect ratio.
 
     Args:
-      height: Target height in pixels (e.g., ``1080``, ``720``, ``480``).
+      height: Target height in pixels (e.g., 1080, 720, 480).
     """
     tmp_vp_w, tmp_vp_h = self._safe_viewport()
     tmp_aspect = (
@@ -947,7 +947,7 @@ class MovieExportDialog(QtWidgets.QDialog):
   def _set_widget_property(
       self, widget: QtWidgets.QWidget, name: str, value: object
   ) -> None:
-    """Updates a dynamic Qt stylesheet property and repolishes ``widget``.
+    """Updates a dynamic Qt stylesheet property and repolishes widget.
 
     Args:
       widget: Target widget.
@@ -1170,7 +1170,7 @@ class MovieExportDialog(QtWidgets.QDialog):
     self._open_save_dialog_and_export()
 
   def _open_save_dialog_and_export(self) -> None:
-    """Opens the Save As dialog and runs ``cmd.movie.produce`` or ``mpng``."""
+    """Opens the Save As dialog and runs cmd.movie.produce or mpng."""
     tmp_spec = _FORMAT_BY_KEY[self.selected_format()]
     tmp_initialdir = getattr(self._parent_window, "initialdir", "")
     tmp_fname = getSaveFileNameWithExt(
@@ -1214,7 +1214,7 @@ class MovieExportDialog(QtWidgets.QDialog):
     """Applies Dark or Light Plugin Manager theme tokens across all widgets.
 
     Args:
-      scheme: Target color scheme identifier (``dark`` or ``light``).
+      scheme: Target color scheme identifier (dark or light).
     """
     self._scheme = scheme
     self._palette = _theme.palette_for(scheme)
@@ -1241,14 +1241,14 @@ class MovieExportDialog(QtWidgets.QDialog):
 def show_movie_export_dialog(
     parent: object, preselect: str | None = None
 ) -> MovieExportDialog:
-  """Opens the Plugin-Manager-style Movie Export dialog for ``parent``.
+  """Opens the Plugin-Manager-style Movie Export dialog for parent.
 
   Args:
-    parent: PyMOL main window instance exposing ``cmd`` and ``initialdir``.
-    preselect: Optional preselected format key (``png`` or ``mov``).
+    parent: PyMOL main window instance exposing cmd and initialdir.
+    preselect: Optional preselected format key (png or mov).
 
   Returns:
-    Displayed ``MovieExportDialog`` instance.
+    Displayed MovieExportDialog instance.
   """
   tmp_existing = getattr(parent, "_pymol3_movie_export_dialog", None)
   if tmp_existing is not None:

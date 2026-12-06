@@ -28,17 +28,17 @@ def _qt():
   """Imports the Qt binding lazily for GUI tests only.
 
   Returns:
-    The ``pymol.Qt`` module.
+    The pymol.Qt module.
   """
   return qt_binding.import_qt()
 
 
 def _load_edited(module_name: str, relative_path: str):
-  """Loads one overlay module from ``distribution/edited/`` by file path.
+  """Loads one overlay module from distribution/edited/ by file path.
 
   Args:
     module_name: Target Python module name (supports package relative imports).
-    relative_path: Path relative to ``distribution/edited/``.
+    relative_path: Path relative to distribution/edited/.
 
   Returns:
     Loaded module object.
@@ -183,7 +183,7 @@ def test_edited_movie_encode_uses_h264_args_and_formats_error(
       """Returns canned libopenh264 failure stderr without blocking.
 
       Returns:
-        A ``(None, stderr_bytes)`` tuple matching ``Popen.communicate``.
+        A (None, stderr_bytes) tuple matching Popen.communicate.
       """
       return (None, b"[libopenh264] encoder init failed\n")
 
@@ -369,7 +369,7 @@ def test_edited_movie_encode_webm_falls_back_to_bundled_ffmpeg(
       """Returns empty stderr matching Popen.communicate.
 
       Returns:
-        ``(None, b"")`` tuple.
+        (None, b"") tuple.
       """
       return (None, b"")
 
