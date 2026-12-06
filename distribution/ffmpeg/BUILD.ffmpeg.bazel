@@ -3,7 +3,7 @@
 exports_files(glob(["*"]))
 
 filegroup(
-    name = "ffmpeg",
+    name = "binary",
     srcs = select({
         "@platforms//os:windows": ["ffmpeg.exe"],
         "//conditions:default": ["ffmpeg"],

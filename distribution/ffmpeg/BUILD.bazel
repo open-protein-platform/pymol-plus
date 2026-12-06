@@ -77,6 +77,7 @@ py_library(
     name = "verify_ffmpeg_lib",
     srcs = ["verify_ffmpeg.py"],
     imports = ["."],
+    visibility = ["//distribution:__subpackages__"],
 )
 
 py_test(

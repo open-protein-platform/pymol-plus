@@ -11,8 +11,10 @@ Prints "SMOKE TEST OK" on success, otherwise exits with status 1.
 """
 import ctypes
 import faulthandler
+import importlib
 import os
 import pathlib
+import shutil
 import ssl
 import sys
 import tempfile
@@ -74,6 +76,16 @@ def check_licenses() -> None:
                    "LGPL-3.0.txt", "PySide6_Essentials/LGPL-3.0.txt", "Python/LICENSE.txt"):
     tmp_text = tmp_licenses_dir / tmp_name
     assert tmp_text.is_file(), f"license file missing: {tmp_name}"
+  if tmp_app_root:
+    tmp_ffmpeg_licenses = [
+      "ffmpeg/LICENSE.ffmpeg-LGPLv2.1.txt",
+      "ffmpeg/LICENSE.libvpx.txt",
+    ]
+    if sys.platform in ("win32", "linux"):
+      tmp_ffmpeg_licenses.append("ffmpeg/LICENSE.openh264-headers.txt")
+    for tmp_name in tmp_ffmpeg_licenses:
+      tmp_text = tmp_licenses_dir / tmp_name
+      assert tmp_text.is_file(), f"license file missing: {tmp_name}"
   # The Windows app bundles the Microsoft C++ runtime with its license: the
   # Bazel-built app in licenses/, the cx_Freeze app in share/licenses/.
   if sys.platform == "win32":
@@ -204,6 +216,44 @@ def check_commands(a_tmp_dir: str) -> None:
   assert os.path.getsize(tmp_png) > 1000, "ray-traced image is empty"
 
 
+def check_movie_export(a_tmp_dir: str) -> None:
+  """Verifies bundled ffmpeg is on PATH and exports WebM (and native MP4).
+
+  Args:
+    a_tmp_dir: Temporary directory for test output artifacts.
+  """
+  if os.environ.get("PYMOL_APP_ROOT"):
+    assert shutil.which("ffmpeg") is not None, "bundled ffmpeg missing on PATH"
+  if not pymol.invocation.options.no_gui:
+    return
+  cmd.mset("1 x2")
+  tmp_webm = os.path.join(a_tmp_dir, "smoke.webm")
+  cmd.movie.produce(
+    tmp_webm, mode="ray", width=160, height=120, encoder="ffmpeg", quiet=1
+  )
+  assert os.path.isfile(tmp_webm) and os.path.getsize(tmp_webm) > 200, (
+    f"WebM smoke export failed: {tmp_webm}"
+  )
+  if sys.platform in ("darwin", "win32"):
+    tmp_pymol_movie = importlib.import_module("pymol.movie")
+    tmp_pymol3_movie = importlib.import_module("pymol3.movie")
+
+    if (
+      tmp_pymol3_movie.select_h264_encoder(
+        tmp_pymol_movie.find_exe("ffmpeg"),
+        tmp_pymol3_movie.bundled_ffmpeg_path(),
+      )
+      is not None
+    ):
+      tmp_mp4 = os.path.join(a_tmp_dir, "smoke.mp4")
+      cmd.movie.produce(
+        tmp_mp4, mode="ray", width=160, height=120, encoder="ffmpeg", quiet=1
+      )
+      assert os.path.isfile(tmp_mp4) and os.path.getsize(tmp_mp4) > 200, (
+        f"MP4 smoke export failed: {tmp_mp4}"
+      )
+
+
 def check_gui(a_tmp_dir: str) -> str:
   """Checks the Qt GUI and OpenGL rendering.
 
@@ -241,6 +291,7 @@ try:
   check_certificates()
   with tempfile.TemporaryDirectory() as tmp_dir:
     check_commands(tmp_dir)
+    check_movie_export(tmp_dir)
     tmp_mode = check_gui(tmp_dir)
     if check_online(tmp_dir):
       tmp_mode += ", online"

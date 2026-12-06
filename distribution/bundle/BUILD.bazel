@@ -91,6 +91,30 @@ app_bundle(
         "@platforms//os:linux": {
             "@gomp_linux//:libgomp": "runtime/lib/libgomp.so.1",
             "//distribution/linux:libxcb_cursor": "runtime/lib/python3.13/site-packages/PySide6/Qt/lib/libxcb-cursor.so.0",
+            "@ffmpeg_linux_x86_64//:binary": "ffmpeg/ffmpeg",
+            "@ffmpeg_linux_x86_64//:LICENSE.ffmpeg-LGPLv2.1.txt": "licenses/ffmpeg/LICENSE.ffmpeg-LGPLv2.1.txt",
+            "@ffmpeg_linux_x86_64//:LICENSE.libvpx.txt": "licenses/ffmpeg/LICENSE.libvpx.txt",
+            "@ffmpeg_linux_x86_64//:LICENSE.openh264-headers.txt": "licenses/ffmpeg/LICENSE.openh264-headers.txt",
+            "@ffmpeg_linux_x86_64//:configure-linux-x86_64.txt": "licenses/ffmpeg/configure-linux-x86_64.txt",
+        },
+        "@platforms//os:windows": {
+            "@ffmpeg_windows_x86_64//:binary": "ffmpeg/ffmpeg.exe",
+            "@ffmpeg_windows_x86_64//:LICENSE.ffmpeg-LGPLv2.1.txt": "licenses/ffmpeg/LICENSE.ffmpeg-LGPLv2.1.txt",
+            "@ffmpeg_windows_x86_64//:LICENSE.libvpx.txt": "licenses/ffmpeg/LICENSE.libvpx.txt",
+            "@ffmpeg_windows_x86_64//:LICENSE.openh264-headers.txt": "licenses/ffmpeg/LICENSE.openh264-headers.txt",
+            "@ffmpeg_windows_x86_64//:configure-windows-x86_64.txt": "licenses/ffmpeg/configure-windows-x86_64.txt",
+        },
+        ":macos_arm64": {
+            "@ffmpeg_macos_arm64//:binary": "ffmpeg/ffmpeg",
+            "@ffmpeg_macos_arm64//:LICENSE.ffmpeg-LGPLv2.1.txt": "licenses/ffmpeg/LICENSE.ffmpeg-LGPLv2.1.txt",
+            "@ffmpeg_macos_arm64//:LICENSE.libvpx.txt": "licenses/ffmpeg/LICENSE.libvpx.txt",
+            "@ffmpeg_macos_arm64//:configure-macos-arm64.txt": "licenses/ffmpeg/configure-macos-arm64.txt",
+        },
+        "@platforms//os:macos": {
+            "@ffmpeg_macos_x86_64//:binary": "ffmpeg/ffmpeg",
+            "@ffmpeg_macos_x86_64//:LICENSE.ffmpeg-LGPLv2.1.txt": "licenses/ffmpeg/LICENSE.ffmpeg-LGPLv2.1.txt",
+            "@ffmpeg_macos_x86_64//:LICENSE.libvpx.txt": "licenses/ffmpeg/LICENSE.libvpx.txt",
+            "@ffmpeg_macos_x86_64//:configure-macos-x86_64.txt": "licenses/ffmpeg/configure-macos-x86_64.txt",
         },
         "//conditions:default": {},
     }),
@@ -174,6 +198,23 @@ py_test(
     legacy_create_init = False,
     target_compatible_with = ["@platforms//os:windows"],
     deps = ["//distribution/windows:pe_imports"],
+)
+
+# Bundled FFmpeg: LGPL build, expected encoders, no GPL flags, WebM/GIF without OpenH264.
+py_test(
+    name = "ffmpeg_bundle_test",
+    size = "medium",
+    srcs = ["tests/ffmpeg_bundle_test.py"],
+    args = ["$(rootpath :bundle)"] + select({
+        "@platforms//os:windows": ["windows-x86_64"],
+        ":macos_arm64": ["macos-arm64"],
+        "@platforms//os:macos": ["macos-x86_64"],
+        "//conditions:default": ["linux-x86_64"],
+    }),
+    data = [":bundle"],
+    legacy_create_init = False,
+    python_version = "3.13",
+    deps = ["//distribution/ffmpeg:verify_ffmpeg_lib"],
 )
 
 filegroup(
