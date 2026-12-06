@@ -4,12 +4,14 @@
 
 from __future__ import annotations
 
+import importlib
 import pathlib
 import threading
 import types
 
 import pytest
 
+import pymol.movie
 from pymol3 import _theme
 from pymol3 import movie as pymol3_movie
 from tests.pymol3_ui import qt_binding
@@ -22,6 +24,15 @@ def _qt():
     The ``pymol.Qt`` module.
   """
   return qt_binding.import_qt()
+
+
+def _movie_dialog_module():
+  """Imports ``pymol3._movie_dialog`` lazily after Qt is available.
+
+  Returns:
+    The ``pymol3._movie_dialog`` module.
+  """
+  return importlib.import_module("pymol3._movie_dialog")
 
 
 class _FakeCmd:
@@ -210,8 +221,6 @@ def _patch_env(
     selection: Value returned by ``select_h264_encoder``.
     needs_openh264: Value returned by ``needs_openh264_option``.
   """
-  import pymol.movie
-
   monkeypatch.setattr(pymol3_movie.sys, "platform", platform)
   monkeypatch.setattr(
       pymol.movie,
@@ -244,14 +253,14 @@ def test_dialog_applies_dark_and_light_plugin_manager_theme(
     tmp_path: Per-test temp directory.
   """
   del qt_app
-  from pymol3 import _movie_dialog
+  tmp_movie_dialog = _movie_dialog_module()
 
   _patch_env(
       monkeypatch,
       selection=pymol3_movie.H264Selection("/app/ffmpeg", "libx264", {}),
   )
   tmp_parent = _make_parent(tmp_path)
-  tmp_dialog = _movie_dialog.MovieExportDialog(
+  tmp_dialog = tmp_movie_dialog.MovieExportDialog(
       tmp_parent, scheme=_theme.DARK
   )
   try:
@@ -278,14 +287,14 @@ def test_format_chips_preselect_and_quality_visibility(
     tmp_path: Per-test temp directory.
   """
   del qt_app
-  from pymol3 import _movie_dialog
+  tmp_movie_dialog = _movie_dialog_module()
 
   _patch_env(
       monkeypatch,
       selection=pymol3_movie.H264Selection("/app/ffmpeg", "libx264", {}),
   )
   tmp_parent = _make_parent(tmp_path)
-  tmp_dialog = _movie_dialog.MovieExportDialog(tmp_parent)
+  tmp_dialog = tmp_movie_dialog.MovieExportDialog(tmp_parent)
   try:
     assert tmp_dialog.selected_format() == "mp4"
     assert tmp_dialog.export_button.text() == "Export MP4"
@@ -309,14 +318,14 @@ def test_format_chips_preselect_and_quality_visibility(
   finally:
     tmp_dialog.close()
 
-  tmp_png = _movie_dialog.MovieExportDialog(tmp_parent, preselect="png")
+  tmp_png = tmp_movie_dialog.MovieExportDialog(tmp_parent, preselect="png")
   try:
     assert tmp_png.selected_format() == "png"
     assert tmp_png.export_button.text() == "Export PNG"
   finally:
     tmp_png.close()
 
-  tmp_mov = _movie_dialog.MovieExportDialog(tmp_parent, preselect="mov")
+  tmp_mov = tmp_movie_dialog.MovieExportDialog(tmp_parent, preselect="mov")
   try:
     assert tmp_mov.selected_format() == "mov"
     assert tmp_mov.export_button.text() == "Export MOV"
@@ -335,14 +344,16 @@ def test_resolution_presets_even_rounding_and_aspect_lock(
     tmp_path: Per-test temp directory.
   """
   del qt_app
-  from pymol3 import _movie_dialog
+  tmp_movie_dialog = _movie_dialog_module()
 
   _patch_env(
       monkeypatch,
       selection=pymol3_movie.H264Selection("/app/ffmpeg", "libx264", {}),
   )
   tmp_cmd = _FakeCmd(viewport=(1601, 901))
-  tmp_dialog = _movie_dialog.MovieExportDialog(_make_parent(tmp_path, tmp_cmd))
+  tmp_dialog = tmp_movie_dialog.MovieExportDialog(
+      _make_parent(tmp_path, tmp_cmd)
+  )
   try:
     # Initial odd viewport rounds down to even for MP4
     assert tmp_dialog.width_spin.value() == 1600
@@ -376,7 +387,7 @@ def test_openh264_card_inline_prompt_and_fallback(
   """
   del qt_app
   tmp_qt = _qt()
-  from pymol3 import _movie_dialog
+  tmp_movie_dialog = _movie_dialog_module()
 
   _patch_env(monkeypatch, selection=None, needs_openh264=True)
   monkeypatch.setattr(
@@ -385,7 +396,7 @@ def test_openh264_card_inline_prompt_and_fallback(
       lambda *_args, **_kwargs: pytest.fail("no modal QMessageBox allowed"),
   )
 
-  tmp_dialog = _movie_dialog.MovieExportDialog(_make_parent(tmp_path))
+  tmp_dialog = tmp_movie_dialog.MovieExportDialog(_make_parent(tmp_path))
   try:
     assert not tmp_dialog.openh264_card.isHidden()
     assert tmp_dialog.openh264_action_row.isHidden()
@@ -412,7 +423,7 @@ def test_openh264_inline_download_progress_and_error(
     tmp_path: Per-test temp directory.
   """
   tmp_qt = _qt()
-  from pymol3 import _movie_dialog
+  tmp_movie_dialog = _movie_dialog_module()
 
   tmp_cmd = _FakeCmd(viewport=(1280, 720))
   tmp_parent = _make_parent(tmp_path, tmp_cmd)
@@ -420,7 +431,7 @@ def test_openh264_inline_download_progress_and_error(
 
   tmp_out = tmp_path / "talk.mp4"
   monkeypatch.setattr(
-      _movie_dialog,
+      tmp_movie_dialog,
       "getSaveFileNameWithExt",
       lambda *_args, **_kwargs: str(tmp_out),
   )
@@ -453,7 +464,7 @@ def test_openh264_inline_download_progress_and_error(
       ),
   )
 
-  tmp_dialog = _movie_dialog.MovieExportDialog(tmp_parent)
+  tmp_dialog = tmp_movie_dialog.MovieExportDialog(tmp_parent)
   try:
     tmp_dialog.export_button.click()
     tmp_dialog.download_export_button.click()
@@ -480,7 +491,7 @@ def test_openh264_inline_download_progress_and_error(
     raise RuntimeError("network unreachable")
 
   monkeypatch.setattr(pymol3_movie, "enable_openh264", _failing_enable)
-  tmp_err_dialog = _movie_dialog.MovieExportDialog(_make_parent(tmp_path))
+  tmp_err_dialog = tmp_movie_dialog.MovieExportDialog(_make_parent(tmp_path))
   try:
     tmp_err_dialog.export_button.click()
     tmp_err_dialog.download_export_button.click()
@@ -506,7 +517,7 @@ def test_openh264_download_cancel(
     tmp_path: Per-test temp directory.
   """
   tmp_qt = _qt()
-  from pymol3 import _movie_dialog
+  tmp_movie_dialog = _movie_dialog_module()
 
   _patch_env(monkeypatch, selection=None, needs_openh264=True)
   tmp_started = threading.Event()
@@ -530,7 +541,7 @@ def test_openh264_download_cancel(
     return tmp_path / "libopenh264.so"
 
   monkeypatch.setattr(pymol3_movie, "enable_openh264", _slow_enable)
-  tmp_dialog = _movie_dialog.MovieExportDialog(_make_parent(tmp_path))
+  tmp_dialog = tmp_movie_dialog.MovieExportDialog(_make_parent(tmp_path))
   try:
     tmp_dialog.openh264_switch.click()
     assert tmp_started.wait(1.0)
@@ -559,7 +570,7 @@ def test_advanced_toggle_and_export_dispatch(
     tmp_path: Per-test temp directory.
   """
   del qt_app
-  from pymol3 import _movie_dialog
+  tmp_movie_dialog = _movie_dialog_module()
 
   _patch_env(
       monkeypatch,
@@ -569,12 +580,12 @@ def test_advanced_toggle_and_export_dispatch(
   tmp_parent = _make_parent(tmp_path, tmp_cmd)
   tmp_chosen: list[str] = []
   monkeypatch.setattr(
-      _movie_dialog,
+      tmp_movie_dialog,
       "getSaveFileNameWithExt",
       lambda *_args, **_kwargs: tmp_chosen[0],
   )
 
-  tmp_dialog = _movie_dialog.MovieExportDialog(tmp_parent)
+  tmp_dialog = tmp_movie_dialog.MovieExportDialog(tmp_parent)
   try:
     assert tmp_dialog.openh264_card.isHidden()
     assert tmp_dialog.advanced_card.isHidden()
