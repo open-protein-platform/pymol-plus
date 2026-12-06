@@ -150,6 +150,44 @@ class VerifyFfmpegTest(unittest.TestCase):
     )
     self.assertTrue(verify_ffmpeg.check_macos_dylibs(tmp_homebrew_otool))
 
+  def test_muxers_valid_and_missing(self) -> None:
+    """check_muxers accepts required muxers and rejects missing ones."""
+    tmp_muxers = (
+      "File formats:\n"
+      " D. = Demuxing supported\n"
+      " .E = Muxing supported\n"
+      " --\n"
+      "  E gif             GIF Animation\n"
+      "  E image2          image2 sequence\n"
+      "  E mov             QuickTime / MOV\n"
+      "  E mp4             MP4 (MPEG-4 Part 14)\n"
+      "  E mpeg            MPEG-1 Systems / MPEG program stream\n"
+      "  E null            raw null video\n"
+      "  E webm            WebM\n"
+    )
+    self.assertEqual(verify_ffmpeg.check_muxers(tmp_muxers), [])
+    self.assertTrue(
+      verify_ffmpeg.check_muxers(tmp_muxers.replace("  E mpeg ", "  E avi "))
+    )
+
+  def test_smoke_jobs_exercise_gif_and_strip_openh264_env(self) -> None:
+    """Smoke jobs include paletteuse GIF and strip PYMOL_OPENH264_PATH."""
+    tmp_jobs = verify_ffmpeg._smoke_jobs(
+      "mov%04d.png", pathlib.Path("/tmp"), "linux-x86_64"
+    )
+    tmp_labels = {
+      tmp_label: tmp_command_args for tmp_label, tmp_command_args in tmp_jobs
+    }
+    self.assertIn("gif-palette", tmp_labels)
+    self.assertIn("gif", tmp_labels)
+    self.assertIn("paletteuse", " ".join(tmp_labels["gif"]))
+    self.assertTrue(tmp_labels["gif"][-1].endswith("out.gif"))
+    tmp_env = verify_ffmpeg._env_without_openh264(
+      {"PYMOL_OPENH264_PATH": "/tmp/lib.so", "PATH": "/usr/bin"}
+    )
+    self.assertNotIn("PYMOL_OPENH264_PATH", tmp_env)
+    self.assertEqual(tmp_env["PATH"], "/usr/bin")
+
   def test_build_script_configure_flags_per_platform(self) -> None:
     """build_ffmpeg.sh emits valid minimal LGPL configure flags per platform."""
     for tmp_platform in _PLATFORMS:
@@ -177,7 +215,7 @@ class VerifyFfmpegTest(unittest.TestCase):
           "--enable-encoder=png,gif,mpeg1video,libvpx_vp9", tmp_flags
         )
         self.assertIn(
-          "--enable-muxer=mp4,mov,webm,gif,mpeg,image2,null", tmp_flags
+          "--enable-muxer=mp4,mov,webm,gif,mpeg1system,image2,null", tmp_flags
         )
         if tmp_platform == "linux-x86_64":
           self.assertIn("--enable-libopenh264", tmp_flags)
@@ -192,6 +230,11 @@ class VerifyFfmpegTest(unittest.TestCase):
           self.assertIn("--enable-encoder=h264_mf", tmp_flags)
           self.assertIn("--enable-libopenh264", tmp_flags)
           self.assertIn("--enable-encoder=libopenh264", tmp_flags)
+          self.assertIn("--extra-ldflags=-static", tmp_flags)
+          self.assertFalse(
+            any("-Wl,-Bdynamic" in tmp_flag for tmp_flag in tmp_flags),
+            tmp_flags,
+          )
 
 
 if __name__ == "__main__":

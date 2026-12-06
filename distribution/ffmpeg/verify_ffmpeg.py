@@ -43,6 +43,17 @@ REQUIRED_ENCODERS: dict[str, tuple[str, ...]] = {
 FORBIDDEN_ENCODERS: tuple[str, ...] = ("libx264", "libx265", "libxvid")
 """GPL encoders that must never appear in the LGPL build."""
 
+REQUIRED_MUXERS: tuple[str, ...] = (
+  "mp4",
+  "mov",
+  "webm",
+  "gif",
+  "mpeg",
+  "image2",
+  "null",
+)
+"""Muxers expected in `ffmpeg -muxers` across all platforms."""
+
 _FORBIDDEN_WINDOWS_DLL_PREFIXES: tuple[str, ...] = (
   "libgcc",
   "libstdc++",
@@ -55,6 +66,9 @@ _FORBIDDEN_WINDOWS_DLL_PREFIXES: tuple[str, ...] = (
 
 _ENCODER_LINE_RE = re.compile(r"^\s*[VAS][A-Z.]{5}\s+([^\s]+)\s+")
 """Matches one encoder line in `ffmpeg -encoders` output."""
+
+_MUXER_LINE_RE = re.compile(r"^\s*[D ][E ]\s+([^\s]+)\s+")
+"""Matches one format line in `ffmpeg -muxers` output."""
 
 
 def check_lgpl_build(license_output: str, buildconf_output: str) -> list[str]:
@@ -123,6 +137,59 @@ def check_encoders(encoders_output: str, platform: str) -> list[str]:
     if tmp_name in tmp_present:
       tmp_errors.append(f"forbidden GPL encoder {tmp_name!r} present")
   return tmp_errors
+
+
+def parse_muxers(muxers_output: str) -> set[str]:
+  """Extracts muxer names from `ffmpeg -muxers` output.
+
+  Args:
+    muxers_output: Stdout from `ffmpeg -muxers`.
+
+  Returns:
+    Set of listed muxer names (comma-separated aliases split).
+  """
+  tmp_muxers: set[str] = set()
+  for tmp_line in muxers_output.splitlines():
+    if "E" not in tmp_line[:4]:
+      continue
+    tmp_match = _MUXER_LINE_RE.match(tmp_line)
+    if tmp_match is not None and tmp_match.group(1) != "=":
+      tmp_muxers.update(tmp_match.group(1).split(","))
+  return tmp_muxers
+
+
+def check_muxers(muxers_output: str) -> list[str]:
+  """Checks that every required muxer is present in `ffmpeg -muxers`.
+
+  Args:
+    muxers_output: Stdout from `ffmpeg -muxers`.
+
+  Returns:
+    Error descriptions, empty when all required muxers exist.
+  """
+  tmp_present = parse_muxers(muxers_output)
+  return [
+    f"missing required muxer {tmp_name!r}"
+    for tmp_name in REQUIRED_MUXERS
+    if tmp_name not in tmp_present
+  ]
+
+
+def _env_without_openh264(env: dict[str, str] | None = None) -> dict[str, str]:
+  """Returns an environment copy without PYMOL_OPENH264_PATH.
+
+  Args:
+    env: Source environment mapping, or None to read ``os.environ``.
+
+  Returns:
+    Copy of the mapping without ``PYMOL_OPENH264_PATH``.
+  """
+  tmp_source = os.environ if env is None else env
+  return {
+    tmp_key: tmp_value
+    for tmp_key, tmp_value in tmp_source.items()
+    if tmp_key != "PYMOL_OPENH264_PATH"
+  }
 
 
 def check_windows_imports(imported_dlls: Sequence[str]) -> list[str]:
@@ -260,8 +327,19 @@ def _smoke_jobs(
       ],
     ),
     (
-      "gif",
+      "gif-palette",
       [*tmp_common, "-vf", "palettegen", str(out_dir / "palette.png")],
+    ),
+    (
+      "gif",
+      [
+        *tmp_common,
+        "-i",
+        str(out_dir / "palette.png"),
+        "-lavfi",
+        "fps=10 [x]; [x][1:v] paletteuse",
+        str(out_dir / "out.gif"),
+      ],
     ),
     (
       "mpg",
@@ -318,10 +396,12 @@ def verify_binary(ffmpeg_path: pathlib.Path, platform: str) -> list[str]:
   tmp_license = _run_ffmpeg(ffmpeg_path, ["-L"])
   tmp_buildconf = _run_ffmpeg(ffmpeg_path, ["-buildconf"])
   tmp_encoders = _run_ffmpeg(ffmpeg_path, ["-encoders"])
+  tmp_muxers = _run_ffmpeg(ffmpeg_path, ["-muxers"])
   for tmp_name, tmp_result in (
     ("-L", tmp_license),
     ("-buildconf", tmp_buildconf),
     ("-encoders", tmp_encoders),
+    ("-muxers", tmp_muxers),
   ):
     if tmp_result.returncode != 0:
       tmp_errors.append(
@@ -329,6 +409,7 @@ def verify_binary(ffmpeg_path: pathlib.Path, platform: str) -> list[str]:
       )
   tmp_errors.extend(check_lgpl_build(tmp_license.stdout, tmp_buildconf.stdout))
   tmp_errors.extend(check_encoders(tmp_encoders.stdout, platform))
+  tmp_errors.extend(check_muxers(tmp_muxers.stdout))
 
   if platform.startswith("macos-"):
     tmp_otool = subprocess.run(
@@ -344,13 +425,14 @@ def verify_binary(ffmpeg_path: pathlib.Path, platform: str) -> list[str]:
     else:
       tmp_errors.extend(check_macos_dylibs(tmp_otool.stdout))
 
+  tmp_clean_env = _env_without_openh264()
   with tempfile.TemporaryDirectory() as tmp_dir_str:
     tmp_dir = pathlib.Path(tmp_dir_str)
     for tmp_index in (1, 2):
       _write_test_png(tmp_dir / f"mov{tmp_index:04d}.png")
     tmp_in = str(tmp_dir / "mov%04d.png")
     for tmp_label, tmp_command_args in _smoke_jobs(tmp_in, tmp_dir, platform):
-      tmp_result = _run_ffmpeg(ffmpeg_path, tmp_command_args)
+      tmp_result = _run_ffmpeg(ffmpeg_path, tmp_command_args, env=tmp_clean_env)
       tmp_out = pathlib.Path(tmp_command_args[-1])
       if (
         tmp_result.returncode != 0
@@ -363,11 +445,6 @@ def verify_binary(ffmpeg_path: pathlib.Path, platform: str) -> list[str]:
         )
 
     if platform in ("linux-x86_64", "windows-x86_64"):
-      tmp_env = {
-        tmp_key: tmp_value
-        for tmp_key, tmp_value in os.environ.items()
-        if tmp_key != "PYMOL_OPENH264_PATH"
-      }
       tmp_stub_res = _run_ffmpeg(
         ffmpeg_path,
         [
@@ -384,7 +461,7 @@ def verify_binary(ffmpeg_path: pathlib.Path, platform: str) -> list[str]:
           "null",
           "-",
         ],
-        env=tmp_env,
+        env=tmp_clean_env,
       )
       if tmp_stub_res.returncode == 0:
         tmp_errors.append(

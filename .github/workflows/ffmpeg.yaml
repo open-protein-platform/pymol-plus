@@ -49,9 +49,11 @@ jobs:
     steps:
       - name: Resolve release tag and build number
         id: resolve
+        env:
+          INPUT_BUILD_NUMBER: ${{ inputs.build_number }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
-            BUILD_NUMBER="${{ inputs.build_number }}"
+            BUILD_NUMBER="$INPUT_BUILD_NUMBER"
             if ! [[ "$BUILD_NUMBER" =~ ^[0-9]+$ ]]; then
               echo "build_number must be numeric, got '${BUILD_NUMBER}'" >&2
               exit 1
@@ -318,6 +320,7 @@ jobs:
       - name: Create or update draft pre-release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.metadata.outputs.tag }}
           BUILD_NUMBER: ${{ needs.metadata.outputs.build_number }}
         run: |

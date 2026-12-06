@@ -104,10 +104,15 @@ class WorkflowTest(unittest.TestCase):
   def test_release_is_draft_prerelease_and_never_clobbers_published(
     self,
   ) -> None:
-    """Release step publishes as draft prerelease and refuses published tags."""
+    """Release step publishes draft prerelease with GH_REPO and safe env."""
     self.assertIn("--draft", self.workflow_text)
     self.assertIn("--prerelease", self.workflow_text)
     self.assertIn("isDraft", self.workflow_text)
+    self.assertIn("GH_REPO:", self.workflow_text)
+    self.assertIn("INPUT_BUILD_NUMBER:", self.workflow_text)
+    self.assertNotIn(
+      'BUILD_NUMBER="${{ inputs.build_number }}"', self.workflow_text
+    )
 
 
 if __name__ == "__main__":

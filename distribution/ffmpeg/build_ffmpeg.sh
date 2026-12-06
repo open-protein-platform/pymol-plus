@@ -79,7 +79,7 @@ configure_flags() {
     "--enable-zlib"
     "--enable-protocol=file,pipe"
     "--enable-demuxer=image2,rawvideo"
-    "--enable-muxer=mp4,mov,webm,gif,mpeg,image2,null"
+    "--enable-muxer=mp4,mov,webm,gif,mpeg1system,image2,null"
     "--enable-decoder=png,rawvideo"
     "--enable-encoder=png,gif,mpeg1video,libvpx_vp9"
     "--enable-filter=fps,scale,format,palettegen,paletteuse,null"
@@ -106,7 +106,7 @@ configure_flags() {
         "--enable-encoder=h264_mf"
         "--enable-libopenh264"
         "--enable-encoder=libopenh264"
-        "--extra-ldflags=-static-libgcc -static-libstdc++ -Wl,-Bstatic -lwinpthread -lz -Wl,-Bdynamic"
+        "--extra-ldflags=-static"
       )
       ;;
   esac
@@ -177,6 +177,9 @@ download_checked "https://github.com/cisco/openh264/archive/refs/tags/v${OPENH26
 
 if [ "$PLATFORM" = "macos-arm64" ] || [ "$PLATFORM" = "macos-x86_64" ]; then
   export MACOSX_DEPLOYMENT_TARGET="12.0"
+  export CFLAGS="-mmacosx-version-min=12.0"
+  export CXXFLAGS="-mmacosx-version-min=12.0"
+  export LDFLAGS="-mmacosx-version-min=12.0"
 fi
 
 # 1. Static libvpx (VP9 encoder only)
@@ -212,10 +215,21 @@ if [ "$PLATFORM" = "linux-x86_64" ] || [ "$PLATFORM" = "windows-x86_64" ]; then
   tar -xzf "$OPENH264_TAR" -C "$SRC_DIR"
   mkdir -p "${PREFIX}/include/wels" "${PREFIX}/lib/pkgconfig"
   cp "${SRC_DIR}/openh264-${OPENH264_VERSION}/codec/api/wels/"*.h "${PREFIX}/include/wels/"
-  CC_BIN="${CC:-cc}"
+  CC_BIN="${CC:-}"
+  if [ -z "$CC_BIN" ]; then
+    if command -v gcc > /dev/null 2>&1; then
+      CC_BIN="gcc"
+    else
+      CC_BIN="cc"
+    fi
+  fi
   AR_BIN="${AR:-ar}"
   OBJ_PATH="${WORK_DIR}/openh264_loader.o"
-  "$CC_BIN" -std=c11 -O2 -Wall -Wextra -fPIC \
+  LOADER_CFLAGS=(-std=c11 -O2 -Wall -Wextra)
+  if [ "$PLATFORM" = "linux-x86_64" ]; then
+    LOADER_CFLAGS+=(-fPIC)
+  fi
+  "$CC_BIN" "${LOADER_CFLAGS[@]}" \
     -DPYMOL_OPENH264_WITH_HEADERS \
     -I"${PREFIX}/include" \
     -c "${SCRIPT_DIR}/openh264_loader.c" \
