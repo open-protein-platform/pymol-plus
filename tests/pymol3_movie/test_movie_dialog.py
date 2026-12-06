@@ -1,0 +1,597 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Author: Hannah Kullik
+"""Offscreen Qt tests for the Plugin-Manager-style MovieExportDialog."""
+
+from __future__ import annotations
+
+import pathlib
+import threading
+import types
+
+import pytest
+
+from pymol3 import _theme
+from pymol3 import movie as pymol3_movie
+from tests.pymol3_ui import qt_binding
+
+
+def _qt():
+  """Imports the active Qt binding for GUI tests.
+
+  Returns:
+    The ``pymol.Qt`` module.
+  """
+  return qt_binding.import_qt()
+
+
+class _FakeCmd:
+  """Minimal mock of PyMOL's ``cmd`` API for dialog tests."""
+
+  def __init__(
+      self,
+      viewport: tuple[int, int] = (1920, 1080),
+      frames: int = 30,
+      fps: float = 30.0,
+      quality: int = 90,
+      ray_trace: int = 0,
+  ) -> None:
+    """Configures mocked viewport, frame count, and settings.
+
+    Args:
+      viewport: Width and height tuple returned by ``get_viewport``.
+      frames: Frame count returned by ``count_frames``.
+      fps: Movie frame rate returned for ``movie_fps``.
+      quality: Movie quality percent returned for ``movie_quality``.
+      ray_trace: Initial ray-tracing toggle for ``ray_trace_frames``.
+    """
+    self._viewport = viewport
+    """Mocked ``(width, height)`` viewport dimensions."""
+    self._frames = frames
+    """Mocked movie frame count."""
+    self._fps = fps
+    """Mocked movie frame rate."""
+    self._quality = quality
+    """Mocked ``movie_quality`` percentage."""
+    self._ray_trace = ray_trace
+    """Mocked ``ray_trace_frames`` toggle."""
+    self.produce_calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
+    """Recorded calls to ``cmd.movie.produce``."""
+    self.mpng_calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
+    """Recorded calls to ``cmd.mpng``."""
+    self.movie = types.SimpleNamespace(produce=self._record_produce)
+    """Mocked ``cmd.movie`` namespace exposing ``produce``."""
+
+  def _record_produce(
+      self,
+      filename: str,
+      *,
+      width: int = 0,
+      height: int = 0,
+      quality: int = 90,
+      mode: str = "draw",
+      encoder: str = "ffmpeg",
+      quiet: int = 0,
+  ) -> None:
+    """Records calls to ``cmd.movie.produce``.
+
+    Args:
+      filename: Destination file path.
+      width: Output width in pixels.
+      height: Output height in pixels.
+      quality: Quality percentage.
+      mode: Render mode (``draw`` or ``ray``).
+      encoder: Selected encoder tool name.
+      quiet: PyMOL quietness flag.
+    """
+    self.produce_calls.append(
+        (
+            (filename,),
+            {
+                "width": width,
+                "height": height,
+                "quality": quality,
+                "mode": mode,
+                "encoder": encoder,
+                "quiet": quiet,
+            },
+        )
+    )
+
+  def mpng(
+      self,
+      filename: str,
+      *,
+      width: int = 0,
+      height: int = 0,
+      mode: int = 1,
+      quiet: int = 0,
+      modal: int = -1,
+  ) -> None:
+    """Records calls to ``cmd.mpng``.
+
+    Args:
+      filename: Output path prefix.
+      width: Output width in pixels.
+      height: Output height in pixels.
+      mode: PyMOL mpng render mode integer.
+      quiet: PyMOL quietness flag.
+      modal: Modal flag forwarded to ``mpng``.
+    """
+    self.mpng_calls.append(
+        (
+            (filename,),
+            {
+                "width": width,
+                "height": height,
+                "mode": mode,
+                "quiet": quiet,
+                "modal": modal,
+            },
+        )
+    )
+
+  def get_viewport(self) -> tuple[int, int]:
+    """Returns configured viewport dimensions.
+
+    Returns:
+      ``(width, height)`` in pixels.
+    """
+    return self._viewport
+
+  def count_frames(self) -> int:
+    """Returns configured frame count.
+
+    Returns:
+      Number of movie frames.
+    """
+    return self._frames
+
+  def get_setting_int(self, name: str) -> int:
+    """Returns mocked integer PyMOL settings.
+
+    Args:
+      name: Setting name.
+
+    Returns:
+      Integer setting value.
+    """
+    if name == "movie_quality":
+      return self._quality
+    if name == "ray_trace_frames":
+      return self._ray_trace
+    return 0
+
+  def get_setting_float(self, name: str) -> float:
+    """Returns mocked float PyMOL settings.
+
+    Args:
+      name: Setting name.
+
+    Returns:
+      Float setting value.
+    """
+    if name == "movie_fps":
+      return self._fps
+    return 0.0
+
+
+def _make_parent(tmp_path: pathlib.Path, cmd: _FakeCmd | None = None):
+  """Creates a lightweight mock PyMOL main window object.
+
+  Args:
+    tmp_path: Temporary directory used as ``initialdir``.
+    cmd: Optional ``_FakeCmd`` instance.
+
+  Returns:
+    Object with ``cmd`` and ``initialdir`` attributes.
+  """
+  return types.SimpleNamespace(
+      cmd=_FakeCmd() if cmd is None else cmd,
+      initialdir=str(tmp_path),
+  )
+
+
+def _patch_env(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    platform: str = "linux",
+    first_ffmpeg: str | None = "/app/ffmpeg/ffmpeg",
+    bundled_ffmpeg: str | None = "/app/ffmpeg/ffmpeg",
+    selection: pymol3_movie.H264Selection | None = None,
+    needs_openh264: bool = False,
+) -> None:
+  """Patches FFmpeg / OpenH264 environment helpers for deterministic UI tests.
+
+  Args:
+    monkeypatch: Pytest fixture for patching module attributes.
+    platform: Target ``sys.platform`` value.
+    first_ffmpeg: Value returned by ``pymol.movie.find_exe('ffmpeg')``.
+    bundled_ffmpeg: Value returned by ``pymol3.movie.bundled_ffmpeg_path``.
+    selection: Value returned by ``select_h264_encoder``.
+    needs_openh264: Value returned by ``needs_openh264_option``.
+  """
+  import pymol.movie
+
+  monkeypatch.setattr(pymol3_movie.sys, "platform", platform)
+  monkeypatch.setattr(
+      pymol.movie,
+      "find_exe",
+      lambda exe: first_ffmpeg if exe == "ffmpeg" else None,
+  )
+  monkeypatch.setattr(
+      pymol3_movie, "bundled_ffmpeg_path", lambda: bundled_ffmpeg
+  )
+  monkeypatch.setattr(
+      pymol3_movie,
+      "select_h264_encoder",
+      lambda *_args, **_kwargs: selection,
+  )
+  monkeypatch.setattr(
+      pymol3_movie,
+      "needs_openh264_option",
+      lambda *_args, **_kwargs: needs_openh264,
+  )
+
+
+def test_dialog_applies_dark_and_light_plugin_manager_theme(
+    qt_app, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+  """Dialog uses Plugin Manager theme tokens and switches dark/light cleanly.
+
+  Args:
+    qt_app: Session QApplication fixture.
+    monkeypatch: Pytest fixture.
+    tmp_path: Per-test temp directory.
+  """
+  del qt_app
+  from pymol3 import _movie_dialog
+
+  _patch_env(
+      monkeypatch,
+      selection=pymol3_movie.H264Selection("/app/ffmpeg", "libx264", {}),
+  )
+  tmp_parent = _make_parent(tmp_path)
+  tmp_dialog = _movie_dialog.MovieExportDialog(
+      tmp_parent, scheme=_theme.DARK
+  )
+  try:
+    assert tmp_dialog.objectName() == "pymol3_movie_export_dialog"
+    assert "#pymol3_movie_export_dialog" in tmp_dialog.styleSheet()
+    assert _theme.DARK_PALETTE.accent in tmp_dialog.styleSheet()
+    assert _theme.DARK_PALETTE.surface_panel in tmp_dialog.styleSheet()
+
+    tmp_dialog.apply_theme(_theme.LIGHT)
+    assert _theme.LIGHT_PALETTE.surface_panel in tmp_dialog.styleSheet()
+    assert _theme.LIGHT_PALETTE.surface_card in tmp_dialog.styleSheet()
+  finally:
+    tmp_dialog.close()
+
+
+def test_format_chips_preselect_and_quality_visibility(
+    qt_app, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+  """Format chips update button label, subtitle, and quality row visibility.
+
+  Args:
+    qt_app: Session QApplication fixture.
+    monkeypatch: Pytest fixture.
+    tmp_path: Per-test temp directory.
+  """
+  del qt_app
+  from pymol3 import _movie_dialog
+
+  _patch_env(
+      monkeypatch,
+      selection=pymol3_movie.H264Selection("/app/ffmpeg", "libx264", {}),
+  )
+  tmp_parent = _make_parent(tmp_path)
+  tmp_dialog = _movie_dialog.MovieExportDialog(tmp_parent)
+  try:
+    assert tmp_dialog.selected_format() == "mp4"
+    assert tmp_dialog.export_button.text() == "Export MP4"
+    assert "30 frames" in tmp_dialog.format_subtitle_label.text()
+    assert not tmp_dialog.quality_row.isHidden()
+
+    tmp_dialog.format_buttons["gif"].click()
+    assert tmp_dialog.selected_format() == "gif"
+    assert tmp_dialog.export_button.text() == "Export GIF"
+    assert tmp_dialog.quality_row.isHidden()
+
+    tmp_dialog.format_buttons["png"].click()
+    assert tmp_dialog.selected_format() == "png"
+    assert tmp_dialog.export_button.text() == "Export PNG"
+    assert tmp_dialog.quality_row.isHidden()
+
+    tmp_dialog.format_buttons["webm"].click()
+    assert tmp_dialog.selected_format() == "webm"
+    assert tmp_dialog.export_button.text() == "Export WebM"
+    assert not tmp_dialog.quality_row.isHidden()
+  finally:
+    tmp_dialog.close()
+
+  tmp_png = _movie_dialog.MovieExportDialog(tmp_parent, preselect="png")
+  try:
+    assert tmp_png.selected_format() == "png"
+    assert tmp_png.export_button.text() == "Export PNG"
+  finally:
+    tmp_png.close()
+
+  tmp_mov = _movie_dialog.MovieExportDialog(tmp_parent, preselect="mov")
+  try:
+    assert tmp_mov.selected_format() == "mov"
+    assert tmp_mov.export_button.text() == "Export MOV"
+  finally:
+    tmp_mov.close()
+
+
+def test_resolution_presets_even_rounding_and_aspect_lock(
+    qt_app, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+  """Resolution presets round to even video pixels and keep ratio tracks edits.
+
+  Args:
+    qt_app: Session QApplication fixture.
+    monkeypatch: Pytest fixture.
+    tmp_path: Per-test temp directory.
+  """
+  del qt_app
+  from pymol3 import _movie_dialog
+
+  _patch_env(
+      monkeypatch,
+      selection=pymol3_movie.H264Selection("/app/ffmpeg", "libx264", {}),
+  )
+  tmp_cmd = _FakeCmd(viewport=(1601, 901))
+  tmp_dialog = _movie_dialog.MovieExportDialog(_make_parent(tmp_path, tmp_cmd))
+  try:
+    # Initial odd viewport rounds down to even for MP4
+    assert tmp_dialog.width_spin.value() == 1600
+    assert tmp_dialog.height_spin.value() == 900
+    assert tmp_dialog.keep_ratio_checkbox.isChecked()
+
+    tmp_dialog.preset_buttons["720p"].click()
+    assert tmp_dialog.height_spin.value() == 720
+    assert tmp_dialog.width_spin.value() == 1280
+    assert tmp_dialog.width_spin.value() % 2 == 0
+
+    tmp_dialog.width_spin.setValue(640)
+    assert tmp_dialog.height_spin.value() == 360
+
+    tmp_dialog.preset_buttons["viewport"].click()
+    assert tmp_dialog.width_spin.value() == 1600
+    assert tmp_dialog.height_spin.value() == 900
+  finally:
+    tmp_dialog.close()
+
+
+def test_openh264_card_inline_prompt_and_fallback(
+    qt_app, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+  """Export MP4 highlights inline OpenH264 card and supports WebM/GIF fallback.
+
+  Args:
+    qt_app: Session QApplication fixture.
+    monkeypatch: Pytest fixture.
+    tmp_path: Per-test temp directory.
+  """
+  del qt_app
+  tmp_qt = _qt()
+  from pymol3 import _movie_dialog
+
+  _patch_env(monkeypatch, selection=None, needs_openh264=True)
+  monkeypatch.setattr(
+      tmp_qt.QtWidgets.QMessageBox,
+      "question",
+      lambda *_args, **_kwargs: pytest.fail("no modal QMessageBox allowed"),
+  )
+
+  tmp_dialog = _movie_dialog.MovieExportDialog(_make_parent(tmp_path))
+  try:
+    assert not tmp_dialog.openh264_card.isHidden()
+    assert tmp_dialog.openh264_action_row.isHidden()
+
+    tmp_dialog.export_button.click()
+    assert tmp_dialog.openh264_card.property("highlighted") == "true"
+    assert not tmp_dialog.openh264_action_row.isHidden()
+
+    tmp_dialog.switch_webm_button.click()
+    assert tmp_dialog.selected_format() == "webm"
+    assert tmp_dialog.openh264_card.isHidden()
+  finally:
+    tmp_dialog.close()
+
+
+def test_openh264_inline_download_progress_and_error(
+    qt_app, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+  """Inline download updates progress, exports on finish, and surfaces errors.
+
+  Args:
+    qt_app: Session QApplication fixture.
+    monkeypatch: Pytest fixture.
+    tmp_path: Per-test temp directory.
+  """
+  tmp_qt = _qt()
+  from pymol3 import _movie_dialog
+
+  tmp_cmd = _FakeCmd(viewport=(1280, 720))
+  tmp_parent = _make_parent(tmp_path, tmp_cmd)
+  _patch_env(monkeypatch, selection=None, needs_openh264=True)
+
+  tmp_out = tmp_path / "talk.mp4"
+  monkeypatch.setattr(
+      _movie_dialog,
+      "getSaveFileNameWithExt",
+      lambda *_args, **_kwargs: str(tmp_out),
+  )
+
+  tmp_state = {"downloaded": False}
+
+  def _fake_enable(progress_callback=None):
+    """Simulates downloading Cisco's OpenH264 binary cleanly.
+
+    Args:
+      progress_callback: Optional byte progress callback.
+
+    Returns:
+      Fake library path under ``tmp_path``.
+    """
+    if progress_callback is not None:
+      progress_callback(512, 1024)
+      progress_callback(1024, 1024)
+    tmp_state["downloaded"] = True
+    return tmp_path / "libopenh264.so"
+
+  monkeypatch.setattr(pymol3_movie, "enable_openh264", _fake_enable)
+  monkeypatch.setattr(
+      pymol3_movie,
+      "select_h264_encoder",
+      lambda *_args, **_kwargs: (
+          pymol3_movie.H264Selection("/app/ffmpeg", "libopenh264", {})
+          if tmp_state["downloaded"]
+          else None
+      ),
+  )
+
+  tmp_dialog = _movie_dialog.MovieExportDialog(tmp_parent)
+  try:
+    tmp_dialog.export_button.click()
+    tmp_dialog.download_export_button.click()
+    for _ in range(100):
+      qt_app.processEvents()
+      if tmp_cmd.produce_calls:
+        break
+      tmp_qt.QtCore.QThread.msleep(10)
+    assert len(tmp_cmd.produce_calls) == 1
+    assert tmp_cmd.produce_calls[0][0] == (str(tmp_out),)
+  finally:
+    tmp_dialog.close()
+
+  # Verify download error surfaces in inline notice banner cleanly.
+  tmp_state["downloaded"] = False
+
+  def _failing_enable(progress_callback=None):
+    """Simulates a failed OpenH264 download.
+
+    Args:
+      progress_callback: Optional byte progress callback (unused).
+    """
+    del progress_callback
+    raise RuntimeError("network unreachable")
+
+  monkeypatch.setattr(pymol3_movie, "enable_openh264", _failing_enable)
+  tmp_err_dialog = _movie_dialog.MovieExportDialog(_make_parent(tmp_path))
+  try:
+    tmp_err_dialog.export_button.click()
+    tmp_err_dialog.download_export_button.click()
+    for _ in range(100):
+      qt_app.processEvents()
+      if not tmp_err_dialog.error_banner.isHidden():
+        break
+      tmp_qt.QtCore.QThread.msleep(10)
+    assert not tmp_err_dialog.error_banner.isHidden()
+    assert "network unreachable" in tmp_err_dialog.error_label.text()
+  finally:
+    tmp_err_dialog.close()
+
+
+def test_openh264_download_cancel(
+    qt_app, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+  """Clicking Cancel aborts an active inline download cleanly.
+
+  Args:
+    qt_app: Session QApplication fixture.
+    monkeypatch: Pytest fixture.
+    tmp_path: Per-test temp directory.
+  """
+  tmp_qt = _qt()
+  from pymol3 import _movie_dialog
+
+  _patch_env(monkeypatch, selection=None, needs_openh264=True)
+  tmp_started = threading.Event()
+  tmp_release = threading.Event()
+
+  def _slow_enable(progress_callback=None):
+    """Simulates an active slow download that honors test release.
+
+    Args:
+      progress_callback: Optional byte progress callback.
+
+    Returns:
+      Fake library path under ``tmp_path``.
+    """
+    tmp_started.set()
+    for _ in range(40):
+      if tmp_release.wait(0.02):
+        break
+      if progress_callback is not None:
+        progress_callback(100, 1000)
+    return tmp_path / "libopenh264.so"
+
+  monkeypatch.setattr(pymol3_movie, "enable_openh264", _slow_enable)
+  tmp_dialog = _movie_dialog.MovieExportDialog(_make_parent(tmp_path))
+  try:
+    tmp_dialog.openh264_switch.click()
+    assert tmp_started.wait(1.0)
+    tmp_dialog.download_cancel_button.click()
+    tmp_release.set()
+    for _ in range(50):
+      qt_app.processEvents()
+      if tmp_dialog.download_row.isHidden():
+        break
+      tmp_qt.QtCore.QThread.msleep(10)
+    assert tmp_dialog.download_row.isHidden()
+    assert tmp_dialog.error_banner.isHidden()
+  finally:
+    tmp_release.set()
+    tmp_dialog.close()
+
+
+def test_advanced_toggle_and_export_dispatch(
+    qt_app, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+  """Advanced section toggles and Export dispatches mpng and movie.produce.
+
+  Args:
+    qt_app: Session QApplication fixture.
+    monkeypatch: Pytest fixture.
+    tmp_path: Per-test temp directory.
+  """
+  del qt_app
+  from pymol3 import _movie_dialog
+
+  _patch_env(
+      monkeypatch,
+      selection=pymol3_movie.H264Selection("/app/ffmpeg", "libx264", {}),
+  )
+  tmp_cmd = _FakeCmd(viewport=(1000, 800), quality=75, ray_trace=1)
+  tmp_parent = _make_parent(tmp_path, tmp_cmd)
+  tmp_chosen: list[str] = []
+  monkeypatch.setattr(
+      _movie_dialog,
+      "getSaveFileNameWithExt",
+      lambda *_args, **_kwargs: tmp_chosen[0],
+  )
+
+  tmp_dialog = _movie_dialog.MovieExportDialog(tmp_parent)
+  try:
+    assert tmp_dialog.openh264_card.isHidden()
+    assert tmp_dialog.advanced_card.isHidden()
+    tmp_dialog.advanced_toggle.click()
+    assert not tmp_dialog.advanced_card.isHidden()
+
+    tmp_chosen[:] = [str(tmp_path / "clip.mp4")]
+    tmp_dialog.export_button.click()
+    assert len(tmp_cmd.produce_calls) == 1
+    assert tmp_cmd.produce_calls[0][1]["quality"] == 75
+    assert tmp_cmd.produce_calls[0][1]["mode"] == "ray"
+    assert tmp_cmd.produce_calls[0][1]["encoder"] == "ffmpeg"
+
+    tmp_dialog.format_buttons["png"].click()
+    tmp_chosen[:] = [str(tmp_path / "frame.png")]
+    tmp_dialog.export_button.click()
+    assert len(tmp_cmd.mpng_calls) == 1
+    assert tmp_cmd.mpng_calls[0][1]["mode"] == 2
+  finally:
+    tmp_dialog.close()
