@@ -642,10 +642,10 @@ def needs_openh264_option(
   )
 
 
-def _openh264_bitrate_kbps(
+def _target_bitrate_kbps(
   width: int, height: int, fps: float, quality: int
 ) -> int:
-  """Computes a monotonic target bitrate (kbps) for ``libopenh264``.
+  """Computes a monotonic target bitrate (kbps) for bitrate-controlled H.264.
 
   Args:
     width: Video width in pixels (defaults to 1280 if unknown).
@@ -745,14 +745,14 @@ def build_ffmpeg_args(
       tmp_crf = max(14, min(45, round(45 - tmp_quality * 0.31)))
       tmp_codec_args = ["-c:v", "libx264", "-crf", str(tmp_crf)]
     elif tmp_codec == "h264_videotoolbox":
-      tmp_quality_value = max(1, min(100, tmp_quality))
+      tmp_kbps = _target_bitrate_kbps(width, height, fps, tmp_quality)
       tmp_codec_args = [
         "-c:v",
         "h264_videotoolbox",
         "-allow_sw",
         "1",
-        "-q:v",
-        str(tmp_quality_value),
+        "-b:v",
+        f"{tmp_kbps}k",
       ]
     elif tmp_codec == "h264_mf":
       tmp_quality_value = max(1, min(100, tmp_quality))
@@ -765,7 +765,7 @@ def build_ffmpeg_args(
         str(tmp_quality_value),
       ]
     else:
-      tmp_kbps = _openh264_bitrate_kbps(width, height, fps, tmp_quality)
+      tmp_kbps = _target_bitrate_kbps(width, height, fps, tmp_quality)
       tmp_max_kbps = round(tmp_kbps * 1.5)
       tmp_codec_args = [
         "-c:v",

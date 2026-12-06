@@ -297,6 +297,8 @@ def check_movie_export(a_tmp_dir: str) -> None:
         tmp_bundled_mp4,
         10.0,
         80,
+        width=64,
+        height=64,
         h264=tmp_bundled_selection,
       )
       tmp_mp4_result = subprocess.run(

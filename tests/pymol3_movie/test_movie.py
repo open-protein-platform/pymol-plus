@@ -261,11 +261,19 @@ def test_build_ffmpeg_args_formats_and_quality_monotonicity() -> None:
   assert tmp_crf_high < tmp_crf_low
 
   tmp_vt = movie.H264Selection("/app/ffmpeg", "h264_videotoolbox", {})
-  tmp_vt_args, _ = movie.build_ffmpeg_args(
-    "/app/ffmpeg", "mov%04d.png", "out.mp4", 30.0, 85, h264=tmp_vt
+  tmp_vt_low, _ = movie.build_ffmpeg_args(
+    "/app/ffmpeg", "mov%04d.png", "out.mp4", 30.0, 20, 1280, 720, h264=tmp_vt
   )
-  assert "-allow_sw" in tmp_vt_args
-  assert tmp_vt_args[tmp_vt_args.index("-q:v") + 1] == "85"
+  tmp_vt_high, _ = movie.build_ffmpeg_args(
+    "/app/ffmpeg", "mov%04d.png", "out.mp4", 30.0, 95, 1280, 720, h264=tmp_vt
+  )
+  assert "-allow_sw" in tmp_vt_low and "-q:v" not in tmp_vt_low
+  assert "-q:v" not in tmp_vt_high
+  tmp_vt_rate_low = int(tmp_vt_low[tmp_vt_low.index("-b:v") + 1].rstrip("k"))
+  tmp_vt_rate_high = int(
+    tmp_vt_high[tmp_vt_high.index("-b:v") + 1].rstrip("k")
+  )
+  assert tmp_vt_rate_high > tmp_vt_rate_low
 
   tmp_mf = movie.H264Selection("ffmpeg.exe", "h264_mf", {})
   tmp_mf_args, _ = movie.build_ffmpeg_args(
