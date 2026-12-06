@@ -83,6 +83,7 @@ class WorkflowTest(unittest.TestCase):
       "sources:",
       "SHA256SUMS.txt",
       "GITHUB_STEP_SUMMARY",
+      "http_archive(",
     ):
       with self.subTest(token=tmp_token):
         self.assertIn(tmp_token, self.workflow_text)

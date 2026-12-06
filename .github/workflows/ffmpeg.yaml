@@ -299,6 +299,7 @@ jobs:
           LIBVPX_VERSION: ${{ needs.metadata.outputs.libvpx_version }}
           OPENH264_VERSION: ${{ needs.metadata.outputs.openh264_version }}
           TAG: ${{ needs.metadata.outputs.tag }}
+          BUILD_NUMBER: ${{ needs.metadata.outputs.build_number }}
         run: |
           (cd release-files && sha256sum -- * > SHA256SUMS.txt)
           {
@@ -312,6 +313,27 @@ jobs:
             while read -r sha name; do
               echo "| \`${name}\` | \`${sha}\` | https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${name} |"
             done < release-files/SHA256SUMS.txt
+            echo ""
+            echo "### MODULE.bazel snippet"
+            echo ""
+            echo '```starlark'
+            for PLAT in linux-x86_64 macos-arm64 macos-x86_64 windows-x86_64; do
+              EXT="tar.gz"
+              if [ "$PLAT" = "windows-x86_64" ]; then
+                EXT="zip"
+              fi
+              ASSET="ffmpeg-${FFMPEG_VERSION}-${BUILD_NUMBER}-${PLAT}.${EXT}"
+              SHA="$(awk -v f="$ASSET" '$2 == f {print $1}' release-files/SHA256SUMS.txt)"
+              NAME="ffmpeg_${PLAT//-/_}"
+              echo "http_archive("
+              echo "    name = \"${NAME}\","
+              echo "    build_file = \"//distribution/ffmpeg:BUILD.ffmpeg.bazel\","
+              echo "    sha256 = \"${SHA}\","
+              echo "    urls = [\"https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${ASSET}\"],"
+              echo ")"
+              echo ""
+            done
+            echo '```'
           } > release-notes.md
           cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
 
