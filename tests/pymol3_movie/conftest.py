@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import importlib
 import os
 import pathlib
 
@@ -15,6 +16,43 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 _APPLICATION: list[object] = []
 """Session-lifetime QApplication reference."""
+
+
+class _MemorySettings:
+  """In-memory QSettings substitute used when Qt is absent in wheel CI."""
+
+  def __init__(self) -> None:
+    """Initializes an empty per-test settings dictionary."""
+    self._store: dict[str, object] = {}
+    """In-memory settings key/value storage."""
+
+  def value(self, key: str) -> object | None:
+    """Returns stored value for key, or None.
+
+    Args:
+      key: Settings key name.
+
+    Returns:
+      Stored settings value or ``None``.
+    """
+    return self._store.get(key)
+
+  def setValue(self, key: str, value: object) -> None:
+    """Stores a value under key.
+
+    Args:
+      key: Settings key name.
+      value: Value to store.
+    """
+    self._store[key] = value
+
+  def remove(self, key: str) -> None:
+    """Deletes key from the settings map if present.
+
+    Args:
+      key: Settings key name.
+    """
+    self._store.pop(key, None)
 
 
 @pytest.fixture(scope="session")
@@ -47,14 +85,20 @@ def isolated_movie_env(
   """
   tmp_cache = tmp_path / "openh264_cache"
   tmp_settings_path = str(tmp_path / "settings.ini")
-  tmp_qt = qt_binding.import_qt()
-  monkeypatch.setattr(
-    movie,
-    "_open_settings",
-    lambda: tmp_qt.QtCore.QSettings(
+  if qt_binding.qt_required():
+    tmp_qt = qt_binding.import_qt()
+    tmp_settings = tmp_qt.QtCore.QSettings(
       tmp_settings_path, tmp_qt.QtCore.QSettings.Format.IniFormat
-    ),
-  )
+    )
+  else:
+    try:
+      tmp_qt = importlib.import_module("pymol.Qt")
+      tmp_settings = tmp_qt.QtCore.QSettings(
+        tmp_settings_path, tmp_qt.QtCore.QSettings.Format.IniFormat
+      )
+    except ImportError:
+      tmp_settings = _MemorySettings()
+  monkeypatch.setattr(movie, "_open_settings", lambda: tmp_settings)
   monkeypatch.setattr(
     movie,
     "openh264_cache_dir",

@@ -16,6 +16,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 import urllib.request
 from collections.abc import Callable
 
@@ -295,7 +296,11 @@ def download_openh264(
   tmp_dir = openh264_cache_dir(tmp_platform)
   tmp_dir.mkdir(parents=True, exist_ok=True)
   tmp_dest = tmp_dir / tmp_asset.filename
-  tmp_temp = tmp_dir / f".{tmp_asset.filename}.tmp.{os.getpid()}"
+  tmp_handle = tempfile.NamedTemporaryFile(
+    dir=tmp_dir, prefix=f".{tmp_asset.filename}.tmp.", delete=False
+  )
+  tmp_temp = pathlib.Path(tmp_handle.name)
+  tmp_handle.close()
   tmp_request = urllib.request.Request(
     tmp_asset.url, headers={"User-Agent": "PyMOL-Open-Source"}
   )
@@ -417,7 +422,7 @@ def list_ffmpeg_encoders(ffmpeg_path: str) -> set[str]:
       timeout=15,
       **_subprocess_kwargs(),
     )
-  except OSError:
+  except (OSError, subprocess.SubprocessError):
     return set()
   if tmp_result.returncode != 0:
     return set()
@@ -443,7 +448,7 @@ def _probe_encoder(
   Returns:
     ``True`` if ffmpeg exits 0, else ``False``.
   """
-  tmp_key = (ffmpeg_path, encoder)
+  tmp_key = (ffmpeg_path, encoder, tuple(extra_args))
   tmp_cached = _PROBE_CACHE.get(tmp_key)
   if tmp_cached is not None:
     return tmp_cached
@@ -481,7 +486,7 @@ def _probe_encoder(
       **_subprocess_kwargs(),
     )
     tmp_ok = tmp_result.returncode == 0
-  except OSError:
+  except (OSError, subprocess.SubprocessError):
     tmp_ok = False
   _PROBE_CACHE[tmp_key] = tmp_ok
   return tmp_ok
@@ -496,7 +501,9 @@ def probe_h264_mf(ffmpeg_path: str) -> bool:
   Returns:
     ``True`` if ``h264_mf`` can initialize and encode, else ``False``.
   """
-  return _probe_encoder(ffmpeg_path, "h264_mf", [])
+  return _probe_encoder(
+    ffmpeg_path, "h264_mf", ["-rate_control", "quality", "-quality", "80"]
+  )
 
 
 def probe_user_openh264(ffmpeg_path: str) -> bool:
@@ -709,6 +716,8 @@ def build_ffmpeg_args(
       *tmp_base,
       "-c:v",
       "libvpx-vp9",
+      "-pix_fmt",
+      "yuv420p",
       "-b:v",
       "0",
       "-crf",

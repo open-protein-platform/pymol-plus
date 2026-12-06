@@ -690,9 +690,15 @@ def file_save_png(parent):  #noqa
 
 # BEGIN EDITED CODE SEGMENT
 # :author Hannah Kullik
-def _ask_openh264_choice(parent, title, text, choices):
+class _DownloadCancelled(Exception):
+    """Raised internally when the user cancels OpenH264 download."""
+
+
+def _ask_message_choice(
+    parent, title, text, choices, icon=QtWidgets.QMessageBox.Icon.Question
+):
     box = QtWidgets.QMessageBox(parent)
-    box.setIcon(QtWidgets.QMessageBox.Icon.Question)
+    box.setIcon(icon)
     box.setWindowTitle(title)
     box.setText(text)
     buttons = {}
@@ -702,19 +708,7 @@ def _ask_openh264_choice(parent, title, text, choices):
     return buttons.get(box.clickedButton())
 
 
-def _offer_fallback_format(parent, title, text, choices):
-    box = QtWidgets.QMessageBox(parent)
-    box.setIcon(QtWidgets.QMessageBox.Icon.Information)
-    box.setWindowTitle(title)
-    box.setText(text)
-    buttons = {}
-    for key, label, role in choices:
-        buttons[box.addButton(label, role)] = key
-    box.exec()
-    return buttons.get(box.clickedButton())
-
-
-def _download_openh264_with_progress(parent):
+def _download_openh264_with_progress(parent, ok_button=None):
     import threading
     import pymol3.movie
 
@@ -726,10 +720,15 @@ def _download_openh264_with_progress(parent):
     dialog.setMinimumDuration(0)
     dialog.show()
 
+    cancel_event = threading.Event()
     state = {"done": False, "error": None, "bytes": 0, "total": 0}
     lock = threading.Lock()
+    if ok_button is not None:
+        ok_button.setEnabled(False)
 
     def on_progress(done_bytes, total_bytes):
+        if cancel_event.is_set():
+            raise _DownloadCancelled()
         with lock:
             state["bytes"] = done_bytes
             state["total"] = total_bytes
@@ -737,6 +736,8 @@ def _download_openh264_with_progress(parent):
     def worker():
         try:
             pymol3.movie.enable_openh264(progress_callback=on_progress)
+        except _DownloadCancelled:
+            pass
         except Exception as exc:
             with lock:
                 state["error"] = exc
@@ -747,25 +748,34 @@ def _download_openh264_with_progress(parent):
     thread = threading.Thread(target=worker, daemon=True)
     thread.start()
 
-    while True:
-        QtWidgets.QApplication.processEvents()
-        with lock:
-            done = state["done"]
-            err = state["error"]
-            done_bytes = state["bytes"]
-            total_bytes = state["total"]
-        if total_bytes > 0:
-            dialog.setMaximum(total_bytes)
-            dialog.setValue(min(done_bytes, total_bytes))
-        else:
-            dialog.setMaximum(0)
-        if done:
-            break
-        if dialog.wasCanceled():
-            return False
-        QtCore.QThread.msleep(30)
+    try:
+        while True:
+            QtWidgets.QApplication.processEvents()
+            with lock:
+                done = state["done"]
+                err = state["error"]
+                done_bytes = state["bytes"]
+                total_bytes = state["total"]
+            if total_bytes > 0:
+                dialog.setMaximum(total_bytes)
+                dialog.setValue(min(done_bytes, total_bytes))
+            else:
+                dialog.setMaximum(0)
+            if done:
+                break
+            if dialog.wasCanceled():
+                cancel_event.set()
+                thread.join(timeout=1.0)
+                return False
+            QtCore.QThread.msleep(30)
+    finally:
+        if ok_button is not None:
+            ok_button.setEnabled(True)
+        dialog.close()
+        dialog.deleteLater()
 
-    dialog.close()
+    if cancel_event.is_set():
+        return False
     if err is not None:
         QtWidgets.QMessageBox.critical(
             parent,
@@ -853,6 +863,11 @@ def file_save_mpeg(parent, _preselect=None):
                 from pymol.Qt import utils
                 utils.conda_ask_install(pkg[1], pkg[0], msg, url=url)
 
+        # BEGIN EDITED CODE SEGMENT
+        # :author Hannah Kullik
+        form._dialog.adjustSize()
+        # END EDITED CODE SEGMENT
+
     if _preselect == 'png':
         form.format_png.setChecked(True)
         form.group_format.hide()
@@ -893,8 +908,8 @@ def file_save_mpeg(parent, _preselect=None):
                 if pymol3.movie.needs_openh264_option(first_ffmpeg, bundled_ffmpeg):
                     pref = pymol3.movie.openh264_preference()
                     if pref is None:
-                        choice = _ask_openh264_choice(
-                            parent,
+                        choice = _ask_message_choice(
+                            form._dialog,
                             "MP4 Export",
                             pymol3.movie.OPENH264_PROMPT_TEXT,
                             [
@@ -902,8 +917,12 @@ def file_save_mpeg(parent, _preselect=None):
                                 ("not_now", "Not now", QtWidgets.QMessageBox.ButtonRole.RejectRole),
                             ],
                         )
+                        if choice is None:
+                            return
                         if choice == "download":
-                            if not _download_openh264_with_progress(parent):
+                            if not _download_openh264_with_progress(
+                                form._dialog, ok_button=form.button_ok
+                            ):
                                 return
                             form.input_openh264.blockSignals(True)
                             form.input_openh264.setChecked(True)
@@ -913,8 +932,8 @@ def file_save_mpeg(parent, _preselect=None):
                             form.input_openh264.blockSignals(True)
                             form.input_openh264.setChecked(False)
                             form.input_openh264.blockSignals(False)
-                            fallback = _offer_fallback_format(
-                                parent,
+                            fallback = _ask_message_choice(
+                                form._dialog,
                                 "Export Alternative",
                                 "Without Cisco's OpenH264, H.264 MP4/MOV export is unavailable. Export as WebM (VP9) or Animated GIF instead?",
                                 [
@@ -922,17 +941,20 @@ def file_save_mpeg(parent, _preselect=None):
                                     ("gif", "Animated GIF", QtWidgets.QMessageBox.ButtonRole.ActionRole),
                                     ("cancel", "Cancel", QtWidgets.QMessageBox.ButtonRole.RejectRole),
                                 ],
+                                icon=QtWidgets.QMessageBox.Icon.Information,
                             )
                             if fallback not in ("webm", "gif"):
                                 return
                             fmt = fallback
                             getattr(form, 'format_' + fmt).setChecked(True)
                     elif pref is True:
-                        if not _download_openh264_with_progress(parent):
+                        if not _download_openh264_with_progress(
+                            form._dialog, ok_button=form.button_ok
+                        ):
                             return
                     else:
-                        fallback = _offer_fallback_format(
-                            parent,
+                        fallback = _ask_message_choice(
+                            form._dialog,
                             "H.264 Unavailable",
                             "MP4/MOV export needs Cisco's OpenH264 (enable 'Use Cisco's OpenH264' in Movie Format). Export as WebM (VP9) or Animated GIF instead?",
                             [
@@ -940,6 +962,7 @@ def file_save_mpeg(parent, _preselect=None):
                                 ("gif", "Animated GIF", QtWidgets.QMessageBox.ButtonRole.ActionRole),
                                 ("cancel", "Cancel", QtWidgets.QMessageBox.ButtonRole.RejectRole),
                             ],
+                            icon=QtWidgets.QMessageBox.Icon.Information,
                         )
                         if fallback not in ("webm", "gif"):
                             return

@@ -10,6 +10,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import types
 
 import pytest
 
@@ -32,7 +33,6 @@ def _fake_response(payload: bytes):
 
 def test_import_without_qt() -> None:
   """Importing pymol3.movie loads neither PySide6 nor pymol.Qt."""
-  tmp_root = str(pathlib.Path(__file__).resolve().parents[2] / "modules")
   tmp_result = subprocess.run(
     [
       sys.executable,
@@ -41,7 +41,7 @@ def test_import_without_qt() -> None:
       "assert 'PySide6' not in sys.modules; "
       "assert 'pymol.Qt' not in sys.modules",
     ],
-    env={**os.environ, "PYTHONPATH": tmp_root},
+    env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
     capture_output=True,
     text=True,
     check=False,
@@ -292,6 +292,7 @@ def test_build_ffmpeg_args_formats_and_quality_monotonicity() -> None:
     "/app/ffmpeg", "mov%04d.png", "out.webm", 30.0, 90
   )
   assert "libvpx-vp9" in tmp_webm
+  assert "-pix_fmt" in tmp_webm and "yuv420p" in tmp_webm
   tmp_mpg, _ = movie.build_ffmpeg_args(
     "/app/ffmpeg", "mov%04d.png", "out.mpg", 30.0, 90
   )
@@ -361,3 +362,196 @@ def test_error_and_missing_messages() -> None:
   assert "libopenh264" in tmp_error
   assert "Unknown error" in tmp_error
   assert "enable_openh264()" in movie.missing_h264_message("linux")
+
+
+def test_list_ffmpeg_encoders_parses_caches_and_handles_timeout(
+  monkeypatch: pytest.MonkeyPatch,
+  tmp_path: pathlib.Path,
+) -> None:
+  """Encoder listing parses stdout, caches by mtime, and handles timeouts.
+
+  Args:
+    monkeypatch: Pytest fixture for patching.
+    tmp_path: Per-test temporary directory.
+  """
+  tmp_exe = tmp_path / "ffmpeg"
+  tmp_exe.write_text("#!/bin/sh\n", encoding="utf-8")
+  tmp_calls = 0
+
+  def _fake_run(
+    command,
+    capture_output=False,
+    encoding=None,
+    errors=None,
+    check=False,
+    timeout=None,
+    creationflags=0,
+  ):
+    """Simulates ffmpeg -encoders output on successive calls.
+
+    Args:
+      command: Command vector passed to subprocess.run.
+      capture_output: Ignored subprocess option.
+      encoding: Ignored encoding option.
+      errors: Ignored error handling mode.
+      check: Ignored check flag.
+      timeout: Ignored timeout value.
+      creationflags: Optional Windows creation flags.
+
+    Returns:
+      Simulated ``CompletedProcess`` namespace on the first invocation.
+    """
+    del command, capture_output, encoding, errors, check, timeout, creationflags
+    nonlocal tmp_calls
+    tmp_calls += 1
+    if tmp_calls == 1:
+      return types.SimpleNamespace(
+        returncode=0,
+        stdout=(
+          "Encoders:\n"
+          " V..... = Video\n"
+          " V....D libx264              H.264\n"
+          " V..... libvpx-vp9           VP9\n"
+          " A..... aac                  AAC\n"
+        ),
+      )
+    raise subprocess.TimeoutExpired(cmd="ffmpeg", timeout=15)
+
+  monkeypatch.setattr(movie.subprocess, "run", _fake_run)
+  tmp_encoders = movie.list_ffmpeg_encoders(str(tmp_exe))
+  assert tmp_encoders == {"aac", "libx264", "libvpx-vp9"}
+  assert movie.list_ffmpeg_encoders(str(tmp_exe)) == {
+    "aac",
+    "libx264",
+    "libvpx-vp9",
+  }
+  assert tmp_calls == 1
+
+  movie._clear_caches()
+  assert movie.list_ffmpeg_encoders(str(tmp_exe)) == set()
+  assert tmp_calls == 2
+
+
+def test_probe_encoders_timeout_and_rate_control_args(
+  monkeypatch: pytest.MonkeyPatch,
+) -> None:
+  """Probes pass rate-control flags for h264_mf and handle timeouts cleanly.
+
+  Args:
+    monkeypatch: Pytest fixture for patching.
+  """
+  tmp_commands: list[list[str]] = []
+
+  def _fake_probe_run(
+    command,
+    input=None,
+    capture_output=False,
+    check=False,
+    timeout=None,
+    creationflags=0,
+  ):
+    """Captures probe commands and raises TimeoutExpired for stalled path.
+
+    Args:
+      command: Probe command vector passed to subprocess.run.
+      input: Ignored raw frame payload.
+      capture_output: Ignored subprocess option.
+      check: Ignored check flag.
+      timeout: Ignored timeout value.
+      creationflags: Optional Windows creation flags.
+
+    Returns:
+      Namespace with zero returncode for non-stalled executables.
+    """
+    del input, capture_output, check, timeout, creationflags
+    tmp_commands.append(list(command))
+    if command[0] == "stalled":
+      raise subprocess.TimeoutExpired(cmd=command, timeout=15)
+    return types.SimpleNamespace(returncode=0)
+
+  monkeypatch.setattr(movie.subprocess, "run", _fake_probe_run)
+  assert movie.probe_h264_mf("ok-mf") is True
+  assert "-rate_control" in tmp_commands[0]
+  assert "quality" in tmp_commands[0]
+  assert movie.probe_user_openh264("ok-mf") is True
+  assert "-rate_control" not in tmp_commands[1]
+  assert movie.probe_h264_mf("stalled") is False
+  assert movie.probe_user_openh264("stalled") is False
+
+
+def test_bundled_ffmpeg_path_resolution(
+  monkeypatch: pytest.MonkeyPatch,
+  tmp_path: pathlib.Path,
+) -> None:
+  """bundled_ffmpeg_path checks explicit override env var then PYMOL_APP_ROOT.
+
+  Args:
+    monkeypatch: Pytest fixture for patching.
+    tmp_path: Per-test temporary directory.
+  """
+  tmp_override = tmp_path / "custom-ffmpeg"
+  tmp_override.write_text("", encoding="utf-8")
+  monkeypatch.setenv(movie.BUNDLED_FFMPEG_ENV_VAR, str(tmp_override))
+  assert movie.bundled_ffmpeg_path() == str(tmp_override)
+
+  monkeypatch.delenv(movie.BUNDLED_FFMPEG_ENV_VAR)
+  tmp_app_exe = (
+    tmp_path
+    / "app"
+    / "ffmpeg"
+    / ("ffmpeg.exe" if sys.platform == "win32" else "ffmpeg")
+  )
+  tmp_app_exe.parent.mkdir(parents=True)
+  tmp_app_exe.write_text("", encoding="utf-8")
+  monkeypatch.setenv("PYMOL_APP_ROOT", str(tmp_path / "app"))
+  assert movie.bundled_ffmpeg_path() == str(tmp_app_exe)
+
+
+def test_download_openh264_errors_and_cancellation(
+  monkeypatch: pytest.MonkeyPatch,
+  tmp_path: pathlib.Path,
+) -> None:
+  """Truncated streams, errors, unsupported OS, and cancel leave cache empty.
+
+  Args:
+    monkeypatch: Pytest fixture for patching.
+    tmp_path: Per-test temporary directory.
+  """
+  tmp_cache = tmp_path / "openh264_cache"
+  monkeypatch.setattr(movie.sys, "platform", "linux")
+  with pytest.raises(RuntimeError, match="not configured"):
+    movie.download_openh264(platform="freebsd14")
+
+  monkeypatch.setattr(
+    movie.urllib.request,
+    "urlopen",
+    lambda req, timeout=60.0: _fake_response(b"BZh9not-complete"),
+  )
+  with pytest.raises(Exception):
+    movie.download_openh264(platform="linux")
+  assert list(tmp_cache.glob("*")) == []
+
+  class _CancelledError(Exception):
+    """Sentinel exception simulating user download cancellation."""
+
+  tmp_bz2 = bz2.compress(b"cancelled-payload")
+  monkeypatch.setattr(
+    movie.urllib.request,
+    "urlopen",
+    lambda req, timeout=60.0: _fake_response(tmp_bz2),
+  )
+
+  def _abort_progress(done: int, total: int) -> None:
+    """Raises cancellation sentinel during progress reporting.
+
+    Args:
+      done: Downloaded byte count reported so far.
+      total: Total content length reported by HTTP headers.
+    """
+    del done, total
+    raise _CancelledError("cancelled")
+
+  with pytest.raises(_CancelledError):
+    movie.enable_openh264(progress_callback=_abort_progress)
+  assert list(tmp_cache.glob("*")) == []
+  assert movie.openh264_preference() is None

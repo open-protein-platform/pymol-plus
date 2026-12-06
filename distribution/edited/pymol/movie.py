@@ -843,6 +843,14 @@ def _encode(filename,first,last,preserve,
                     else:
                         encoder_label = h264.encoder
                 elif ext == '.webm':
+                    if (
+                        first_ffmpeg
+                        and 'libvpx-vp9'
+                        in pymol3.movie.list_ffmpeg_encoders(first_ffmpeg)
+                    ):
+                        ffmpeg_exe = first_ffmpeg
+                    elif bundled_ffmpeg:
+                        ffmpeg_exe = bundled_ffmpeg
                     encoder_label = 'libvpx-vp9'
                 elif ext in ('.mpg', '.mpeg'):
                     encoder_label = 'mpeg1video'
@@ -1040,7 +1048,9 @@ EXAMPLE
     if img_ext == '.png':
         _self.set('opaque_background', quiet=quiet)
 
-    # MP4 needs dimensions divisible by 2
+    # BEGIN EDITED CODE SEGMENT
+    # :author Hannah Kullik
+    # MP4/MOV/WebM need even dimensions >= 2 with integer aspect scaling.
     if splitext[1].lower() in ('.mp4', '.mov', '.webm'):
         if width < 1 or height < 1:
             w, h = _self.get_viewport()
@@ -1051,9 +1061,10 @@ EXAMPLE
             else:
                 width, height = w, h
         if width % 2:
-            width -= 1
+            width = max(2, width - 1)
         if height % 2:
-            height -= 1
+            height = max(2, height - 1)
+    # END EDITED CODE SEGMENT
 
     # clean up old files if necessary
     if os.path.exists(filename):
