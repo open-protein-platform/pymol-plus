@@ -1,9 +1,12 @@
 # LGPL FFmpeg build scripts, OpenH264 dynamic loader stub, and verification.
 
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
-load("@rules_python//python:defs.bzl", "py_test")
+load("@rules_python//python:defs.bzl", "py_library", "py_test")
 
-exports_files(["openh264_loader.c"])
+exports_files([
+    "build_ffmpeg.sh",
+    "openh264_loader.c",
+])
 
 # Statically linked into FFmpeg on Linux and Windows so libopenh264 is loaded
 # at runtime from PYMOL_OPENH264_PATH instead of at process start.
@@ -66,6 +69,23 @@ py_test(
         "@platforms//os:windows": ["//distribution/windows:pe_imports"],
         "//conditions:default": [],
     }),
+)
+
+py_library(
+    name = "verify_ffmpeg_lib",
+    srcs = ["verify_ffmpeg.py"],
+    imports = ["."],
+)
+
+py_test(
+    name = "verify_ffmpeg_test",
+    size = "small",
+    srcs = ["verify_ffmpeg_test.py"],
+    args = ["$(rootpath :build_ffmpeg.sh)"],
+    data = [":build_ffmpeg.sh"],
+    legacy_create_init = False,
+    python_version = "3.13",
+    deps = [":verify_ffmpeg_lib"],
 )
 
 filegroup(

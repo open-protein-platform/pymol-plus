@@ -1,0 +1,198 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""Tests for build_ffmpeg.sh configure flags and verify_ffmpeg.py checks."""
+
+import pathlib
+import subprocess
+import sys
+import unittest
+
+import verify_ffmpeg
+
+
+_BUILD_SCRIPT = pathlib.Path(sys.argv[1]).resolve()
+"""Path to distribution/ffmpeg/build_ffmpeg.sh."""
+
+_PLATFORMS = (
+  "linux-x86_64",
+  "macos-arm64",
+  "macos-x86_64",
+  "windows-x86_64",
+)
+"""Supported FFmpeg build platforms."""
+
+_LGPL_LICENSE_OUTPUT = (
+  "ffmpeg version 7.1.3\n"
+  "FFmpeg is free software; you can redistribute it and/or\n"
+  "modify it under the terms of the GNU Lesser General Public\n"
+  "License as published by the Free Software Foundation.\n"
+)
+"""Sample output of `ffmpeg -L` for a clean LGPL build."""
+
+_CLEAN_BUILDCONF = (
+  "  configuration:\n"
+  "    --disable-gpl\n"
+  "    --disable-nonfree\n"
+  "    --disable-autodetect\n"
+)
+"""Sample output of `ffmpeg -buildconf` for a clean LGPL build."""
+
+
+def _encoders_listing(h264_encoders: tuple[str, ...]) -> str:
+  """Builds a realistic `ffmpeg -encoders` listing for tests.
+
+  Args:
+    h264_encoders: H.264 encoder names to include.
+
+  Returns:
+    Simulated `ffmpeg -encoders` stdout.
+  """
+  tmp_lines = [
+    "Encoders:",
+    " V..... = Video",
+    " ------",
+    " V....D gif                  GIF (Graphics Interchange Format)",
+    " V....D libvpx-vp9           libvpx VP9 (codec vp9)",
+    " V....D mpeg1video           MPEG-1 video",
+    " V....D png                  PNG (Portable Network Graphics) image",
+  ]
+  for tmp_name in h264_encoders:
+    tmp_lines.append(f" V....D {tmp_name:<20} H.264 encoder")
+  return "\n".join(tmp_lines) + "\n"
+
+
+class VerifyFfmpegTest(unittest.TestCase):
+  """Tests FFmpeg license, encoder, dependency, and configure checks."""
+
+  def test_lgpl_build_accepts_clean_output(self) -> None:
+    """Clean LGPL output and buildconf report no errors."""
+    self.assertEqual(
+      verify_ffmpeg.check_lgpl_build(_LGPL_LICENSE_OUTPUT, _CLEAN_BUILDCONF),
+      [],
+    )
+
+  def test_lgpl_build_rejects_gpl_and_nonfree(self) -> None:
+    """GPL or nonfree configure flags or license text are flagged."""
+    tmp_gpl_conf = _CLEAN_BUILDCONF + "    --enable-gpl\n"
+    self.assertTrue(
+      verify_ffmpeg.check_lgpl_build(_LGPL_LICENSE_OUTPUT, tmp_gpl_conf)
+    )
+    tmp_nonfree_conf = _CLEAN_BUILDCONF + "    --enable-nonfree\n"
+    self.assertTrue(
+      verify_ffmpeg.check_lgpl_build(_LGPL_LICENSE_OUTPUT, tmp_nonfree_conf)
+    )
+    tmp_gpl_license = (
+      "This build is licensed under the GNU General Public License (GPL v3)."
+    )
+    self.assertTrue(
+      verify_ffmpeg.check_lgpl_build(tmp_gpl_license, _CLEAN_BUILDCONF)
+    )
+
+  def test_encoders_valid_for_every_platform(self) -> None:
+    """Each platform passes when its required encoders are present."""
+    tmp_platform_h264 = {
+      "linux-x86_64": ("libopenh264",),
+      "macos-arm64": ("h264_videotoolbox",),
+      "macos-x86_64": ("h264_videotoolbox",),
+      "windows-x86_64": ("h264_mf", "libopenh264"),
+    }
+    for tmp_platform, tmp_h264 in tmp_platform_h264.items():
+      with self.subTest(platform=tmp_platform):
+        tmp_errors = verify_ffmpeg.check_encoders(
+          _encoders_listing(tmp_h264), tmp_platform
+        )
+        self.assertEqual(tmp_errors, [])
+
+  def test_encoders_rejects_missing_or_gpl_encoders(self) -> None:
+    """Missing required encoders or GPL encoders fail validation."""
+    tmp_missing_vp9 = _encoders_listing(("libopenh264",)).replace(
+      "libvpx-vp9", "rawvideo"
+    )
+    self.assertTrue(
+      verify_ffmpeg.check_encoders(tmp_missing_vp9, "linux-x86_64")
+    )
+    tmp_with_x264 = _encoders_listing(("libopenh264", "libx264"))
+    self.assertTrue(verify_ffmpeg.check_encoders(tmp_with_x264, "linux-x86_64"))
+
+  def test_windows_imports_rejects_forbidden_dlls(self) -> None:
+    """System DLLs pass; mfplat, openh264, and MinGW DLLs fail."""
+    self.assertEqual(
+      verify_ffmpeg.check_windows_imports(
+        ["KERNEL32.dll", "msvcrt.dll", "ole32.dll", "USER32.dll"]
+      ),
+      [],
+    )
+    for tmp_bad in (
+      "mfplat.dll",
+      "openh264-2.6.0-win64.dll",
+      "libwinpthread-1.dll",
+      "libgcc_s_seh-1.dll",
+      "libstdc++-6.dll",
+      "zlib1.dll",
+    ):
+      with self.subTest(dll=tmp_bad):
+        self.assertTrue(
+          verify_ffmpeg.check_windows_imports(["KERNEL32.dll", tmp_bad])
+        )
+
+  def test_macos_dylibs_rejects_non_system_paths(self) -> None:
+    """Apple system dylibs pass; Homebrew or local dylibs fail."""
+    tmp_clean_otool = (
+      "/tmp/ffmpeg:\n"
+      "\t/System/Library/Frameworks/VideoToolbox.framework/Versions/A/"
+      "VideoToolbox (compatibility version 1.0.0)\n"
+      "\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0)\n"
+      "\t/usr/lib/libz.1.dylib (compatibility version 1.0.0)\n"
+    )
+    self.assertEqual(verify_ffmpeg.check_macos_dylibs(tmp_clean_otool), [])
+    tmp_homebrew_otool = (
+      tmp_clean_otool
+      + "\t/opt/homebrew/opt/libvpx/lib/libvpx.9.dylib (version 9.0.0)\n"
+    )
+    self.assertTrue(verify_ffmpeg.check_macos_dylibs(tmp_homebrew_otool))
+
+  def test_build_script_configure_flags_per_platform(self) -> None:
+    """build_ffmpeg.sh emits valid minimal LGPL configure flags per platform."""
+    for tmp_platform in _PLATFORMS:
+      with self.subTest(platform=tmp_platform):
+        tmp_result = subprocess.run(
+          [
+            "bash",
+            str(_BUILD_SCRIPT),
+            "--print-configure-flags",
+            "--platform",
+            tmp_platform,
+          ],
+          capture_output=True,
+          encoding="utf-8",
+          check=True,
+          timeout=30,
+        )
+        tmp_flags = tmp_result.stdout.splitlines()
+        self.assertIn("--disable-gpl", tmp_flags)
+        self.assertIn("--disable-nonfree", tmp_flags)
+        self.assertIn("--disable-autodetect", tmp_flags)
+        self.assertNotIn("--enable-gpl", tmp_flags)
+        self.assertNotIn("--enable-nonfree", tmp_flags)
+        self.assertIn(
+          "--enable-encoder=png,gif,mpeg1video,libvpx_vp9", tmp_flags
+        )
+        self.assertIn(
+          "--enable-muxer=mp4,mov,webm,gif,mpeg,image2,null", tmp_flags
+        )
+        if tmp_platform == "linux-x86_64":
+          self.assertIn("--enable-libopenh264", tmp_flags)
+          self.assertIn("--enable-encoder=libopenh264", tmp_flags)
+        elif tmp_platform.startswith("macos-"):
+          self.assertIn("--enable-videotoolbox", tmp_flags)
+          self.assertIn("--enable-encoder=h264_videotoolbox", tmp_flags)
+          self.assertIn("--extra-cflags=-mmacosx-version-min=12.0", tmp_flags)
+          self.assertNotIn("--enable-libopenh264", tmp_flags)
+        elif tmp_platform == "windows-x86_64":
+          self.assertIn("--enable-mediafoundation", tmp_flags)
+          self.assertIn("--enable-encoder=h264_mf", tmp_flags)
+          self.assertIn("--enable-libopenh264", tmp_flags)
+          self.assertIn("--enable-encoder=libopenh264", tmp_flags)
+
+
+if __name__ == "__main__":
+  unittest.main(argv=sys.argv[:1])
