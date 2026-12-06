@@ -32,7 +32,7 @@
 - Movies are mainly for talks: H.264 in `.mp4` is the target.
 - A on Windows and macOS, B on Linux.
 - FFmpeg is built once per version by a separate workflow `ffmpeg.yaml` for Windows x64, macOS arm64 and x86_64 and Linux x86_64 (glibc 2.28), and published as assets of a release in this repository (tag `ffmpeg-<version>-<build>`, e.g. `ffmpeg-7.1.3-1`); Bazel fetches them pinned by checksum (reviewer question, accepted 2026-11-23).
-- Pinned upstream versions (all >= 14 days old): FFmpeg `7.1.3` (`f0bf043299db9e3caacb435a712fc541fbb07df613c4b893e8b77e67baf3adbe`), `libvpx` `1.15.2` (`d6116cedce51f7947d5bf8d041180d44eaea26c7cb17995be7035b12a1683c87`), and Cisco OpenH264 `2.6.0` (source `558544ad358283a7ab2930d69a9ceddf913f4a51ee9bf1bfb9e377322af81a69`; Linux `libopenh264-2.6.0-linux64.8.so.bz2`, Windows `openh264-2.6.0-win64.dll.bz2`).
+- Pinned upstream versions (all >= 14 days old): FFmpeg `7.1.3` (`f0bf043299db9e3caacb435a712fc541fbb07df613c4b893e8b77e67baf3adbe`), `libvpx` `1.15.2` (`26fcd3db88045dee380e581862a6ef106f49b74b6396ee95c2993a260b4636aa`), and Cisco OpenH264 `2.6.0` (source `558544ad358283a7ab2930d69a9ceddf913f4a51ee9bf1bfb9e377322af81a69`; Linux `libopenh264-2.6.0-linux64.8.so.bz2`, Windows `openh264-2.6.0-win64.dll.bz2`).
 - That release also carries the exact FFmpeg source tarball, the patches and the configure lines, as the LGPL requires; the app's licence files point to it (reviewer question, accepted 2026-11-23).
 
 **Calls made in the design (Claude's, open to correction).**
