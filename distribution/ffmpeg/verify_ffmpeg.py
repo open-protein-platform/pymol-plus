@@ -418,7 +418,7 @@ def _smoke_jobs(
   Returns:
     List of (label, ffmpeg arguments) pairs.
   """
-  tmp_in = ["-y", "-f", "image2", "-framerate", "10", "-i", input_pattern]
+  tmp_in = ["-y", "-f", "image2", "-framerate", "25", "-i", input_pattern]
   tmp_jobs: list[tuple[str, list[str]]] = [
     (
       "webm",

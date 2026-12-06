@@ -5,8 +5,21 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-# shellcheck source=/dev/null
-source <(tr -d '\r' < "${SCRIPT_DIR}/versions.env")
+FFMPEG_VERSION=""
+FFMPEG_SHA256=""
+LIBVPX_VERSION=""
+LIBVPX_SHA256=""
+OPENH264_VERSION=""
+OPENH264_SHA256=""
+while IFS='=' read -r key value; do
+  value="${value%$'\r'}"
+  case "$key" in
+    ''|'#'*) continue ;;
+    FFMPEG_VERSION|FFMPEG_SHA256|LIBVPX_VERSION|LIBVPX_SHA256|OPENH264_VERSION|OPENH264_SHA256)
+      printf -v "$key" '%s' "$value"
+      ;;
+  esac
+done < "${SCRIPT_DIR}/versions.env"
 
 usage() {
   cat <<'EOF'

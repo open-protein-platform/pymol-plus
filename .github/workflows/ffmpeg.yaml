@@ -196,6 +196,7 @@ jobs:
             mingw-w64-x86_64-pkgconf
             mingw-w64-x86_64-zlib
             make
+            perl
             diffutils
             curl
             xz
