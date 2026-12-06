@@ -6,7 +6,10 @@ load("@rules_python//python:defs.bzl", "py_test")
 
 exports_files(
     glob(
-        ["**/*.py"],
+        [
+            "**/*.py",
+            "**/*.ui",
+        ],
         exclude = ["*_test.py"],
     ),
     visibility = ["//distribution:__subpackages__"],
@@ -15,10 +18,16 @@ exports_files(
 filegroup(
     name = "overlays",
     srcs = glob(
-        ["**/*.py"],
+        [
+            "**/*.py",
+            "**/*.ui",
+        ],
         exclude = ["*_test.py"],
     ),
-    visibility = ["//distribution:__subpackages__"],
+    visibility = [
+        "//distribution:__subpackages__",
+        "//tests:__pkg__",
+    ],
 )
 
 # startup_wrapper.py turns the app's --new-gui and --classic-gui into
@@ -42,8 +51,9 @@ py_test(
         "upstream.sha256",
         ":overlays",
         "//modules/pmg_qt",
+        "//modules/pymol",
     ],
-    # The test lists edited/pmg_qt/*.py; no generated __init__.py there.
+    # The test lists edited files under pmg_qt/ and pymol/; no generated __init__.py.
     legacy_create_init = False,
     main = "//distribution/bundle:tests/edited_base_test.py",
 )

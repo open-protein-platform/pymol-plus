@@ -31,18 +31,19 @@
 
 - Movies are mainly for talks: H.264 in `.mp4` is the target.
 - A on Windows and macOS, B on Linux.
-- FFmpeg is built once per version by a separate workflow `ffmpeg.yaml` for Windows x64, macOS arm64 and x86_64 and Linux x86_64 (glibc 2.28), and published as assets of a release in this repository (tag `ffmpeg-<version>-<build>`, e.g. `ffmpeg-7.1.1-1`); Bazel fetches them pinned by checksum (reviewer question, accepted 2026-11-23).
+- FFmpeg is built once per version by a separate workflow `ffmpeg.yaml` for Windows x64, macOS arm64 and x86_64 and Linux x86_64 (glibc 2.28), and published as assets of a release in this repository (tag `ffmpeg-<version>-<build>`, e.g. `ffmpeg-7.1.3-1`); Bazel fetches them pinned by checksum (reviewer question, accepted 2026-11-23).
+- Pinned upstream versions (all >= 14 days old): FFmpeg `7.1.3` (`f0bf043299db9e3caacb435a712fc541fbb07df613c4b893e8b77e67baf3adbe`), `libvpx` `1.15.2` (`26fcd3db88045dee380e581862a6ef106f49b74b6396ee95c2993a260b4636aa`), and Cisco OpenH264 `2.6.0` (source `558544ad358283a7ab2930d69a9ceddf913f4a51ee9bf1bfb9e377322af81a69`; Linux `libopenh264-2.6.0-linux64.8.so.bz2`, Windows `openh264-2.6.0-win64.dll.bz2`).
 - That release also carries the exact FFmpeg source tarball, the patches and the configure lines, as the LGPL requires; the app's licence files point to it (reviewer question, accepted 2026-11-23).
 
 **Calls made in the design (Claude's, open to correction).**
 
-- The ffmpeg build is LGPL only (`--disable-gpl --disable-nonfree`), with only the encoders, muxers and filters `movie.produce` needs, to keep it small.
-- The app's licence expression `BSD-3-Clause AND LGPL-3.0-only AND HPND` stays: FFmpeg's LGPL-2.1-or-later is covered by LGPL-3.0-only; its licence text and a pointer to the exact source (as the LGPL requires) join the bundle's licence files.
-- The bundled ffmpeg is appended to the **end** of the `PATH` in the app's `startup_wrapper.py` (`distribution/edited/pymol/`), so an ffmpeg the user installed still wins. Whichever ffmpeg is found first, the edited `movie.py` asks it for its encoders (`ffmpeg -encoders`) and picks the best H.264 one it has: `libx264`, then `h264_mf` or `h264_videotoolbox`, then `libopenh264`. If that ffmpeg has none, it tries the bundled ffmpeg by its absolute path the same way; only when neither has one does the OpenH264 question come up.
+- The ffmpeg build is LGPL only (`--disable-gpl --disable-nonfree --disable-autodetect`), with only the encoders, muxers and filters `movie.produce` needs (`libopenh264` behind the loader stub on Linux and Windows, `h264_mf` on Windows, `h264_videotoolbox` on macOS, plus `libvpx_vp9`, `mpeg1video`, `gif`, `png`, `mp4`/`mov`/`webm`/`gif`/`mpeg`/`image2`/`null` muxers), to keep it small.
+- The app's licence expression `BSD-3-Clause AND LGPL-3.0-only AND HPND` stays: FFmpeg's LGPL-2.1-or-later is covered by LGPL-3.0-only; its licence text, libvpx's BSD-3-Clause licence, and a pointer to the exact source (`https://github.com/open-protein-platform/pymol-plus/releases/tag/ffmpeg-<version>-<build>`) join the bundle's licence files.
+- The bundled ffmpeg sits in its own `<app_root>/ffmpeg/` directory and is appended to the **end** of the `PATH` in the app's `startup_wrapper.py` (`distribution/edited/pymol/`), so an ffmpeg the user installed still wins and `runtime/bin/python3` is not exposed. Whichever ffmpeg is found first, the edited `movie.py` inspects `ffmpeg -encoders` and picks the best H.264 encoder actually usable: `libx264`, then `h264_mf` (verified by a cached 1-frame `-f null -` probe so Windows N falls back cleanly) or `h264_videotoolbox`, then `libopenh264` (only when `pymol3.movie` confirms the user opted in and the verified Cisco binary is in cache, since the loader stub makes `ffmpeg -encoders` always list `libopenh264`). If that ffmpeg has none, it tries the bundled ffmpeg by its absolute path the same way; only when neither has one does the OpenH264 question come up.
 - `h264_videotoolbox` runs with `-allow_sw 1`, so machines and virtual machines without the hardware encoder (GitHub's macOS runners among them) fall back to Apple's software encoder.
 - `.mov` gets the same H.264 choice as `.mp4`.
 - The Export Movie dialog (`modules/pmg_qt/file_dialogs.py`, `modules/pmg_qt/forms/movieexport.ui`) gets app copies under `distribution/edited/pmg_qt/` and `distribution/edited/pmg_qt/forms/` (where `load_form()` reads `.ui` files) with marked edits for WebM, the OpenH264 question and the checkbox; the question is asked there on the GUI thread, never from `produce`, which runs `_encode` on a background thread.
-- Edited copies of `movie.py` and the dialog are used because the encoder choice sits inside `_encode`; ADR 0001's preference for `pymol3` code is kept for the OpenH264 download and cache, which live in a new `pymol3.movie` module.
+- Edited copies of `movie.py`, the dialog (`file_dialogs.py`, `forms/movieexport.ui`), and `pymol_qt_gui.py` (`show_about()`, adding Cisco's credit) are used because the encoder choice sits inside `_encode`; ADR 0001's preference for `pymol3` code is kept for the OpenH264 download and cache, which live in a new `pymol3.movie` module.
 - The OpenH264 download is pinned to one Cisco release, checked by its SHA-256, stored in the user's cache folder, and asked for once; the answer is remembered in the app's `QSettings`.
 - Quality: PyMOL's `quality` setting (0–100) maps to each encoder's own quality or bitrate option, since `-crf` is x264's alone.
 - Video is H.264, `yuv420p`, `+faststart`, so it streams and plays in PowerPoint and Keynote; `produce` already rounds width and height down to even numbers for `.mp4`, `.mov` and `.webm`.
@@ -53,7 +54,7 @@
 - `distribution/edited/pymol/startup_wrapper.py` already prepares the environment (for example `SSL_CERT_FILE`) before PyMOL starts, on every platform (on Linux through `pymol_app_start`).
 - `_encode` runs a bare `ffmpeg` from the `PATH`; `encoder` accepts only `ffmpeg`, `convert` and `mpeg_encode`, no path.
 - The edited copies reach the app through the bundle's `overlays`; `//distribution/edited:edited_base_test` today checks only `edited/pmg_qt/*.py` against `//modules/pmg_qt`, and `overlays` and the test glob only `**/*.py`. So the test gains `//modules/pymol` as data and checks `pymol/movie.py`, `pmg_qt/file_dialogs.py` and `pmg_qt/forms/movieexport.ui`, each with its line in `upstream.sha256`, and `overlays` and the test glob include `.ui` files; `startup_wrapper.py` needs no line.
-- No ready-made LGPL ffmpeg fits: BtbN's LGPL builds (Windows, glibc 2.28 Linux) link their own OpenH264 build and other extras, macOS has no LGPL build, and stock FFmpeg cannot load `libopenh264` later. FFmpeg is built from source for all platforms, Windows and Linux with a small loader stub (as Fedora's `noopenh264`) so it starts without OpenH264; `linux_libraries_test` catches a build that needs it at start.
+- No ready-made LGPL ffmpeg fits: BtbN's LGPL builds (Windows, glibc 2.28 Linux) link their own OpenH264 build and other extras, macOS has no LGPL build, and stock FFmpeg cannot load `libopenh264` later. FFmpeg is built from source for all platforms; on Windows and Linux a static C loader stub (`distribution/ffmpeg/openh264_loader.c`) is linked into FFmpeg and lazily loads Cisco's downloaded shared library from `PYMOL_OPENH264_PATH` (`dlopen` / `LoadLibraryW`) so `ffmpeg` starts without OpenH264 and never links `mfplat.dll` or MinGW runtime DLLs statically; `linux_libraries_test` and `msvc_runtime_test` catch any unwanted startup dependency.
 
 ## Global Constraints
 
@@ -74,6 +75,7 @@ MODULE.bazel.lock
 distribution/BUILD.bazel
 distribution/bundle/**
 distribution/edited/**
+distribution/ffmpeg/**
 distribution/linux/**
 distribution/macos/**
 distribution/windows/**
@@ -101,10 +103,10 @@ Both steps below are merged into `production`, and a fresh install on Windows, m
 Each step is one branch from `production` and one pull request into `production`; each step's own Superpowers plan goes to `.opp/plans/<branch>.md` when it starts.
 
 1. **ffmpeg build and bundle**, in three parts, because GitHub runs `workflow_dispatch` only for workflows on the default branch and Bazel can fetch only published release assets:
-   - **1a. The build workflow** (`mp4-export-ffmpeg-workflow`): `ffmpeg.yaml` alone, building the LGPL ffmpeg per platform (Windows x64 with Media Foundation through MinGW; macOS arm64 and x86_64 with VideoToolbox, macOS 12 minimum; Linux x86_64 in `manylinux_2_28`), each with libvpx, and on Windows and Linux with OpenH264 behind a loader stub, its headers pinned to the same Cisco release as the download; it creates a draft release with binaries, source, patches and configure lines. Merged first.
-   - **1b. The release** (no branch): an owner runs `ffmpeg.yaml` and publishes its release as a **pre-release, not marked latest**, so `docs.yaml` (which skips pre-releases) does not redeploy the website.
-   - **1c. The bundle** (`mp4-export-ffmpeg`): the pinned `http_archive`s in `MODULE.bazel` for the published assets; the licence and source pointer in the bundle; the `PATH` entry in `startup_wrapper.py`; bundle tests that run `ffmpeg -encoders` and check the expected encoders and the absence of GPL ones (`ffmpeg -L`, `--enable-gpl` not in its configuration).
-2. **Encoder choice and the OpenH264 download** (`mp4-export-encoders`): the marked edits in the app copies of `movie.py` (encoder choice from `ffmpeg -encoders` with the bundled fallback, quality mapping, `+faststart`, `.mov` too, clear errors), `file_dialogs.py` and `forms/movieexport.ui` (WebM, the question, the checkbox), the extended `edited_base_test` and `overlays`, and on Linux and Windows N the one-time question, the pinned download from Cisco with SHA-256 check, the cache and the WebM/GIF fallback.
+   - **1.1. The build workflow** (`mp4-export-ffmpeg-workflow`): `ffmpeg.yaml` alone, building the LGPL ffmpeg per platform (Windows x64 with Media Foundation through MinGW; macOS arm64 and x86_64 with VideoToolbox, macOS 12 minimum; Linux x86_64 in `manylinux_2_28`), each with libvpx, and on Windows and Linux with OpenH264 behind a loader stub, its headers pinned to the same Cisco release as the download; it creates a draft release with binaries, source, patches and configure lines. Merged first.
+   - **1.2. The release** (no branch): an owner runs `ffmpeg.yaml` and publishes its release as a **pre-release, not marked latest**, so `docs.yaml` (which skips pre-releases) does not redeploy the website.
+   - **1.3. The bundle** (`mp4-export-ffmpeg`): the pinned `http_archive`s in `MODULE.bazel` for the published assets; the licence and source pointer in the bundle; the `PATH` entry in `startup_wrapper.py`; bundle tests that run `ffmpeg -encoders` and check the expected encoders and the absence of GPL ones (`ffmpeg -L`, `--enable-gpl` not in its configuration).
+2. **Encoder choice and the OpenH264 download** (`mp4-export-encoders`): the marked edits in the app copies of `movie.py` (encoder choice from `ffmpeg -encoders` with cached `h264_mf` / `pymol3.movie` checks and bundled fallback, quality mapping, `+faststart`, `.mov` too, `.mpg` explicit `mpeg1video` options, clear errors), `file_dialogs.py` and `forms/movieexport.ui` (WebM, the question, the checkbox), `pymol_qt_gui.py` (Cisco credit in `show_about()`), the extended `edited_base_test` and `overlays`, and on Linux and Windows N the one-time question, the pinned download from Cisco with SHA-256 check, the cache and the WebM/GIF fallback.
 
 ## Review Focus
 
@@ -126,7 +128,7 @@ Each step is one branch from `production` and one pull request into `production`
 
 ## Verification
 
-- After 1a is merged, a run of `ffmpeg.yaml` produces the draft release, published as a pre-release that `docs.yaml` skips,  with binaries for all four platforms, the source tarball, the patches and the configure lines.
+- After 1.1 is merged, a run of `ffmpeg.yaml` produces the draft release, published as a pre-release that `docs.yaml` skips,  with binaries for all four platforms, the source tarball, the patches and the configure lines.
 - `bazel test //distribution/...` on Windows, macOS (arm64, x86_64) and Linux: the ffmpeg encoder and licence checks, the architecture, macOS 12 and glibc 2.28 checks including ffmpeg, the headless smoke test exporting a short MP4 (Windows, macOS) and WebM (all).
 - `python3 .opp/style/check.py --committed` reports no findings.
 - By hand: an exported MP4 inserted into PowerPoint on Windows and Keynote on macOS, played in presentation mode; on Linux the download question, the download and an MP4 that plays in LibreOffice Impress and a browser.

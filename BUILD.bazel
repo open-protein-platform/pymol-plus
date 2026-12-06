@@ -13,6 +13,7 @@ load(
 # CPython's tomllib. README.md, LICENSE and AUTHORS go into the wheel's
 # metadata.
 exports_files([
+    ".github/workflows/ffmpeg.yaml",
     "AUTHORS",
     "LICENSE",
     "README.md",

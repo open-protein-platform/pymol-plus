@@ -52,6 +52,7 @@ _DIST_PYTHON_GROUPS = [
     ":python_srcs",
     "//distribution:python_srcs",
     "//distribution/bundle:python_srcs",
+    "//distribution/ffmpeg:python_srcs",
     "//distribution/launcher:python_srcs",
     "//distribution/linux:python_srcs",
     "//distribution/macos:python_srcs",

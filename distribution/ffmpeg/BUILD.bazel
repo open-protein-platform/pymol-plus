@@ -1,0 +1,141 @@
+# LGPL FFmpeg build scripts, OpenH264 dynamic loader stub, and verification.
+
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
+
+exports_files([
+    "BUILD.ffmpeg.bazel",
+    "build_ffmpeg.sh",
+    "openh264_loader.c",
+    "versions.env",
+])
+
+# Statically linked into FFmpeg on Linux and Windows so libopenh264 is loaded
+# at runtime from PYMOL_OPENH264_PATH instead of at process start.
+cc_library(
+    name = "openh264_loader",
+    srcs = ["openh264_loader.c"],
+    linkopts = select({
+        "@platforms//os:linux": [
+            "-ldl",
+            "-lpthread",
+        ],
+        "//conditions:default": [],
+    }),
+    visibility = ["//distribution:__subpackages__"],
+)
+
+# Test stand-in for Cisco's OpenH264 shared library.
+cc_binary(
+    name = "fake_openh264.so",
+    testonly = True,
+    srcs = ["fake_openh264.c"],
+    linkshared = True,
+)
+
+# Test stand-in missing WelsCreateSVCEncoder.
+cc_binary(
+    name = "fake_incomplete_openh264.so",
+    testonly = True,
+    srcs = ["fake_openh264.c"],
+    linkshared = True,
+    local_defines = ["OMIT_CREATE_ENCODER"],
+)
+
+# Exercises all six OpenH264 entry points through :openh264_loader.
+cc_binary(
+    name = "openh264_probe",
+    testonly = True,
+    srcs = ["openh264_probe.c"],
+    deps = [":openh264_loader"],
+)
+
+py_test(
+    name = "openh264_loader_test",
+    size = "small",
+    srcs = ["openh264_loader_test.py"],
+    args = [
+        "$(rootpath :openh264_probe)",
+        "$(rootpath :fake_openh264.so)",
+        "$(rootpath :fake_incomplete_openh264.so)",
+    ],
+    data = [
+        ":fake_incomplete_openh264.so",
+        ":fake_openh264.so",
+        ":openh264_probe",
+    ],
+    legacy_create_init = False,
+    python_version = "3.13",
+    deps = select({
+        "@platforms//os:linux": ["//distribution/linux:elf"],
+        "@platforms//os:windows": ["//distribution/windows:pe_imports"],
+        "//conditions:default": [],
+    }),
+)
+
+py_library(
+    name = "verify_ffmpeg_lib",
+    srcs = ["verify_ffmpeg.py"],
+    imports = ["."],
+    visibility = ["//distribution:__subpackages__"],
+)
+
+py_test(
+    name = "verify_ffmpeg_test",
+    size = "small",
+    srcs = ["verify_ffmpeg_test.py"],
+    args = ["$(rootpath :build_ffmpeg.sh)"],
+    data = [
+        ":build_ffmpeg.sh",
+        ":versions.env",
+    ],
+    legacy_create_init = False,
+    python_version = "3.13",
+    deps = [":verify_ffmpeg_lib"],
+)
+
+py_test(
+    name = "workflow_test",
+    size = "small",
+    srcs = ["workflow_test.py"],
+    args = [
+        "$(rootpath //:.github/workflows/ffmpeg.yaml)",
+        "$(rootpath :build_ffmpeg.sh)",
+        "$(rootpath :versions.env)",
+    ],
+    data = [
+        ":build_ffmpeg.sh",
+        ":versions.env",
+        "//:.github/workflows/ffmpeg.yaml",
+    ],
+    legacy_create_init = False,
+    python_version = "3.13",
+)
+
+py_library(
+    name = "update_module_bazel_lib",
+    srcs = ["update_module_bazel.py"],
+    imports = ["."],
+)
+
+py_binary(
+    name = "update_module_bazel",
+    srcs = ["update_module_bazel.py"],
+    legacy_create_init = False,
+    python_version = "3.13",
+)
+
+py_test(
+    name = "update_module_bazel_test",
+    size = "small",
+    srcs = ["update_module_bazel_test.py"],
+    legacy_create_init = False,
+    python_version = "3.13",
+    deps = [":update_module_bazel_lib"],
+)
+
+filegroup(
+    name = "python_srcs",
+    srcs = glob(["**/*.py"]),
+    visibility = ["//distribution/checks:__pkg__"],
+)
