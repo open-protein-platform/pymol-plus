@@ -3,3 +3,6 @@
 # After porting the edits into a new copy, record the original's new hash.
 c67dedeb5dae4d1f1834e70b6891f7e04e80e28b1fd180f394a1c48a686dc5cc  pmg_qt/pymol_gl_widget.py
 51106dff71a26d214a6c21189ea76802cc1d760eeba098f5395fee81d389dcd6  pmg_qt/pymol_qt_gui.py
+ca9d85a99ddbe438625e2413f8b622184e11e450280e6f53caf2e102b62a64f7  pmg_qt/file_dialogs.py
+210b23f8cddcb1c8979de12648a91a531c03c03bae82c7769db366ff2fd0e899  pmg_qt/forms/movieexport.ui
+a61888660bd4f60f4c5a309d00cc28e36d635cd24e609dc06bdac7aa9de2e924  pymol/movie.py

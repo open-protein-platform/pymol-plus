@@ -3,12 +3,33 @@
 
 from __future__ import annotations
 
+import os
 import pathlib
 
 import pytest
 
 from pymol3 import movie
 from tests.pymol3_ui import qt_binding
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+_APPLICATION: list[object] = []
+"""Session-lifetime QApplication reference."""
+
+
+@pytest.fixture(scope="session")
+def qt_app():
+  """Provides the session-wide offscreen QApplication.
+
+  Returns:
+    The active ``QApplication`` instance.
+  """
+  tmp_qt = qt_binding.import_qt()
+  tmp_app = tmp_qt.QtWidgets.QApplication.instance()
+  if tmp_app is None:
+    tmp_app = tmp_qt.QtWidgets.QApplication(["pymol3-tests"])
+    _APPLICATION.append(tmp_app)
+  return tmp_app
 
 
 @pytest.fixture(autouse=True)

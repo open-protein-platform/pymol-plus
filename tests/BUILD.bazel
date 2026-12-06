@@ -37,6 +37,7 @@ py_test(
     size = "medium",
     srcs = ["pytest_main.py"],
     data = [
+        "//distribution/edited:overlays",
         "//modules/chempy:champ_extension_for_run",
         "//modules/pymol:cmd_extension_for_run",
         "//modules/pymol:runtime_data_for_run",
@@ -53,6 +54,7 @@ py_test(
         ":test_files",
         "//modules/chempy",
         # pymol.plugins, which pymol3.ui raises errors from, imports pmg_tk.
+        "//modules/pmg_qt",
         "//modules/pmg_tk",
         "//modules/pymol",
         "//modules/pymol2",
