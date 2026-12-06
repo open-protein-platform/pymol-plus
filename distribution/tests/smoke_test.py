@@ -227,28 +227,28 @@ def check_movie_export(a_tmp_dir: str) -> None:
     a_tmp_dir: Temporary directory for test output artifacts.
   """
   tmp_app_root = os.environ.get("PYMOL_APP_ROOT")
-  tmp_bundled = None
-  if tmp_app_root:
-    tmp_bundled = os.environ.get("PYMOL_BUNDLED_FFMPEG")
-    assert tmp_bundled and os.path.isfile(tmp_bundled), (
-      f"PYMOL_BUNDLED_FFMPEG missing: {tmp_bundled!r}"
+  if not tmp_app_root:
+    return
+  tmp_bundled = os.environ.get("PYMOL_BUNDLED_FFMPEG")
+  assert tmp_bundled and os.path.isfile(tmp_bundled), (
+    f"PYMOL_BUNDLED_FFMPEG missing: {tmp_bundled!r}"
+  )
+  if sys.platform != "win32":
+    assert os.access(tmp_bundled, os.X_OK), (
+      f"bundled ffmpeg is not executable: {tmp_bundled}"
     )
-    if sys.platform != "win32":
-      assert os.access(tmp_bundled, os.X_OK), (
-        f"bundled ffmpeg is not executable: {tmp_bundled}"
-      )
-    tmp_ffmpeg_dir = os.path.normcase(
-      os.path.normpath(os.path.join(tmp_app_root, "ffmpeg"))
-    )
-    tmp_path_entries = [
-      os.path.normcase(os.path.normpath(tmp_entry))
-      for tmp_entry in os.environ.get("PATH", "").split(os.pathsep)
-      if tmp_entry
-    ]
-    assert tmp_ffmpeg_dir in tmp_path_entries, (
-      f"{tmp_ffmpeg_dir!r} missing from PATH"
-    )
-    assert shutil.which("ffmpeg", path=os.path.dirname(tmp_bundled)) is not None
+  tmp_ffmpeg_dir = os.path.normcase(
+    os.path.normpath(os.path.join(tmp_app_root, "ffmpeg"))
+  )
+  tmp_path_entries = [
+    os.path.normcase(os.path.normpath(tmp_entry))
+    for tmp_entry in os.environ.get("PATH", "").split(os.pathsep)
+    if tmp_entry
+  ]
+  assert tmp_ffmpeg_dir in tmp_path_entries, (
+    f"{tmp_ffmpeg_dir!r} missing from PATH"
+  )
+  assert shutil.which("ffmpeg", path=os.path.dirname(tmp_bundled)) is not None
   if not pymol.invocation.options.no_gui:
     return
   cmd.mset("1 x2")
@@ -260,30 +260,23 @@ def check_movie_export(a_tmp_dir: str) -> None:
     f"WebM smoke export failed: {tmp_webm}"
   )
   tmp_pymol3_movie = importlib.import_module("pymol3.movie")
-  if tmp_bundled:
-    tmp_png_dir = os.path.join(a_tmp_dir, "bundled_frames")
-    os.makedirs(tmp_png_dir, exist_ok=True)
-    cmd.png(
-      os.path.join(tmp_png_dir, "mov0001.png"), width=64, height=64, ray=1
-    )
-    cmd.png(
-      os.path.join(tmp_png_dir, "mov0002.png"), width=64, height=64, ray=1
-    )
-    tmp_bundled_webm = os.path.join(a_tmp_dir, "bundled_smoke.webm")
-    tmp_command, _ = tmp_pymol3_movie.build_ffmpeg_args(
-      tmp_bundled,
-      os.path.join(tmp_png_dir, "mov%04d.png"),
-      tmp_bundled_webm,
-      10.0,
-      80,
-    )
-    tmp_result = subprocess.run(
-      tmp_command, capture_output=True, text=True, check=False, timeout=60
-    )
-    assert tmp_result.returncode == 0, (
-      f"bundled WebM failed: {tmp_result.stderr}"
-    )
-    assert os.path.getsize(tmp_bundled_webm) > 200
+  tmp_png_dir = os.path.join(a_tmp_dir, "bundled_frames")
+  os.makedirs(tmp_png_dir, exist_ok=True)
+  cmd.png(os.path.join(tmp_png_dir, "mov0001.png"), width=64, height=64, ray=1)
+  cmd.png(os.path.join(tmp_png_dir, "mov0002.png"), width=64, height=64, ray=1)
+  tmp_bundled_webm = os.path.join(a_tmp_dir, "bundled_smoke.webm")
+  tmp_command, _ = tmp_pymol3_movie.build_ffmpeg_args(
+    tmp_bundled,
+    os.path.join(tmp_png_dir, "mov%04d.png"),
+    tmp_bundled_webm,
+    10.0,
+    80,
+  )
+  tmp_result = subprocess.run(
+    tmp_command, capture_output=True, text=True, check=False, timeout=60
+  )
+  assert tmp_result.returncode == 0, f"bundled WebM failed: {tmp_result.stderr}"
+  assert os.path.getsize(tmp_bundled_webm) > 200
   if sys.platform in ("darwin", "win32"):
     tmp_pymol_movie = importlib.import_module("pymol.movie")
     tmp_selection = tmp_pymol3_movie.select_h264_encoder(
@@ -293,7 +286,6 @@ def check_movie_export(a_tmp_dir: str) -> None:
       assert tmp_selection is not None, (
         "macOS VideoToolbox H.264 encoder unavailable"
       )
-    if tmp_bundled and sys.platform == "darwin":
       tmp_bundled_selection = tmp_pymol3_movie.select_h264_encoder(
         None, tmp_bundled
       )
@@ -301,7 +293,7 @@ def check_movie_export(a_tmp_dir: str) -> None:
       tmp_bundled_mp4 = os.path.join(a_tmp_dir, "bundled_smoke.mp4")
       tmp_mp4_command, _ = tmp_pymol3_movie.build_ffmpeg_args(
         tmp_bundled,
-        os.path.join(a_tmp_dir, "bundled_frames", "mov%04d.png"),
+        os.path.join(tmp_png_dir, "mov%04d.png"),
         tmp_bundled_mp4,
         10.0,
         80,
