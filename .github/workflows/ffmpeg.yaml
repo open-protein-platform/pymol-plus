@@ -196,6 +196,7 @@ jobs:
             mingw-w64-x86_64-pkgconf
             mingw-w64-x86_64-zlib
             make
+            perl
             diffutils
             curl
             xz
@@ -301,6 +302,8 @@ jobs:
           TAG: ${{ needs.metadata.outputs.tag }}
           BUILD_NUMBER: ${{ needs.metadata.outputs.build_number }}
         run: |
+          find release-files -mindepth 2 -type f -exec mv -f -t release-files {} +
+          find release-files -mindepth 1 -type d -empty -delete
           (cd release-files && sha256sum -- * > SHA256SUMS.txt)
           {
             echo "## FFmpeg ${FFMPEG_VERSION} (\`${TAG}\`)"
