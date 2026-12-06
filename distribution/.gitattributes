@@ -1,3 +1,4 @@
 # Keep platform specific line endings independent of the git client settings
 *.bat text eol=crlf
+*.env text eol=lf
 *.sh text eol=lf

@@ -30,6 +30,7 @@ on:
       - 'distribution/docs/**'
       - '.github/workflows/build_app.yaml'
       - '.github/workflows/docs.yaml'
+      - '.github/workflows/ffmpeg.yaml'
       - '.github/workflows/dependabot_automerge.yaml'
       - '.github/dependabot.yml'
       - '.github/release.yml'
