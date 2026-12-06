@@ -6,6 +6,9 @@ from __future__ import annotations
 
 import dataclasses
 import os
+import shutil
+import subprocess
+import sys
 import threading
 
 import pymol.movie
@@ -340,6 +343,7 @@ class MovieExportDialog(QtWidgets.QDialog):
     tmp_normalized = os.path.normpath(folder_path)
     self.destination_edit.setText(tmp_normalized)
     self.destination_edit.setToolTip(tmp_normalized)
+    self.open_folder_button.setEnabled(os.path.isdir(tmp_normalized))
     if self._parent_window is not None and hasattr(
         self._parent_window, "initialdir"
     ):
@@ -485,7 +489,7 @@ class MovieExportDialog(QtWidgets.QDialog):
     tmp_actions.setContentsMargins(0, 2, 0, 0)
     tmp_actions.setSpacing(8)
     self.download_export_button = QtWidgets.QPushButton(
-        "Download & Export", self.openh264_action_row
+        "Download && Export", self.openh264_action_row
     )
     """Downloads OpenH264 inline and opens Save As immediately afterwards."""
     self.download_export_button.setProperty("variant", "primary")
@@ -493,7 +497,7 @@ class MovieExportDialog(QtWidgets.QDialog):
         QtCore.Qt.CursorShape.PointingHandCursor
     )
     self.download_export_button.clicked.connect(
-        lambda: self._start_download(export_after=True)
+        self._on_download_export_clicked
     )
     self.switch_webm_button = QtWidgets.QPushButton(
         "Use WebM", self.openh264_action_row
@@ -1072,38 +1076,48 @@ class MovieExportDialog(QtWidgets.QDialog):
         "Needed for H.264 MP4/MOV (~1 MB, free from Cisco; patent-covered)."
     )
     tmp_pref = pymol3_movie.openh264_preference()
-    self.openh264_switch.blockSignals(True)
-    self.openh264_switch.setChecked(tmp_pref is True)
-    self.openh264_switch.blockSignals(False)
-
+    tmp_cached = pymol3_movie.cached_openh264_path()
     tmp_ready = (
         pymol3_movie.select_h264_encoder(tmp_first, tmp_bundled) is not None
+    )
+    self.openh264_switch.blockSignals(True)
+    self.openh264_switch.setChecked(tmp_ready or tmp_pref is True)
+    self.openh264_switch.blockSignals(False)
+
+    self.download_export_button.setText(
+        "Enable && Export" if tmp_cached is not None else "Download && Export"
     )
     self.download_export_button.setEnabled(
         not tmp_ready and not tmp_downloading
     )
-    self.switch_webm_button.setEnabled(not tmp_downloading)
-    self.switch_gif_button.setEnabled(not tmp_downloading)
+    self.switch_webm_button.setEnabled(not tmp_ready and not tmp_downloading)
+    self.switch_gif_button.setEnabled(not tmp_ready and not tmp_downloading)
 
     if tmp_ready:
       self.openh264_status_badge.setText("Ready")
       self._set_widget_property(self.openh264_status_badge, "badge", "accent")
       self._set_openh264_highlighted(False)
       if not tmp_downloading:
+        self.download_progress_bar.setEnabled(True)
         self.download_progress_bar.setRange(0, 100)
         self.download_progress_bar.setValue(100)
-        self._set_download_status("Ready", "ready")
+        self._set_download_status("Downloaded", "ready")
     elif tmp_pref is False:
       self.openh264_status_badge.setText("Disabled")
       self._set_widget_property(self.openh264_status_badge, "badge", "muted")
       if not tmp_downloading and not self._openh264_error_message:
+        self.download_progress_bar.setEnabled(False)
         self.download_progress_bar.setRange(0, 100)
         self.download_progress_bar.setValue(0)
-        self._set_download_status("Not downloaded", "idle")
+        self._set_download_status(
+            "Cached (disabled)" if tmp_cached is not None else "Not downloaded",
+            "idle",
+        )
     else:
       self.openh264_status_badge.setText("~1 MB download")
       self._set_widget_property(self.openh264_status_badge, "badge", "info")
       if not tmp_downloading and not self._openh264_error_message:
+        self.download_progress_bar.setEnabled(False)
         self.download_progress_bar.setRange(0, 100)
         self.download_progress_bar.setValue(0)
         self._set_download_status("Not downloaded", "idle")
@@ -1121,6 +1135,10 @@ class MovieExportDialog(QtWidgets.QDialog):
       self._refresh_openh264_card()
       return
 
+    if pymol3_movie.cached_openh264_path() is not None:
+      pymol3_movie.set_openh264_preference(True)
+      self._refresh_openh264_card()
+      return
     tmp_first = pymol.movie.find_exe("ffmpeg")
     tmp_bundled = pymol3_movie.bundled_ffmpeg_path()
     if pymol3_movie.select_h264_encoder(None, tmp_bundled) is not None:
@@ -1132,6 +1150,15 @@ class MovieExportDialog(QtWidgets.QDialog):
       self._refresh_openh264_card()
       return
     self._start_download(export_after=False)
+
+  def _on_download_export_clicked(self) -> None:
+    """Enables cached OpenH264 or downloads it, then opens Save As."""
+    if pymol3_movie.cached_openh264_path() is not None:
+      pymol3_movie.set_openh264_preference(True)
+      self._refresh_openh264_card()
+      self._open_save_dialog_and_export()
+      return
+    self._start_download(export_after=True)
 
   def _start_download(self, *, export_after: bool) -> None:
     """Starts non-blocking Cisco OpenH264 download with inline progress.
@@ -1259,10 +1286,17 @@ class MovieExportDialog(QtWidgets.QDialog):
     """Opens the active destination directory in the OS file manager."""
     tmp_dir = self.destination_dir()
     if not os.path.isdir(tmp_dir):
-      tmp_parent = os.path.dirname(tmp_dir)
-      if tmp_parent and os.path.isdir(tmp_parent):
-        tmp_dir = tmp_parent
-    QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(tmp_dir))
+      return
+    tmp_opened = QtGui.QDesktopServices.openUrl(
+        QtCore.QUrl.fromLocalFile(tmp_dir)
+    )
+    if not tmp_opened and sys.platform.startswith("linux"):
+      tmp_search_path = (
+          os.environ.get("PATH") or "/usr/local/bin:/usr/bin:/bin"
+      )
+      tmp_xdg_open = shutil.which("xdg-open", path=tmp_search_path)
+      if tmp_xdg_open:
+        subprocess.Popen([tmp_xdg_open, tmp_dir])
 
   def _on_export_clicked(self) -> None:
     """Handles primary Export button clicks without blocking modal popups."""

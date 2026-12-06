@@ -464,6 +464,24 @@ class ModernSpinBox(QtWidgets.QSpinBox):
     self.update()
     super().leaveEvent(event)
 
+  def focusInEvent(self, event: QtGui.QFocusEvent) -> None:
+    """Repaints focus border and chevrons on focus entry.
+
+    Args:
+      event: Qt focus-in event.
+    """
+    self.update()
+    super().focusInEvent(event)
+
+  def focusOutEvent(self, event: QtGui.QFocusEvent) -> None:
+    """Repaints border and chevrons when focus leaves.
+
+    Args:
+      event: Qt focus-out event.
+    """
+    self.update()
+    super().focusOutEvent(event)
+
   def paintEvent(self, event: QtGui.QPaintEvent) -> None:
     """Paints the styled frame/value and overlays crisp vector chevrons.
 
@@ -534,6 +552,33 @@ class ModernComboBox(QtWidgets.QComboBox):
     self.setFixedHeight(CONTROL_HEIGHT)
     self.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
     self.setItemDelegate(QtWidgets.QStyledItemDelegate(self))
+    tmp_view = self.view()
+    if tmp_view is not None:
+      tmp_view.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
+      tmp_view.setSpacing(2)
+      tmp_view.setVerticalScrollBarPolicy(
+          QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+      )
+      tmp_view.setHorizontalScrollBarPolicy(
+          QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+      )
+      tmp_popup = tmp_view.window()
+      if tmp_popup is not None and tmp_popup is not self:
+        tmp_popup.setWindowFlags(
+            tmp_popup.windowFlags()
+            | QtCore.Qt.WindowType.FramelessWindowHint
+            | QtCore.Qt.WindowType.NoDropShadowWindowHint
+        )
+        tmp_popup.setAttribute(
+            QtCore.Qt.WidgetAttribute.WA_TranslucentBackground, True
+        )
+
+  def showPopup(self) -> None:
+    """Positions a clean frameless dropdown aligned with the combobox width."""
+    tmp_view = self.view()
+    if tmp_view is not None:
+      tmp_view.setMinimumWidth(self.width())
+    super().showPopup()
 
   def apply_palette(self, palette: _theme.ThemePalette) -> None:
     """Updates palette tokens and schedules a repaint.
@@ -563,6 +608,24 @@ class ModernComboBox(QtWidgets.QComboBox):
     self._hovered = False
     self.update()
     super().leaveEvent(event)
+
+  def focusInEvent(self, event: QtGui.QFocusEvent) -> None:
+    """Repaints focus border and chevron when keyboard focus enters.
+
+    Args:
+      event: Qt focus-in event.
+    """
+    self.update()
+    super().focusInEvent(event)
+
+  def focusOutEvent(self, event: QtGui.QFocusEvent) -> None:
+    """Repaints border and chevron when keyboard focus leaves.
+
+    Args:
+      event: Qt focus-out event.
+    """
+    self.update()
+    super().focusOutEvent(event)
 
   def paintEvent(self, event: QtGui.QPaintEvent) -> None:
     """Paints the styled selector and overlays a crisp vector down chevron.

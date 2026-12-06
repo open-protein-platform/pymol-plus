@@ -269,6 +269,9 @@ def test_dialog_uses_modern_controls_and_dark_light_theme(
     assert isinstance(tmp_dialog.height_spin, _widgets.ModernSpinBox)
     assert isinstance(tmp_dialog.encoder_combo, _widgets.ModernComboBox)
     assert "#pymol3_movie_export_dialog" in tmp_dialog.styleSheet()
+    assert "QSpinBox::up-button:pressed" in tmp_dialog.styleSheet()
+    assert "QSpinBox > QLineEdit" in tmp_dialog.styleSheet()
+    assert "QComboBoxPrivateContainer" in tmp_dialog.styleSheet()
     assert _theme.DARK_PALETTE.accent in tmp_dialog.styleSheet()
     assert _theme.DARK_PALETTE.surface_panel in tmp_dialog.styleSheet()
 
@@ -413,8 +416,10 @@ def test_openh264_card_stays_visible_and_uses_enable_disable(
     assert not tmp_dialog.openh264_action_row.isHidden()
     assert not tmp_dialog.download_row.isHidden()
     assert tmp_dialog.openh264_card.property("inactive") == "false"
+    assert tmp_dialog.download_export_button.text() == "Download && Export"
     assert tmp_dialog.download_export_button.isEnabled()
     assert tmp_dialog.switch_webm_button.isEnabled()
+    assert tmp_dialog.switch_gif_button.isEnabled()
     assert not tmp_dialog.download_cancel_button.isEnabled()
 
     tmp_dialog.export_button.click()
@@ -426,7 +431,89 @@ def test_openh264_card_stays_visible_and_uses_enable_disable(
     assert tmp_dialog.openh264_card.property("inactive") == "true"
     assert not tmp_dialog.download_export_button.isEnabled()
     assert not tmp_dialog.switch_webm_button.isEnabled()
+    assert not tmp_dialog.switch_gif_button.isEnabled()
     assert tmp_dialog.openh264_status_badge.text() == "Not needed"
+  finally:
+    tmp_dialog.close()
+
+
+def test_openh264_ready_disables_fallbacks_and_re_enables_cached(
+    qt_app, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+  """Ready disables WebM/GIF buttons and toggles cached binary without fetch.
+
+  Args:
+    qt_app: Session QApplication fixture.
+    monkeypatch: Pytest fixture.
+    tmp_path: Per-test temp directory.
+  """
+  del qt_app
+  tmp_movie_dialog = _movie_dialog_module()
+
+  tmp_cached_lib = tmp_path / "libopenh264.so"
+  tmp_cached_lib.write_bytes(b"cached")
+  _patch_env(monkeypatch, selection=None, needs_openh264=True)
+  monkeypatch.setattr(
+      pymol3_movie, "cached_openh264_path", lambda *_args: tmp_cached_lib
+  )
+  monkeypatch.setattr(
+      pymol3_movie,
+      "select_h264_encoder",
+      lambda *_args, **_kwargs: (
+          None
+          if pymol3_movie.openh264_preference() is False
+          else pymol3_movie.H264Selection("/app/ffmpeg", "libopenh264", {})
+      ),
+  )
+  monkeypatch.setattr(
+      pymol3_movie,
+      "enable_openh264",
+      lambda *_args, **_kwargs: pytest.fail("must not re-download cached lib"),
+  )
+
+  tmp_cmd = _FakeCmd(viewport=(1280, 720))
+  tmp_parent = _make_parent(tmp_path, tmp_cmd)
+  tmp_out = tmp_path / "cached.mp4"
+  monkeypatch.setattr(
+      tmp_movie_dialog,
+      "getSaveFileNameWithExt",
+      lambda *_args, **_kwargs: str(tmp_out),
+  )
+
+  tmp_dialog = tmp_movie_dialog.MovieExportDialog(tmp_parent)
+  try:
+    # Preference is None with cached binary: switch is checked, card is Ready.
+    assert tmp_dialog.openh264_status_badge.text() == "Ready"
+    assert tmp_dialog.openh264_switch.isChecked()
+    assert tmp_dialog.download_progress_bar.isEnabled()
+    assert tmp_dialog.download_progress_bar.value() == 100
+    assert tmp_dialog.download_status_label.text() == "Downloaded"
+    assert not tmp_dialog.download_export_button.isEnabled()
+    assert not tmp_dialog.switch_webm_button.isEnabled()
+    assert not tmp_dialog.switch_gif_button.isEnabled()
+    assert not tmp_dialog.download_cancel_button.isEnabled()
+
+    # Toggling OFF keeps cached library noted cleanly and enables fallback.
+    tmp_dialog.openh264_switch.click()
+    assert pymol3_movie.openh264_preference() is False
+    assert tmp_dialog.openh264_status_badge.text() == "Disabled"
+    assert tmp_dialog.download_status_label.text() == "Cached (disabled)"
+    assert tmp_dialog.download_export_button.text() == "Enable && Export"
+    assert tmp_dialog.download_export_button.isEnabled()
+    assert tmp_dialog.switch_webm_button.isEnabled()
+
+    # Toggling back ON re-enables synchronously without downloading.
+    tmp_dialog.openh264_switch.click()
+    assert pymol3_movie.openh264_preference() is True
+    assert tmp_dialog.openh264_status_badge.text() == "Ready"
+    assert tmp_dialog.openh264_switch.isChecked()
+
+    # Toggle OFF again, then click Enable && Export to re-enable and export.
+    tmp_dialog.openh264_switch.click()
+    tmp_dialog.download_export_button.click()
+    assert pymol3_movie.openh264_preference() is True
+    assert len(tmp_cmd.produce_calls) == 1
+    assert tmp_cmd.produce_calls[0][0] == (str(tmp_out),)
   finally:
     tmp_dialog.close()
 
@@ -495,7 +582,11 @@ def test_openh264_inline_download_progress_and_error(
     assert len(tmp_cmd.produce_calls) == 1
     assert tmp_cmd.produce_calls[0][0] == (str(tmp_out),)
     assert tmp_dialog.openh264_status_badge.text() == "Ready"
+    assert tmp_dialog.download_status_label.text() == "Downloaded"
+    assert tmp_dialog.download_progress_bar.value() == 100
     assert not tmp_dialog.download_export_button.isEnabled()
+    assert not tmp_dialog.switch_webm_button.isEnabled()
+    assert not tmp_dialog.switch_gif_button.isEnabled()
   finally:
     tmp_dialog.close()
 
@@ -646,6 +737,7 @@ def test_destination_folder_browse_open_and_export_sync(
   tmp_dialog = tmp_movie_dialog.MovieExportDialog(tmp_parent)
   try:
     assert tmp_dialog.destination_dir() == str(tmp_start_dir)
+    assert tmp_dialog.open_folder_button.isEnabled()
     tmp_dialog.browse_folder_button.click()
     assert tmp_dialog.destination_dir() == str(tmp_chosen_dir)
     assert tmp_parent.initialdir == str(tmp_chosen_dir)
@@ -657,6 +749,33 @@ def test_destination_folder_browse_open_and_export_sync(
     assert tmp_save_dirs == [str(tmp_chosen_dir)]
     assert tmp_dialog.destination_dir() == str(tmp_saved_dir)
     assert tmp_parent.initialdir == str(tmp_saved_dir)
+
+    # Linux fallback uses xdg-open when QDesktopServices returns False.
+    tmp_popen_calls: list[list[str]] = []
+    monkeypatch.setattr(
+        tmp_qt.QtGui.QDesktopServices,
+        "openUrl",
+        staticmethod(lambda _url: False),
+    )
+    monkeypatch.setattr(tmp_movie_dialog.sys, "platform", "linux")
+    monkeypatch.setattr(
+        tmp_movie_dialog.shutil,
+        "which",
+        lambda name, path=None: (
+            "/usr/bin/xdg-open" if name == "xdg-open" else None
+        ),
+    )
+    monkeypatch.setattr(
+        tmp_movie_dialog.subprocess,
+        "Popen",
+        lambda args: tmp_popen_calls.append(list(args)),
+    )
+    tmp_dialog.open_folder_button.click()
+    assert tmp_popen_calls == [["/usr/bin/xdg-open", str(tmp_saved_dir)]]
+
+    # Missing destination folder disables Open folder cleanly.
+    tmp_dialog._set_destination_dir(str(tmp_path / "does-not-exist"))
+    assert not tmp_dialog.open_folder_button.isEnabled()
   finally:
     tmp_dialog.close()
 
