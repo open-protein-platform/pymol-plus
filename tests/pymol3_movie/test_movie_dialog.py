@@ -271,7 +271,9 @@ def test_dialog_uses_modern_controls_and_dark_light_theme(
     assert isinstance(tmp_dialog.encoder_combo, _widgets.ModernComboBox)
     assert "0% = smallest file" in tmp_dialog.quality_hint_label.text()
     assert "100% = highest detail" in tmp_dialog.quality_hint_label.text()
+    assert tmp_dialog.quality_hint_label.minimumHeight() >= 20
     assert "#pymol3_movie_export_dialog" in tmp_dialog.styleSheet()
+    assert "font-size: 12px;" in tmp_dialog.styleSheet()
     assert "QSpinBox::up-button:pressed" in tmp_dialog.styleSheet()
     assert "QSpinBox > QLineEdit" in tmp_dialog.styleSheet()
     assert _theme.DARK_PALETTE.accent in tmp_dialog.styleSheet()
@@ -780,11 +782,16 @@ def test_destination_folder_todo_persistence_and_explorer_launch(
 
   monkeypatch.setattr(_widgets, "choose_save_file_with_ext", _fake_save)
 
-  # First start without saved folder: to-do state disables Export & Open.
+  # First start without saved folder: Required state disables Export & Open.
   tmp_dialog = tmp_movie_dialog.MovieExportDialog(tmp_parent)
   try:
     assert tmp_dialog.destination_dir() == ""
-    assert "To do:" in tmp_dialog.destination_edit.placeholderText()
+    assert "To do:" not in tmp_dialog.destination_edit.placeholderText()
+    assert "To do:" not in tmp_dialog.destination_hint_label.text()
+    assert (
+        "Choose a destination folder"
+        in tmp_dialog.destination_edit.placeholderText()
+    )
     assert tmp_dialog.destination_status_badge.text() == "Required"
     assert not tmp_dialog.export_button.isEnabled()
     assert not tmp_dialog.open_folder_button.isEnabled()
@@ -912,5 +919,104 @@ def test_encoder_dropdown_and_export_dispatch(
     tmp_dialog.export_button.click()
     assert len(tmp_cmd.mpng_calls) == 1
     assert tmp_cmd.mpng_calls[0][1]["mode"] == 2
+  finally:
+    tmp_dialog.close()
+
+
+def test_export_time_hint_and_live_progress_tracking(
+    qt_app, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+  """Shows render-time hint upfront and tracks frame/encoding progress live.
+
+  Args:
+    qt_app: Session QApplication fixture.
+    monkeypatch: Pytest fixture.
+    tmp_path: Per-test temp directory.
+  """
+  del qt_app
+  tmp_movie_dialog = _movie_dialog_module()
+
+  _patch_env(
+      monkeypatch,
+      selection=pymol3_movie.H264Selection("/app/ffmpeg", "libx264", {}),
+  )
+  tmp_cmd = _FakeCmd(viewport=(1000, 800), frames=30)
+  tmp_parent = _make_parent(tmp_path, tmp_cmd)
+  pymol3_movie.set_destination_dir_preference(str(tmp_path))
+
+  tmp_out = tmp_path / "clip.mp4"
+  tmp_work_dir = tmp_path / "clip.tmp"
+  monkeypatch.setattr(
+      _widgets,
+      "choose_save_file_with_ext",
+      lambda *_args, **_kwargs: str(tmp_out),
+  )
+
+  tmp_dialog = tmp_movie_dialog.MovieExportDialog(tmp_parent)
+  try:
+    assert "Draw rendering is fast" in tmp_dialog.export_status_label.text()
+    tmp_dialog.render_ray_button.click()
+    assert (
+        "Ray rendering traces 30 frames"
+        in tmp_dialog.export_status_label.text()
+    )
+    tmp_dialog.render_draw_button.click()
+    assert "Draw rendering is fast" in tmp_dialog.export_status_label.text()
+
+    # Simulate async export leaving clip.tmp active during frame rendering.
+    tmp_cmd._frames = 2
+
+    def _async_produce(
+        filename: str,
+        *,
+        width: int = 0,
+        height: int = 0,
+        quality: int = 90,
+        mode: str = "draw",
+        encoder: str = "ffmpeg",
+        quiet: int = 0,
+    ) -> None:
+      """Simulates PyMOL creating the temp frame directory before encoding.
+
+      Args:
+        filename: Destination movie file path.
+        width: Output width.
+        height: Output height.
+        quality: Output quality.
+        mode: Render mode.
+        encoder: Encoder name.
+        quiet: Quietness flag.
+      """
+      del filename, width, height, quality, mode, encoder, quiet
+      tmp_work_dir.mkdir(exist_ok=True)
+      (tmp_work_dir / "mov0001.png").write_bytes(b"frame1")
+
+    tmp_cmd.movie.produce = _async_produce
+    tmp_dialog.export_button.click()
+    assert not tmp_dialog.export_button.isEnabled()
+    assert tmp_dialog.export_button.text() == "Exporting..."
+    assert "Rendering frames" in tmp_dialog.export_status_label.text()
+
+    tmp_dialog._poll_export_progress()
+    assert "Rendering frames 1 / 2" in tmp_dialog.export_status_label.text()
+    assert tmp_dialog.export_progress_bar.maximum() == 100
+    assert tmp_dialog.export_progress_bar.value() == 40
+
+    (tmp_work_dir / "mov0002.png").write_bytes(b"frame2")
+    tmp_dialog._poll_export_progress()
+    assert "Encoding MP4..." in tmp_dialog.export_status_label.text()
+    assert tmp_dialog.export_progress_bar.maximum() == 0
+
+    (tmp_work_dir / "mov0001.png").unlink()
+    (tmp_work_dir / "mov0002.png").unlink()
+    tmp_work_dir.rmdir()
+    tmp_out.write_bytes(b"mp4data")
+    tmp_dialog._poll_export_progress()
+    assert "Exported clip.mp4 in" in tmp_dialog.export_status_label.text()
+    assert tmp_dialog.export_status_label.property("state") == "ready"
+    assert tmp_dialog.export_progress_bar.maximum() == 100
+    assert tmp_dialog.export_progress_bar.value() == 100
+    assert tmp_dialog.export_button.isEnabled()
+    assert tmp_dialog.export_button.text() == "Export MP4"
   finally:
     tmp_dialog.close()
