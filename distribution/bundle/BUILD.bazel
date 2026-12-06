@@ -4,7 +4,7 @@
 
 load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
 load("//tools/bazel:wheel_merge.bzl", "merge_wheel_files")
-load(":app_bundle.bzl", "app_bundle")
+load(":app_bundle.bzl", "app_bundle", "ffmpeg_bundle_files", "select_target_platform")
 
 exports_files([
     "tests/edited_base_test.py",
@@ -91,31 +91,15 @@ app_bundle(
         "@platforms//os:linux": {
             "@gomp_linux//:libgomp": "runtime/lib/libgomp.so.1",
             "//distribution/linux:libxcb_cursor": "runtime/lib/python3.13/site-packages/PySide6/Qt/lib/libxcb-cursor.so.0",
-            "@ffmpeg_linux_x86_64//:binary": "ffmpeg/ffmpeg",
-            "@ffmpeg_linux_x86_64//:LICENSE.ffmpeg-LGPLv2.1.txt": "licenses/ffmpeg/LICENSE.ffmpeg-LGPLv2.1.txt",
-            "@ffmpeg_linux_x86_64//:LICENSE.libvpx.txt": "licenses/ffmpeg/LICENSE.libvpx.txt",
-            "@ffmpeg_linux_x86_64//:LICENSE.openh264-headers.txt": "licenses/ffmpeg/LICENSE.openh264-headers.txt",
-            "@ffmpeg_linux_x86_64//:configure-linux-x86_64.txt": "licenses/ffmpeg/configure-linux-x86_64.txt",
-        },
-        "@platforms//os:windows": {
-            "@ffmpeg_windows_x86_64//:binary": "ffmpeg/ffmpeg.exe",
-            "@ffmpeg_windows_x86_64//:LICENSE.ffmpeg-LGPLv2.1.txt": "licenses/ffmpeg/LICENSE.ffmpeg-LGPLv2.1.txt",
-            "@ffmpeg_windows_x86_64//:LICENSE.libvpx.txt": "licenses/ffmpeg/LICENSE.libvpx.txt",
-            "@ffmpeg_windows_x86_64//:LICENSE.openh264-headers.txt": "licenses/ffmpeg/LICENSE.openh264-headers.txt",
-            "@ffmpeg_windows_x86_64//:configure-windows-x86_64.txt": "licenses/ffmpeg/configure-windows-x86_64.txt",
-        },
-        ":macos_arm64": {
-            "@ffmpeg_macos_arm64//:binary": "ffmpeg/ffmpeg",
-            "@ffmpeg_macos_arm64//:LICENSE.ffmpeg-LGPLv2.1.txt": "licenses/ffmpeg/LICENSE.ffmpeg-LGPLv2.1.txt",
-            "@ffmpeg_macos_arm64//:LICENSE.libvpx.txt": "licenses/ffmpeg/LICENSE.libvpx.txt",
-            "@ffmpeg_macos_arm64//:configure-macos-arm64.txt": "licenses/ffmpeg/configure-macos-arm64.txt",
-        },
-        "@platforms//os:macos": {
-            "@ffmpeg_macos_x86_64//:binary": "ffmpeg/ffmpeg",
-            "@ffmpeg_macos_x86_64//:LICENSE.ffmpeg-LGPLv2.1.txt": "licenses/ffmpeg/LICENSE.ffmpeg-LGPLv2.1.txt",
-            "@ffmpeg_macos_x86_64//:LICENSE.libvpx.txt": "licenses/ffmpeg/LICENSE.libvpx.txt",
-            "@ffmpeg_macos_x86_64//:configure-macos-x86_64.txt": "licenses/ffmpeg/configure-macos-x86_64.txt",
-        },
+        } | ffmpeg_bundle_files("@ffmpeg_linux_x86_64", "linux-x86_64", openh264 = True),
+        "@platforms//os:windows": ffmpeg_bundle_files(
+            "@ffmpeg_windows_x86_64",
+            "windows-x86_64",
+            exe = "ffmpeg.exe",
+            openh264 = True,
+        ),
+        ":macos_arm64": ffmpeg_bundle_files("@ffmpeg_macos_arm64", "macos-arm64"),
+        "@platforms//os:macos": ffmpeg_bundle_files("@ffmpeg_macos_x86_64", "macos-x86_64"),
         "//conditions:default": {},
     }),
     distributions = [
@@ -178,12 +162,7 @@ app_bundle(
         "//conditions:default": [],
     }),
     site_packages = ":site_packages",
-    target = select({
-        "@platforms//os:windows": "windows-x86_64",
-        ":macos_arm64": "macos-arm64",
-        "@platforms//os:macos": "macos-x86_64",
-        "//conditions:default": "linux-x86_64",
-    }),
+    target = select_target_platform(),
     visibility = ["//distribution:__subpackages__"],
     wheel = "//tools/bazel/wheel",
 )
@@ -205,13 +184,13 @@ py_test(
     name = "ffmpeg_bundle_test",
     size = "medium",
     srcs = ["tests/ffmpeg_bundle_test.py"],
-    args = ["$(rootpath :bundle)"] + select({
-        "@platforms//os:windows": ["windows-x86_64"],
-        ":macos_arm64": ["macos-arm64"],
-        "@platforms//os:macos": ["macos-x86_64"],
-        "//conditions:default": ["linux-x86_64"],
-    }),
-    data = [":bundle"],
+    args = ["$(rootpath :bundle)"] + select_target_platform(as_list = True) + [
+        "$(rootpath //distribution/ffmpeg:versions.env)",
+    ],
+    data = [
+        ":bundle",
+        "//distribution/ffmpeg:versions.env",
+    ],
     legacy_create_init = False,
     python_version = "3.13",
     deps = ["//distribution/ffmpeg:verify_ffmpeg_lib"],

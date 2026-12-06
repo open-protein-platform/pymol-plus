@@ -16,6 +16,28 @@ _BUNDLE = pathlib.Path(sys.argv[1]).resolve()
 _PLATFORM = sys.argv[2]
 """Target platform name (e.g., linux-x86_64, macos-arm64, windows-x86_64)."""
 
+_VERSIONS_ENV = pathlib.Path(sys.argv[3]).resolve()
+"""Pinned FFmpeg, libvpx, and OpenH264 versions (versions.env)."""
+
+
+def _read_versions_env(a_path: pathlib.Path) -> dict[str, str]:
+  """Parses KEY=VALUE lines from distribution/ffmpeg/versions.env.
+
+  Args:
+    a_path: Path to versions.env.
+
+  Returns:
+    Mapping of variable names to pinned version strings.
+  """
+  tmp_values: dict[str, str] = {}
+  for tmp_line in a_path.read_text(encoding="utf-8").splitlines():
+    tmp_stripped = tmp_line.strip()
+    if not tmp_stripped or tmp_stripped.startswith("#"):
+      continue
+    tmp_key, tmp_value = tmp_stripped.split("=", 1)
+    tmp_values[tmp_key] = tmp_value
+  return tmp_values
+
 
 def _bundled_ffmpeg_binary() -> pathlib.Path:
   """Returns the path to the bundled ffmpeg executable inside the app folder.
@@ -112,14 +134,19 @@ class FfmpegBundleTest(unittest.TestCase):
       with self.subTest(path=tmp_path.name):
         self.assertTrue(tmp_path.is_file(), f"missing {tmp_path}")
 
+    tmp_pins = _read_versions_env(_VERSIONS_ENV)
     tmp_notices = (tmp_licenses / "THIRD-PARTY-NOTICES.txt").read_text(
       encoding="utf-8"
     )
-    self.assertIn("FFmpeg 7.1.3", tmp_notices)
+    self.assertIn(f"FFmpeg {tmp_pins['FFMPEG_VERSION']}", tmp_notices)
+    self.assertIn(f"libvpx {tmp_pins['LIBVPX_VERSION']}", tmp_notices)
+    self.assertIn(f"OpenH264 {tmp_pins['OPENH264_VERSION']}", tmp_notices)
     self.assertIn(
       "OpenH264 Video Codec provided by Cisco Systems, Inc.", tmp_notices
     )
-    self.assertIn("ffmpeg-7.1.3-1", tmp_notices)
+    self.assertIn(
+      f"/releases/tag/ffmpeg-{tmp_pins['FFMPEG_VERSION']}-", tmp_notices
+    )
 
 
 if __name__ == "__main__":

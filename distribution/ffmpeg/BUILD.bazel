@@ -1,7 +1,7 @@
 # LGPL FFmpeg build scripts, OpenH264 dynamic loader stub, and verification.
 
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
-load("@rules_python//python:defs.bzl", "py_library", "py_test")
+load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
 
 exports_files([
     "BUILD.ffmpeg.bazel",
@@ -110,6 +110,28 @@ py_test(
     ],
     legacy_create_init = False,
     python_version = "3.13",
+)
+
+py_library(
+    name = "update_module_bazel_lib",
+    srcs = ["update_module_bazel.py"],
+    imports = ["."],
+)
+
+py_binary(
+    name = "update_module_bazel",
+    srcs = ["update_module_bazel.py"],
+    legacy_create_init = False,
+    python_version = "3.13",
+)
+
+py_test(
+    name = "update_module_bazel_test",
+    size = "small",
+    srcs = ["update_module_bazel_test.py"],
+    legacy_create_init = False,
+    python_version = "3.13",
+    deps = [":update_module_bazel_lib"],
 )
 
 filegroup(
