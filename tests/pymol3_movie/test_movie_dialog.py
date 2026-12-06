@@ -246,13 +246,14 @@ def _patch_env(
 def test_dialog_uses_modern_controls_and_dark_light_theme(
     qt_app, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-  """Dialog uses ModernSpinBox/ModernComboBox and switches dark/light cleanly.
+  """Dialog uses ModernSpinBox/ModernComboBox, themed popup, and file dialog.
 
   Args:
     qt_app: Session QApplication fixture.
     monkeypatch: Pytest fixture.
     tmp_path: Per-test temp directory.
   """
+  tmp_qt = _qt()
   tmp_movie_dialog = _movie_dialog_module()
 
   _patch_env(
@@ -268,12 +269,42 @@ def test_dialog_uses_modern_controls_and_dark_light_theme(
     assert isinstance(tmp_dialog.width_spin, _widgets.ModernSpinBox)
     assert isinstance(tmp_dialog.height_spin, _widgets.ModernSpinBox)
     assert isinstance(tmp_dialog.encoder_combo, _widgets.ModernComboBox)
+    assert "0% = smallest file" in tmp_dialog.quality_hint_label.text()
+    assert "100% = highest detail" in tmp_dialog.quality_hint_label.text()
     assert "#pymol3_movie_export_dialog" in tmp_dialog.styleSheet()
     assert "QSpinBox::up-button:pressed" in tmp_dialog.styleSheet()
     assert "QSpinBox > QLineEdit" in tmp_dialog.styleSheet()
-    assert "QComboBoxPrivateContainer" in tmp_dialog.styleSheet()
     assert _theme.DARK_PALETTE.accent in tmp_dialog.styleSheet()
     assert _theme.DARK_PALETTE.surface_panel in tmp_dialog.styleSheet()
+
+    tmp_popup = tmp_dialog.encoder_combo.view().window()
+    assert tmp_popup.objectName() == "pymol3_combo_popup"
+    assert (
+        tmp_popup.frameShape()
+        == tmp_qt.QtWidgets.QFrame.Shape.NoFrame
+    )
+    assert tmp_popup.testAttribute(
+        tmp_qt.QtCore.Qt.WidgetAttribute.WA_TranslucentBackground
+    )
+    assert "QFrame#pymol3_combo_popup" in tmp_popup.styleSheet()
+    assert _theme.DARK_PALETTE.surface_menu in tmp_popup.styleSheet()
+
+    tmp_file_dialog = _widgets.build_styled_file_dialog(
+        tmp_dialog,
+        "Choose Destination Folder",
+        str(tmp_path),
+        _theme.DARK_PALETTE,
+        file_mode=tmp_qt.QtWidgets.QFileDialog.FileMode.Directory,
+        accept_mode=tmp_qt.QtWidgets.QFileDialog.AcceptMode.AcceptOpen,
+    )
+    try:
+      assert tmp_file_dialog.objectName() == "pymol3_file_dialog"
+      assert tmp_file_dialog.testOption(
+          tmp_qt.QtWidgets.QFileDialog.Option.DontUseNativeDialog
+      )
+      assert _theme.DARK_PALETTE.surface_card in tmp_file_dialog.styleSheet()
+    finally:
+      tmp_file_dialog.deleteLater()
 
     tmp_dialog.show()
     qt_app.processEvents()
@@ -282,6 +313,7 @@ def test_dialog_uses_modern_controls_and_dark_light_theme(
     tmp_dialog.apply_theme(_theme.LIGHT)
     assert _theme.LIGHT_PALETTE.surface_panel in tmp_dialog.styleSheet()
     assert _theme.LIGHT_PALETTE.surface_card in tmp_dialog.styleSheet()
+    assert _theme.LIGHT_PALETTE.surface_menu in tmp_popup.styleSheet()
     tmp_dialog.grab()
   finally:
     tmp_dialog.close()
@@ -313,12 +345,14 @@ def test_format_chips_keep_layout_steady_and_toggle_enabled(
     assert "mpg" in tmp_dialog.format_buttons
     assert not tmp_dialog.quality_row.isHidden()
     assert tmp_dialog.quality_row.isEnabled()
+    assert tmp_dialog.quality_hint_label.isEnabled()
 
     tmp_dialog.format_buttons["gif"].click()
     assert tmp_dialog.selected_format() == "gif"
     assert tmp_dialog.export_button.text() == "Export GIF"
     assert not tmp_dialog.quality_row.isHidden()
     assert not tmp_dialog.quality_row.isEnabled()
+    assert not tmp_dialog.quality_hint_label.isEnabled()
 
     tmp_dialog.format_buttons["png"].click()
     assert tmp_dialog.selected_format() == "png"
@@ -410,6 +444,15 @@ def test_openh264_card_stays_visible_and_uses_enable_disable(
       lambda *_args, **_kwargs: pytest.fail("no modal QMessageBox allowed"),
   )
 
+  tmp_todo_dialog = tmp_movie_dialog.MovieExportDialog(_make_parent(tmp_path))
+  try:
+    assert not tmp_todo_dialog.download_export_button.isEnabled()
+    assert not tmp_todo_dialog.export_button.isEnabled()
+  finally:
+    tmp_todo_dialog.close()
+
+  pymol3_movie.set_destination_dir_preference(str(tmp_path))
+
   tmp_dialog = tmp_movie_dialog.MovieExportDialog(_make_parent(tmp_path))
   try:
     assert not tmp_dialog.openh264_card.isHidden()
@@ -473,10 +516,11 @@ def test_openh264_ready_disables_fallbacks_and_re_enables_cached(
 
   tmp_cmd = _FakeCmd(viewport=(1280, 720))
   tmp_parent = _make_parent(tmp_path, tmp_cmd)
+  pymol3_movie.set_destination_dir_preference(str(tmp_path))
   tmp_out = tmp_path / "cached.mp4"
   monkeypatch.setattr(
-      tmp_movie_dialog,
-      "getSaveFileNameWithExt",
+      _widgets,
+      "choose_save_file_with_ext",
       lambda *_args, **_kwargs: str(tmp_out),
   )
 
@@ -533,12 +577,13 @@ def test_openh264_inline_download_progress_and_error(
 
   tmp_cmd = _FakeCmd(viewport=(1280, 720))
   tmp_parent = _make_parent(tmp_path, tmp_cmd)
+  pymol3_movie.set_destination_dir_preference(str(tmp_path))
   _patch_env(monkeypatch, selection=None, needs_openh264=True)
 
   tmp_out = tmp_path / "talk.mp4"
   monkeypatch.setattr(
-      tmp_movie_dialog,
-      "getSaveFileNameWithExt",
+      _widgets,
+      "choose_save_file_with_ext",
       lambda *_args, **_kwargs: str(tmp_out),
   )
 
@@ -672,10 +717,10 @@ def test_openh264_download_cancel(
     tmp_dialog.close()
 
 
-def test_destination_folder_browse_open_and_export_sync(
+def test_destination_folder_todo_persistence_and_explorer_launch(
     qt_app, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-  """Destination card shows folder, Browse updates it, Open launches URL.
+  """Destination starts as required to-do, persists, and opens in explorer.
 
   Args:
     qt_app: Session QApplication fixture.
@@ -702,9 +747,9 @@ def test_destination_folder_browse_open_and_export_sync(
   tmp_opened_urls: list[str] = []
 
   monkeypatch.setattr(
-      tmp_qt.QtWidgets.QFileDialog,
-      "getExistingDirectory",
-      staticmethod(lambda *_args: str(tmp_chosen_dir)),
+      _widgets,
+      "choose_existing_directory",
+      lambda *_args, **_kwargs: str(tmp_chosen_dir),
   )
   monkeypatch.setattr(
       tmp_qt.QtGui.QDesktopServices,
@@ -716,31 +761,41 @@ def test_destination_folder_browse_open_and_export_sync(
 
   tmp_save_dirs: list[str] = []
 
-  def _fake_save(parent, title, directory, filter=""):
-    """Captures directory passed to getSaveFileNameWithExt.
+  def _fake_save(parent, title, directory, name_filter, palette):
+    """Captures directory passed to choose_save_file_with_ext.
 
     Args:
       parent: Parent dialog widget (unused).
       title: File dialog window title (unused).
       directory: Starting directory path.
-      filter: File extension filter string (unused).
+      name_filter: File extension filter string (unused).
+      palette: Theme palette (unused).
 
     Returns:
       Target export file path under tmp_saved_dir.
     """
-    del parent, title, filter
+    del parent, title, name_filter, palette
     tmp_save_dirs.append(directory)
     return str(tmp_saved_dir / "talk.mp4")
 
-  monkeypatch.setattr(tmp_movie_dialog, "getSaveFileNameWithExt", _fake_save)
+  monkeypatch.setattr(_widgets, "choose_save_file_with_ext", _fake_save)
 
+  # First start without saved folder: to-do state disables Export & Open.
   tmp_dialog = tmp_movie_dialog.MovieExportDialog(tmp_parent)
   try:
-    assert tmp_dialog.destination_dir() == str(tmp_start_dir)
-    assert tmp_dialog.open_folder_button.isEnabled()
+    assert tmp_dialog.destination_dir() == ""
+    assert "To do:" in tmp_dialog.destination_edit.placeholderText()
+    assert tmp_dialog.destination_status_badge.text() == "Required"
+    assert not tmp_dialog.export_button.isEnabled()
+    assert not tmp_dialog.open_folder_button.isEnabled()
+
     tmp_dialog.browse_folder_button.click()
     assert tmp_dialog.destination_dir() == str(tmp_chosen_dir)
+    assert tmp_dialog.destination_status_badge.text() == "Ready"
     assert tmp_parent.initialdir == str(tmp_chosen_dir)
+    assert pymol3_movie.destination_dir_preference() == str(tmp_chosen_dir)
+    assert tmp_dialog.export_button.isEnabled()
+    assert tmp_dialog.open_folder_button.isEnabled()
 
     tmp_dialog.open_folder_button.click()
     assert tmp_opened_urls == [str(tmp_chosen_dir)]
@@ -749,14 +804,11 @@ def test_destination_folder_browse_open_and_export_sync(
     assert tmp_save_dirs == [str(tmp_chosen_dir)]
     assert tmp_dialog.destination_dir() == str(tmp_saved_dir)
     assert tmp_parent.initialdir == str(tmp_saved_dir)
+    assert pymol3_movie.destination_dir_preference() == str(tmp_saved_dir)
 
-    # Linux fallback uses xdg-open when QDesktopServices returns False.
-    tmp_popen_calls: list[list[str]] = []
-    monkeypatch.setattr(
-        tmp_qt.QtGui.QDesktopServices,
-        "openUrl",
-        staticmethod(lambda _url: False),
-    )
+    # Linux fallback restores PATH so xdg-open works when env PATH is empty.
+    tmp_popen_calls: list[tuple[list[str], str, bool]] = []
+    monkeypatch.setenv("PATH", "")
     monkeypatch.setattr(tmp_movie_dialog.sys, "platform", "linux")
     monkeypatch.setattr(
         tmp_movie_dialog.shutil,
@@ -768,16 +820,39 @@ def test_destination_folder_browse_open_and_export_sync(
     monkeypatch.setattr(
         tmp_movie_dialog.subprocess,
         "Popen",
-        lambda args: tmp_popen_calls.append(list(args)),
+        lambda args, env=None, start_new_session=False: tmp_popen_calls.append(
+            (list(args), env.get("PATH", "") if env else "", start_new_session)
+        ),
     )
     tmp_dialog.open_folder_button.click()
-    assert tmp_popen_calls == [["/usr/bin/xdg-open", str(tmp_saved_dir)]]
-
-    # Missing destination folder disables Open folder cleanly.
-    tmp_dialog._set_destination_dir(str(tmp_path / "does-not-exist"))
-    assert not tmp_dialog.open_folder_button.isEnabled()
+    assert len(tmp_popen_calls) == 1
+    assert tmp_popen_calls[0][0] == ["/usr/bin/xdg-open", str(tmp_saved_dir)]
+    assert "/usr/bin" in tmp_popen_calls[0][1]
+    assert tmp_popen_calls[0][2] is True
   finally:
     tmp_dialog.close()
+
+  # Second start restores the remembered folder automatically.
+  tmp_reopened = tmp_movie_dialog.MovieExportDialog(tmp_parent)
+  try:
+    assert tmp_reopened.destination_dir() == str(tmp_saved_dir)
+    assert tmp_reopened.destination_status_badge.text() == "Ready"
+    assert tmp_reopened.export_button.isEnabled()
+    assert tmp_reopened.open_folder_button.isEnabled()
+  finally:
+    tmp_reopened.close()
+
+  # Removing the remembered folder resets to the Required to-do state.
+  tmp_saved_dir.rmdir()
+  tmp_missing = tmp_movie_dialog.MovieExportDialog(tmp_parent)
+  try:
+    assert tmp_missing.destination_dir() == ""
+    assert tmp_missing.destination_status_badge.text() == "Required"
+    assert "no longer exists" in tmp_missing.destination_hint_label.text()
+    assert not tmp_missing.export_button.isEnabled()
+    assert not tmp_missing.open_folder_button.isEnabled()
+  finally:
+    tmp_missing.close()
 
 
 def test_encoder_dropdown_and_export_dispatch(
@@ -799,10 +874,11 @@ def test_encoder_dropdown_and_export_dispatch(
   )
   tmp_cmd = _FakeCmd(viewport=(1000, 800), quality=75, ray_trace=1)
   tmp_parent = _make_parent(tmp_path, tmp_cmd)
+  pymol3_movie.set_destination_dir_preference(str(tmp_path))
   tmp_chosen: list[str] = []
   monkeypatch.setattr(
-      tmp_movie_dialog,
-      "getSaveFileNameWithExt",
+      _widgets,
+      "choose_save_file_with_ext",
       lambda *_args, **_kwargs: tmp_chosen[0],
   )
 
@@ -815,10 +891,14 @@ def test_encoder_dropdown_and_export_dispatch(
     assert not tmp_dialog.format_buttons["mp4"].isEnabled()
     assert tmp_dialog.format_buttons["gif"].isEnabled()
     assert tmp_dialog.selected_format() == "gif"
+    assert not tmp_dialog.export_button.isEnabled()
+    tmp_dialog.format_buttons["png"].click()
+    assert tmp_dialog.export_button.isEnabled()
 
     tmp_dialog.encoder_combo.setCurrentText("ffmpeg")
     assert tmp_dialog.format_buttons["mp4"].isEnabled()
     tmp_dialog.format_buttons["mp4"].click()
+    assert tmp_dialog.export_button.isEnabled()
 
     tmp_chosen[:] = [str(tmp_path / "clip.mp4")]
     tmp_dialog.export_button.click()

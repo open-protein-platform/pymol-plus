@@ -13,7 +13,6 @@ import threading
 
 import pymol.movie
 import pymol.Qt
-from pymol.Qt.utils import getSaveFileNameWithExt
 from pymol3 import _icons
 from pymol3 import _theme
 from pymol3 import _widgets
@@ -310,44 +309,103 @@ class MovieExportDialog(QtWidgets.QDialog):
     tmp_seconds = tmp_frames / tmp_fps
     return f"{tmp_frames} frames ({tmp_seconds:.1f} s)"
 
-  def _initial_destination_dir(self) -> str:
-    """Resolves the initial destination folder shown in the dialog.
+  def _initial_destination_dir(self) -> tuple[str, bool]:
+    """Reads the remembered destination folder from QSettings.
 
     Returns:
-      Absolute or normalized folder path string.
+      Tuple of (valid_dir_or_empty, missing_saved_flag).
     """
-    tmp_dir = getattr(self._parent_window, "initialdir", "") or ""
-    if tmp_dir and os.path.isdir(tmp_dir):
-      return os.path.abspath(tmp_dir)
-    if tmp_dir:
-      return tmp_dir
-    return os.getcwd()
+    tmp_saved = pymol3_movie.destination_dir_preference()
+    if tmp_saved and os.path.isdir(tmp_saved):
+      return os.path.abspath(os.path.normpath(tmp_saved)), False
+    if tmp_saved:
+      return "", True
+    return "", False
+
+  def _has_valid_destination(self) -> bool:
+    """Returns True when destination_edit holds an existing directory.
+
+    Returns:
+      True if a valid destination directory is configured.
+    """
+    tmp_text = self.destination_edit.text().strip()
+    return bool(tmp_text and os.path.isdir(tmp_text))
 
   def destination_dir(self) -> str:
     """Returns the currently selected destination folder path.
 
     Returns:
-      Folder path string from destination_edit.
+      Folder path string from destination_edit, or empty string if unset.
     """
-    tmp_text = self.destination_edit.text().strip()
-    return tmp_text or os.getcwd()
+    return self.destination_edit.text().strip()
 
-  def _set_destination_dir(self, folder_path: str) -> None:
-    """Updates destination_edit and parent.initialdir to folder_path.
+  def _browse_start_dir(self) -> str:
+    """Chooses the initial directory shown by the folder picker dialog.
+
+    Returns:
+      Existing directory path to open the folder dialog in.
+    """
+    tmp_current = self.destination_dir()
+    if tmp_current and os.path.isdir(tmp_current):
+      return tmp_current
+    tmp_parent_dir = getattr(self._parent_window, "initialdir", "") or ""
+    if tmp_parent_dir and os.path.isdir(tmp_parent_dir):
+      return os.path.abspath(tmp_parent_dir)
+    return os.path.expanduser("~")
+
+  def _set_destination_dir(
+      self,
+      folder_path: str,
+      *,
+      persist: bool = True,
+      missing_saved: bool = False,
+  ) -> None:
+    """Updates destination_edit, status badge, QSettings, and export gating.
 
     Args:
-      folder_path: Chosen destination directory path.
+      folder_path: Chosen destination directory path, or empty string.
+      persist: Whether to save valid folders to QSettings for next startup.
+      missing_saved: True if a previously remembered path no longer exists.
     """
-    if not folder_path:
-      return
-    tmp_normalized = os.path.normpath(folder_path)
-    self.destination_edit.setText(tmp_normalized)
-    self.destination_edit.setToolTip(tmp_normalized)
-    self.open_folder_button.setEnabled(os.path.isdir(tmp_normalized))
-    if self._parent_window is not None and hasattr(
-        self._parent_window, "initialdir"
-    ):
-      self._parent_window.initialdir = tmp_normalized
+    tmp_text = folder_path.strip() if folder_path else ""
+    if tmp_text and os.path.isdir(tmp_text):
+      tmp_normalized = os.path.abspath(os.path.normpath(tmp_text))
+      self.destination_edit.setText(tmp_normalized)
+      self.destination_edit.setToolTip(tmp_normalized)
+      if self._parent_window is not None and hasattr(
+          self._parent_window, "initialdir"
+      ):
+        self._parent_window.initialdir = tmp_normalized
+      if persist:
+        pymol3_movie.set_destination_dir_preference(tmp_normalized)
+      self.destination_status_badge.setText("Ready")
+      self._set_widget_property(
+          self.destination_status_badge, "badge", "accent"
+      )
+      self.destination_hint_label.setText(
+          "Saved for next start. Click the folder icon to change or open "
+          "folder icon to view files."
+      )
+    else:
+      self.destination_edit.clear()
+      self.destination_edit.setToolTip("")
+      self.destination_status_badge.setText("Required")
+      self._set_widget_property(
+          self.destination_status_badge, "badge", "info"
+      )
+      if missing_saved or bool(tmp_text):
+        self.destination_hint_label.setText(
+            "Saved folder no longer exists. Click the folder icon to choose "
+            "a new destination."
+        )
+      else:
+        self.destination_hint_label.setText(
+            "To do: Click the folder icon to choose where exported movies are "
+            "saved."
+        )
+    self._refresh_export_enabled()
+    if hasattr(self, "download_export_button"):
+      self._refresh_openh264_card()
 
   def _make_section_label(self, text: str) -> QtWidgets.QLabel:
     """Creates an uppercase muted section heading label.
@@ -648,7 +706,10 @@ class MovieExportDialog(QtWidgets.QDialog):
     # Always-visible Quality slider row (enabled/disabled by format)
     self.quality_row = QtWidgets.QWidget(tmp_card)
     """Quality slider container enabled when the format supports quality."""
-    tmp_qual = QtWidgets.QHBoxLayout(self.quality_row)
+    tmp_qual_col = QtWidgets.QVBoxLayout(self.quality_row)
+    tmp_qual_col.setContentsMargins(0, 0, 0, 0)
+    tmp_qual_col.setSpacing(4)
+    tmp_qual = QtWidgets.QHBoxLayout()
     tmp_qual.setContentsMargins(0, 0, 0, 0)
     tmp_qual.setSpacing(10)
     self.quality_label = QtWidgets.QLabel("Quality", self.quality_row)
@@ -667,6 +728,17 @@ class MovieExportDialog(QtWidgets.QDialog):
     tmp_qual.addWidget(self.quality_label)
     tmp_qual.addWidget(self.quality_slider, 1)
     tmp_qual.addWidget(self.quality_value_label)
+    tmp_qual_col.addLayout(tmp_qual)
+    self.quality_hint_label = QtWidgets.QLabel(
+        "Quality % sets video compression: 0% = smallest file, "
+        "90% = recommended, 100% = highest detail (largest file).",
+        self.quality_row,
+    )
+    """Explains how quality percent maps compression vs. visual detail."""
+    self.quality_hint_label.setObjectName("movie_quality_hint")
+    self.quality_hint_label.setProperty("role", "muted")
+    self.quality_hint_label.setWordWrap(True)
+    tmp_qual_col.addWidget(self.quality_hint_label)
     tmp_layout.addWidget(self.quality_row)
 
     # Always-visible modern Encoder dropdown row
@@ -693,7 +765,7 @@ class MovieExportDialog(QtWidgets.QDialog):
   def _build_destination_card(
       self, parent_layout: QtWidgets.QVBoxLayout
   ) -> None:
-    """Builds the Destination folder card with Browse and Open Folder buttons.
+    """Builds the Destination folder card with to-do status and actions.
 
     Args:
       parent_layout: Parent vertical box layout.
@@ -704,10 +776,26 @@ class MovieExportDialog(QtWidgets.QDialog):
     tmp_layout.setContentsMargins(12, 10, 12, 10)
     tmp_layout.setSpacing(6)
 
+    tmp_header = QtWidgets.QHBoxLayout()
+    tmp_header.setSpacing(8)
+    tmp_title = QtWidgets.QLabel("Destination folder", tmp_card)
+    tmp_title_font = tmp_title.font()
+    tmp_title_font.setWeight(QtGui.QFont.Weight.DemiBold)
+    tmp_title.setFont(tmp_title_font)
+    tmp_header.addWidget(tmp_title)
+    self.destination_status_badge = QtWidgets.QLabel("Required", tmp_card)
+    """Status pill showing whether a destination folder is configured."""
+    tmp_header.addWidget(self.destination_status_badge)
+    tmp_header.addStretch(1)
+    tmp_layout.addLayout(tmp_header)
+
     tmp_row, self.destination_edit, self.browse_folder_button = (
         _widgets._make_location_row(tmp_card, self._palette, self._icon_buttons)
     )
     """Read-only destination path field and Browse folder button."""
+    self.destination_edit.setPlaceholderText(
+        "To do: Choose a destination folder before exporting..."
+    )
     self.browse_folder_button.setToolTip("Browse destination folder")
     self.browse_folder_button.setAccessibleName("Browse destination folder")
     self.browse_folder_button.clicked.connect(self._browse_destination_folder)
@@ -723,6 +811,12 @@ class MovieExportDialog(QtWidgets.QDialog):
     self.open_folder_button.clicked.connect(self._open_destination_folder)
     tmp_row.addWidget(self.open_folder_button)
     tmp_layout.addLayout(tmp_row)
+
+    self.destination_hint_label = QtWidgets.QLabel("", tmp_card)
+    """Guidance caption showing first-run step or saved folder actions."""
+    self.destination_hint_label.setProperty("role", "muted")
+    self.destination_hint_label.setWordWrap(True)
+    tmp_layout.addWidget(self.destination_hint_label)
     parent_layout.addWidget(tmp_card)
 
   def _build_footer(self, parent_layout: QtWidgets.QVBoxLayout) -> None:
@@ -770,7 +864,9 @@ class MovieExportDialog(QtWidgets.QDialog):
     if preselect in _FORMAT_BY_KEY:
       tmp_initial_fmt = preselect
       if preselect == "mov":
+        self.encoder_combo.blockSignals(True)
         self.encoder_combo.setCurrentIndex(0)
+        self.encoder_combo.blockSignals(False)
     elif tmp_enc == "ffmpeg":
       tmp_initial_fmt = "mp4"
     elif tmp_enc == "mpeg_encode":
@@ -778,7 +874,10 @@ class MovieExportDialog(QtWidgets.QDialog):
     else:
       tmp_initial_fmt = "gif"
 
-    self._set_destination_dir(self._initial_destination_dir())
+    tmp_saved_dir, tmp_missing_saved = self._initial_destination_dir()
+    self._set_destination_dir(
+        tmp_saved_dir, persist=False, missing_saved=tmp_missing_saved
+    )
     self._switch_format(tmp_initial_fmt)
 
     tmp_quality = self._safe_setting_int("movie_quality", 90)
@@ -1021,6 +1120,37 @@ class MovieExportDialog(QtWidgets.QDialog):
         self._download_thread is not None and self._download_thread.is_alive()
     )
 
+  def _refresh_export_enabled(self) -> None:
+    """Enables or disables Export and Open Folder from destination and state."""
+    tmp_has_dest = self._has_valid_destination()
+    tmp_downloading = self._is_downloading()
+    tmp_fmt = self.selected_format()
+    tmp_enc = self.encoder_combo.currentText()
+    tmp_encoder_ok = tmp_fmt == "png" or _has_encoder_exe(tmp_enc)
+
+    self.open_folder_button.setEnabled(tmp_has_dest)
+    self.open_folder_button.setToolTip(
+        "Open destination folder"
+        if tmp_has_dest
+        else "Choose a destination folder first"
+    )
+    tmp_can_export = tmp_has_dest and tmp_encoder_ok and not tmp_downloading
+    self.export_button.setEnabled(tmp_can_export)
+    if not tmp_has_dest:
+      self.export_button.setToolTip(
+          "Choose a destination folder before exporting"
+      )
+    elif not tmp_encoder_ok:
+      self.export_button.setToolTip(
+          f"Selected encoder ({tmp_enc}) was not found"
+      )
+    elif tmp_downloading:
+      self.export_button.setToolTip(
+          "Waiting for Cisco OpenH264 download to finish"
+      )
+    else:
+      self.export_button.setToolTip("")
+
   def _refresh_openh264_card(self) -> None:
     """Updates steady enabled/disabled states and labels in OpenH264 card."""
     tmp_enc = self.encoder_combo.currentText()
@@ -1033,6 +1163,7 @@ class MovieExportDialog(QtWidgets.QDialog):
       and pymol3_movie.needs_openh264_option(tmp_first, tmp_bundled)
     )
     tmp_downloading = self._is_downloading()
+    tmp_has_dest = self._has_valid_destination()
 
     self._set_widget_property(
       self.openh264_card, "inactive", "false" if tmp_needed else "true"
@@ -1042,7 +1173,7 @@ class MovieExportDialog(QtWidgets.QDialog):
     self.openh264_switch.setEnabled(tmp_needed and not tmp_downloading)
     self.download_progress_bar.setEnabled(tmp_downloading)
     self.download_cancel_button.setEnabled(tmp_downloading)
-    self.export_button.setEnabled(not tmp_downloading)
+    self._refresh_export_enabled()
 
     if not tmp_needed:
       self._set_openh264_highlighted(False)
@@ -1064,6 +1195,7 @@ class MovieExportDialog(QtWidgets.QDialog):
             f"Not needed for {tmp_spec.label}."
         )
       self.download_export_button.setEnabled(False)
+      self.download_export_button.setToolTip("")
       self.switch_webm_button.setEnabled(False)
       self.switch_gif_button.setEnabled(False)
       self.download_progress_bar.setRange(0, 100)
@@ -1088,7 +1220,12 @@ class MovieExportDialog(QtWidgets.QDialog):
         "Enable && Export" if tmp_cached is not None else "Download && Export"
     )
     self.download_export_button.setEnabled(
-        not tmp_ready and not tmp_downloading
+        tmp_has_dest and not tmp_ready and not tmp_downloading
+    )
+    self.download_export_button.setToolTip(
+        ""
+        if tmp_has_dest or tmp_ready
+        else "Choose a destination folder first"
     )
     self.switch_webm_button.setEnabled(not tmp_ready and not tmp_downloading)
     self.switch_gif_button.setEnabled(not tmp_ready and not tmp_downloading)
@@ -1275,31 +1412,60 @@ class MovieExportDialog(QtWidgets.QDialog):
       self._open_save_dialog_and_export()
 
   def _browse_destination_folder(self) -> None:
-    """Lets the user pick a destination directory for exported files."""
-    tmp_chosen = QtWidgets.QFileDialog.getExistingDirectory(
-        self, "Choose Destination Folder", self.destination_dir()
+    """Opens a styled folder chooser dialog and remembers the directory."""
+    tmp_chosen = _widgets.choose_existing_directory(
+        self,
+        "Choose Destination Folder",
+        self._browse_start_dir(),
+        self._palette,
     )
     if tmp_chosen:
-      self._set_destination_dir(tmp_chosen)
+      self._set_destination_dir(tmp_chosen, persist=True)
 
   def _open_destination_folder(self) -> None:
     """Opens the active destination directory in the OS file manager."""
     tmp_dir = self.destination_dir()
-    if not os.path.isdir(tmp_dir):
+    if not tmp_dir or not os.path.isdir(tmp_dir):
       return
-    tmp_opened = QtGui.QDesktopServices.openUrl(
-        QtCore.QUrl.fromLocalFile(tmp_dir)
-    )
-    if not tmp_opened and sys.platform.startswith("linux"):
-      tmp_search_path = (
-          os.environ.get("PATH") or "/usr/local/bin:/usr/bin:/bin"
-      )
-      tmp_xdg_open = shutil.which("xdg-open", path=tmp_search_path)
-      if tmp_xdg_open:
-        subprocess.Popen([tmp_xdg_open, tmp_dir])
+    if sys.platform.startswith("linux"):
+      tmp_env = dict(os.environ)
+      tmp_current_path = tmp_env.get("PATH", "")
+      tmp_fallback_dirs = ("/usr/local/bin", "/usr/bin", "/bin")
+      tmp_parts = [
+          tmp_item
+          for tmp_item in tmp_current_path.split(os.pathsep)
+          if tmp_item
+      ]
+      for tmp_bin_dir in tmp_fallback_dirs:
+        if tmp_bin_dir not in tmp_parts:
+          tmp_parts.append(tmp_bin_dir)
+      tmp_search_path = os.pathsep.join(tmp_parts)
+      tmp_env["PATH"] = tmp_search_path
+      if tmp_current_path:
+        if QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(tmp_dir)):
+          return
+      for tmp_opener in (
+          ("xdg-open",),
+          ("gio", "open"),
+          ("kde-open",),
+          ("dolphin",),
+          ("nautilus",),
+      ):
+        tmp_exe = shutil.which(tmp_opener[0], path=tmp_search_path)
+        if tmp_exe:
+          subprocess.Popen(
+              [tmp_exe, *tmp_opener[1:], tmp_dir],
+              env=tmp_env,
+              start_new_session=True,
+          )
+          return
+      return
+    QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(tmp_dir))
 
   def _on_export_clicked(self) -> None:
     """Handles primary Export button clicks without blocking modal popups."""
+    if not self._has_valid_destination():
+      return
     tmp_fmt = self.selected_format()
     tmp_enc = self.encoder_combo.currentText()
     if tmp_fmt in ("mp4", "mov") and tmp_enc == "ffmpeg":
@@ -1317,16 +1483,19 @@ class MovieExportDialog(QtWidgets.QDialog):
 
   def _open_save_dialog_and_export(self) -> None:
     """Opens the Save As dialog and runs cmd.movie.produce or mpng."""
+    if not self._has_valid_destination():
+      return
     tmp_spec = _FORMAT_BY_KEY[self.selected_format()]
-    tmp_fname = getSaveFileNameWithExt(
-      self._parent_window,
+    tmp_fname = _widgets.choose_save_file_with_ext(
+      self,
       "Save As...",
       self.destination_dir(),
-      filter=tmp_spec.file_filter,
+      tmp_spec.file_filter,
+      self._palette,
     )
     if not tmp_fname:
       return
-    self._set_destination_dir(os.path.dirname(tmp_fname))
+    self._set_destination_dir(os.path.dirname(tmp_fname), persist=True)
 
     tmp_width = self.width_spin.value()
     tmp_height = self.height_spin.value()

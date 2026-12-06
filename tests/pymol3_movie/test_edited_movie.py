@@ -83,9 +83,14 @@ def test_edited_file_dialogs_delegates_to_movie_export_dialog(
     ),
   )
   tmp_parent = object()
-  tmp_result = tmp_dialogs.file_save_mpeg(tmp_parent, "mov")
-  assert tmp_result == "dialog"
-  assert tmp_calls == [(tmp_parent, "mov")]
+  assert tmp_dialogs.file_save_mpeg(tmp_parent) == "dialog"
+  assert tmp_dialogs.file_save_mpeg(tmp_parent, "mov") == "dialog"
+  assert tmp_dialogs.file_save_mpeg(tmp_parent, "png") == "dialog"
+  assert tmp_calls == [
+      (tmp_parent, None),
+      (tmp_parent, "mov"),
+      (tmp_parent, "png"),
+  ]
 
 
 def test_edited_movie_produce_headless_errors_without_asking(

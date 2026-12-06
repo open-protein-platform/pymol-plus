@@ -4,6 +4,9 @@
 
 from __future__ import annotations
 
+import os
+import re
+
 import pymol.Qt
 from pymol3 import _icons
 from pymol3 import _theme
@@ -552,33 +555,80 @@ class ModernComboBox(QtWidgets.QComboBox):
     self.setFixedHeight(CONTROL_HEIGHT)
     self.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
     self.setItemDelegate(QtWidgets.QStyledItemDelegate(self))
+    self._configure_popup()
+
+  def _configure_popup(self) -> None:
+    """Removes the rectangular native QFrame border and styles the popup."""
     tmp_view = self.view()
-    if tmp_view is not None:
-      tmp_view.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
-      tmp_view.setSpacing(2)
-      tmp_view.setVerticalScrollBarPolicy(
-          QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+    if tmp_view is None:
+      return
+    tmp_view.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
+    tmp_view.setAutoFillBackground(False)
+    tmp_view.setSpacing(2)
+    tmp_view.setMouseTracking(True)
+    tmp_view.setVerticalScrollBarPolicy(
+        QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+    )
+    tmp_view.setHorizontalScrollBarPolicy(
+        QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+    )
+    tmp_viewport = tmp_view.viewport()
+    if tmp_viewport is not None:
+      tmp_viewport.setAutoFillBackground(False)
+      tmp_viewport.setStyleSheet("background: transparent;")
+    tmp_popup = tmp_view.window()
+    if tmp_popup is not None and tmp_popup is not self:
+      tmp_popup.setObjectName("pymol3_combo_popup")
+      if isinstance(tmp_popup, QtWidgets.QFrame):
+        tmp_popup.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
+        tmp_popup.setLineWidth(0)
+        tmp_popup.setMidLineWidth(0)
+      tmp_popup.setAutoFillBackground(False)
+      tmp_popup.setWindowFlags(
+          QtCore.Qt.WindowType.Popup
+          | QtCore.Qt.WindowType.FramelessWindowHint
+          | QtCore.Qt.WindowType.NoDropShadowWindowHint
       )
-      tmp_view.setHorizontalScrollBarPolicy(
-          QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+      tmp_popup.setAttribute(
+          QtCore.Qt.WidgetAttribute.WA_TranslucentBackground, True
       )
-      tmp_popup = tmp_view.window()
-      if tmp_popup is not None and tmp_popup is not self:
-        tmp_popup.setWindowFlags(
-            tmp_popup.windowFlags()
-            | QtCore.Qt.WindowType.FramelessWindowHint
-            | QtCore.Qt.WindowType.NoDropShadowWindowHint
-        )
-        tmp_popup.setAttribute(
-            QtCore.Qt.WidgetAttribute.WA_TranslucentBackground, True
-        )
+      tmp_popup.setAttribute(
+          QtCore.Qt.WidgetAttribute.WA_NoSystemBackground, True
+      )
+      tmp_popup_layout = tmp_popup.layout()
+      if tmp_popup_layout is not None:
+        tmp_popup_layout.setContentsMargins(0, 0, 0, 0)
+        tmp_popup_layout.setSpacing(0)
+      tmp_popup.setStyleSheet(
+          _theme.build_combo_popup_stylesheet(self._palette)
+      )
 
   def showPopup(self) -> None:
-    """Positions a clean frameless dropdown aligned with the combobox width."""
+    """Positions a clean frameless dropdown aligned below the combobox."""
+    self._configure_popup()
     tmp_view = self.view()
     if tmp_view is not None:
       tmp_view.setMinimumWidth(self.width())
     super().showPopup()
+    if tmp_view is None:
+      return
+    tmp_popup = tmp_view.window()
+    if tmp_popup is None or tmp_popup is self:
+      return
+    tmp_width = max(self.width(), tmp_popup.width())
+    tmp_popup.resize(tmp_width, tmp_popup.height())
+    tmp_origin = self.mapToGlobal(QtCore.QPoint(0, 0))
+    tmp_target_y = tmp_origin.y() + self.height() + 4
+    tmp_screen = (
+        QtWidgets.QApplication.screenAt(tmp_origin) or self.screen()
+    )
+    if tmp_screen is not None:
+      tmp_avail = tmp_screen.availableGeometry()
+      if tmp_target_y + tmp_popup.height() > tmp_avail.bottom():
+        tmp_above_y = tmp_origin.y() - tmp_popup.height() - 4
+        if tmp_above_y >= tmp_avail.top():
+          tmp_target_y = tmp_above_y
+    tmp_popup.move(tmp_origin.x(), tmp_target_y)
 
   def apply_palette(self, palette: _theme.ThemePalette) -> None:
     """Updates palette tokens and schedules a repaint.
@@ -587,6 +637,7 @@ class ModernComboBox(QtWidgets.QComboBox):
       palette: Newly active ThemePalette.
     """
     self._palette = palette
+    self._configure_popup()
     self.update()
 
   def enterEvent(self, event: QtCore.QEvent) -> None:
@@ -1267,3 +1318,135 @@ class _ModernToolTipFilter(QtCore.QObject):
     if tmp_type in self._HIDE_EVENTS:
       self._popup.hide()
     return False
+
+
+def build_styled_file_dialog(
+    parent: QtWidgets.QWidget | None,
+    title: str,
+    directory: str,
+    palette: _theme.ThemePalette,
+    *,
+    file_mode: QtWidgets.QFileDialog.FileMode,
+    accept_mode: QtWidgets.QFileDialog.AcceptMode,
+    name_filter: str = "",
+) -> QtWidgets.QFileDialog:
+  """Builds a non-native QFileDialog styled like the Plugin Manager.
+
+  Args:
+    parent: Parent widget owning the modal dialog.
+    title: Dialog window title.
+    directory: Starting folder path.
+    palette: Active dark or light ThemePalette.
+    file_mode: QFileDialog FileMode (e.g., Directory or AnyFile).
+    accept_mode: QFileDialog AcceptMode (AcceptOpen or AcceptSave).
+    name_filter: Optional Qt file filter string.
+
+  Returns:
+    Configured, themed QFileDialog ready for exec().
+  """
+  tmp_dialog = QtWidgets.QFileDialog(parent, title, directory)
+  tmp_dialog.setObjectName("pymol3_file_dialog")
+  tmp_dialog.setOption(
+      QtWidgets.QFileDialog.Option.DontUseNativeDialog, True
+  )
+  if file_mode == QtWidgets.QFileDialog.FileMode.Directory:
+    tmp_dialog.setOption(QtWidgets.QFileDialog.Option.ShowDirsOnly, True)
+  tmp_dialog.setFileMode(file_mode)
+  tmp_dialog.setAcceptMode(accept_mode)
+  if name_filter:
+    tmp_dialog.setNameFilter(name_filter)
+  tmp_dialog.setStyleSheet(_theme.build_file_dialog_stylesheet(palette))
+
+  tmp_button_box = tmp_dialog.findChild(QtWidgets.QDialogButtonBox)
+  if tmp_button_box is not None:
+    for tmp_button in tmp_button_box.buttons():
+      tmp_button.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+      if (
+          tmp_button_box.buttonRole(tmp_button)
+          == QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole
+      ):
+        tmp_button.setProperty("variant", "primary")
+        tmp_style = tmp_button.style()
+        if tmp_style is not None:
+          tmp_style.unpolish(tmp_button)
+          tmp_style.polish(tmp_button)
+  return tmp_dialog
+
+
+def choose_existing_directory(
+    parent: QtWidgets.QWidget | None,
+    title: str,
+    directory: str,
+    palette: _theme.ThemePalette,
+) -> str:
+  """Opens a PyMOL+-styled folder chooser dialog and returns the path.
+
+  Args:
+    parent: Parent widget owning the modal dialog.
+    title: Dialog window title.
+    directory: Initial directory path.
+    palette: Active dark or light ThemePalette.
+
+  Returns:
+    Chosen folder path string, or empty string if cancelled.
+  """
+  tmp_dialog = build_styled_file_dialog(
+      parent,
+      title,
+      directory,
+      palette,
+      file_mode=QtWidgets.QFileDialog.FileMode.Directory,
+      accept_mode=QtWidgets.QFileDialog.AcceptMode.AcceptOpen,
+  )
+  try:
+    if not tmp_dialog.exec():
+      return ""
+    tmp_selected = tmp_dialog.selectedFiles()
+    return tmp_selected[0] if tmp_selected else ""
+  finally:
+    tmp_dialog.deleteLater()
+
+
+def choose_save_file_with_ext(
+    parent: QtWidgets.QWidget | None,
+    title: str,
+    directory: str,
+    name_filter: str,
+    palette: _theme.ThemePalette,
+) -> str:
+  """Opens a PyMOL+-styled Save dialog and appends default extension.
+
+  Args:
+    parent: Parent widget owning the modal dialog.
+    title: Dialog window title.
+    directory: Initial directory path.
+    name_filter: Qt file filter string with extension glob.
+    palette: Active dark or light ThemePalette.
+
+  Returns:
+    Target file path with extension, or empty string if cancelled.
+  """
+  tmp_dialog = build_styled_file_dialog(
+      parent,
+      title,
+      directory,
+      palette,
+      file_mode=QtWidgets.QFileDialog.FileMode.AnyFile,
+      accept_mode=QtWidgets.QFileDialog.AcceptMode.AcceptSave,
+      name_filter=name_filter,
+  )
+  try:
+    if not tmp_dialog.exec():
+      return ""
+    tmp_selected = tmp_dialog.selectedFiles()
+    if not tmp_selected:
+      return ""
+    tmp_filename = tmp_selected[0]
+    if "." not in os.path.split(tmp_filename)[-1]:
+      tmp_active_filter = tmp_dialog.selectedNameFilter() or name_filter
+      tmp_match = re.search(r"\*(\.[\w\.]+)", tmp_active_filter)
+      if tmp_match is not None:
+        tmp_filename += tmp_match.group(1)
+    return tmp_filename
+  finally:
+    tmp_dialog.deleteLater()
