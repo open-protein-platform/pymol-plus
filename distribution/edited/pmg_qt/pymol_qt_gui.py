@@ -947,6 +947,11 @@ PyMOL> color ye<TAB>    (will autocomplete "yellow")
         ]
 
         msg.append('Open-Source Build')
+        # BEGIN EDITED CODE SEGMENT
+        # :author Hannah Kullik
+        import pymol3.movie
+        msg.append(pymol3.movie.CISCO_CREDIT)
+        # END EDITED CODE SEGMENT
 
         msg += [
             '',
