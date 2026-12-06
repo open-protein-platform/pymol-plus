@@ -16,6 +16,7 @@ import os
 import pathlib
 import shutil
 import ssl
+import subprocess
 import sys
 import tempfile
 import time
@@ -86,6 +87,9 @@ def check_licenses() -> None:
     for tmp_name in tmp_ffmpeg_licenses:
       tmp_text = tmp_licenses_dir / tmp_name
       assert tmp_text.is_file(), f"license file missing: {tmp_name}"
+    assert list((tmp_licenses_dir / "ffmpeg").glob("configure-*.txt")), (
+      "ffmpeg configure line missing in licenses/ffmpeg/"
+    )
   # The Windows app bundles the Microsoft C++ runtime with its license: the
   # Bazel-built app in licenses/, the cx_Freeze app in share/licenses/.
   if sys.platform == "win32":
@@ -222,8 +226,29 @@ def check_movie_export(a_tmp_dir: str) -> None:
   Args:
     a_tmp_dir: Temporary directory for test output artifacts.
   """
-  if os.environ.get("PYMOL_APP_ROOT"):
-    assert shutil.which("ffmpeg") is not None, "bundled ffmpeg missing on PATH"
+  tmp_app_root = os.environ.get("PYMOL_APP_ROOT")
+  tmp_bundled = None
+  if tmp_app_root:
+    tmp_bundled = os.environ.get("PYMOL_BUNDLED_FFMPEG")
+    assert tmp_bundled and os.path.isfile(tmp_bundled), (
+      f"PYMOL_BUNDLED_FFMPEG missing: {tmp_bundled!r}"
+    )
+    if sys.platform != "win32":
+      assert os.access(tmp_bundled, os.X_OK), (
+        f"bundled ffmpeg is not executable: {tmp_bundled}"
+      )
+    tmp_ffmpeg_dir = os.path.normcase(
+      os.path.normpath(os.path.join(tmp_app_root, "ffmpeg"))
+    )
+    tmp_path_entries = [
+      os.path.normcase(os.path.normpath(tmp_entry))
+      for tmp_entry in os.environ.get("PATH", "").split(os.pathsep)
+      if tmp_entry
+    ]
+    assert tmp_ffmpeg_dir in tmp_path_entries, (
+      f"{tmp_ffmpeg_dir!r} missing from PATH"
+    )
+    assert shutil.which("ffmpeg", path=os.path.dirname(tmp_bundled)) is not None
   if not pymol.invocation.options.no_gui:
     return
   cmd.mset("1 x2")
@@ -234,17 +259,66 @@ def check_movie_export(a_tmp_dir: str) -> None:
   assert os.path.isfile(tmp_webm) and os.path.getsize(tmp_webm) > 200, (
     f"WebM smoke export failed: {tmp_webm}"
   )
+  tmp_pymol3_movie = importlib.import_module("pymol3.movie")
+  if tmp_bundled:
+    tmp_png_dir = os.path.join(a_tmp_dir, "bundled_frames")
+    os.makedirs(tmp_png_dir, exist_ok=True)
+    cmd.png(
+      os.path.join(tmp_png_dir, "mov0001.png"), width=64, height=64, ray=1
+    )
+    cmd.png(
+      os.path.join(tmp_png_dir, "mov0002.png"), width=64, height=64, ray=1
+    )
+    tmp_bundled_webm = os.path.join(a_tmp_dir, "bundled_smoke.webm")
+    tmp_command, _ = tmp_pymol3_movie.build_ffmpeg_args(
+      tmp_bundled,
+      os.path.join(tmp_png_dir, "mov%04d.png"),
+      tmp_bundled_webm,
+      10.0,
+      80,
+    )
+    tmp_result = subprocess.run(
+      tmp_command, capture_output=True, text=True, check=False, timeout=60
+    )
+    assert tmp_result.returncode == 0, (
+      f"bundled WebM failed: {tmp_result.stderr}"
+    )
+    assert os.path.getsize(tmp_bundled_webm) > 200
   if sys.platform in ("darwin", "win32"):
     tmp_pymol_movie = importlib.import_module("pymol.movie")
-    tmp_pymol3_movie = importlib.import_module("pymol3.movie")
-
-    if (
-      tmp_pymol3_movie.select_h264_encoder(
-        tmp_pymol_movie.find_exe("ffmpeg"),
-        tmp_pymol3_movie.bundled_ffmpeg_path(),
+    tmp_selection = tmp_pymol3_movie.select_h264_encoder(
+      tmp_pymol_movie.find_exe("ffmpeg"), tmp_pymol3_movie.bundled_ffmpeg_path()
+    )
+    if sys.platform == "darwin":
+      assert tmp_selection is not None, (
+        "macOS VideoToolbox H.264 encoder unavailable"
       )
-      is not None
-    ):
+    if tmp_bundled and sys.platform == "darwin":
+      tmp_bundled_selection = tmp_pymol3_movie.select_h264_encoder(
+        None, tmp_bundled
+      )
+      assert tmp_bundled_selection is not None
+      tmp_bundled_mp4 = os.path.join(a_tmp_dir, "bundled_smoke.mp4")
+      tmp_mp4_command, _ = tmp_pymol3_movie.build_ffmpeg_args(
+        tmp_bundled,
+        os.path.join(a_tmp_dir, "bundled_frames", "mov%04d.png"),
+        tmp_bundled_mp4,
+        10.0,
+        80,
+        h264=tmp_bundled_selection,
+      )
+      tmp_mp4_result = subprocess.run(
+        tmp_mp4_command,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+      )
+      assert tmp_mp4_result.returncode == 0, (
+        f"bundled MP4 failed: {tmp_mp4_result.stderr}"
+      )
+      assert os.path.getsize(tmp_bundled_mp4) > 200
+    if tmp_selection is not None:
       tmp_mp4 = os.path.join(a_tmp_dir, "smoke.mp4")
       cmd.movie.produce(
         tmp_mp4, mode="ray", width=160, height=120, encoder="ffmpeg", quiet=1

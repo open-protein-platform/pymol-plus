@@ -324,7 +324,7 @@ def _check_platform_binary(
   return tmp_errors
 
 
-def _env_without_openh264(env: dict[str, str] | None = None) -> dict[str, str]:
+def env_without_openh264(env: dict[str, str] | None = None) -> dict[str, str]:
   """Returns an environment copy without PYMOL_OPENH264_PATH.
 
   Args:
@@ -341,7 +341,7 @@ def _env_without_openh264(env: dict[str, str] | None = None) -> dict[str, str]:
   }
 
 
-def _write_test_png(
+def write_test_png(
   path: pathlib.Path, width: int = 64, height: int = 64
 ) -> None:
   """Writes a small valid RGB PNG image without external dependencies.
@@ -379,7 +379,7 @@ def _write_test_png(
   )
 
 
-def _run_ffmpeg(
+def run_ffmpeg(
   ffmpeg_path: pathlib.Path,
   args: Sequence[str],
   env: dict[str, str] | None = None,
@@ -405,7 +405,7 @@ def _run_ffmpeg(
   )
 
 
-def _smoke_jobs(
+def smoke_jobs(
   input_pattern: str, out_dir: pathlib.Path, platform: str
 ) -> list[tuple[str, list[str]]]:
   """Builds smoke-encode commands for a target platform.
@@ -467,7 +467,7 @@ def verify_binary(ffmpeg_path: pathlib.Path, platform: str) -> list[str]:
   tmp_errors: list[str] = []
   tmp_outputs: dict[str, str] = {}
   for tmp_flag in ("-L", "-buildconf", "-encoders", "-muxers"):
-    tmp_result = _run_ffmpeg(ffmpeg_path, [tmp_flag])
+    tmp_result = run_ffmpeg(ffmpeg_path, [tmp_flag])
     if tmp_result.returncode != 0:
       tmp_errors.append(
         f"ffmpeg {tmp_flag} failed: {tmp_result.stderr.strip()}"
@@ -481,14 +481,14 @@ def verify_binary(ffmpeg_path: pathlib.Path, platform: str) -> list[str]:
   tmp_errors.extend(check_muxers(tmp_outputs["-muxers"]))
   tmp_errors.extend(_check_platform_binary(ffmpeg_path, platform))
 
-  tmp_clean_env = _env_without_openh264()
+  tmp_clean_env = env_without_openh264()
   with tempfile.TemporaryDirectory() as tmp_dir_str:
     tmp_dir = pathlib.Path(tmp_dir_str)
     for tmp_index in (1, 2):
-      _write_test_png(tmp_dir / f"mov{tmp_index:04d}.png")
+      write_test_png(tmp_dir / f"mov{tmp_index:04d}.png")
     tmp_in = str(tmp_dir / "mov%04d.png")
-    for tmp_label, tmp_command_args in _smoke_jobs(tmp_in, tmp_dir, platform):
-      tmp_result = _run_ffmpeg(ffmpeg_path, tmp_command_args, env=tmp_clean_env)
+    for tmp_label, tmp_command_args in smoke_jobs(tmp_in, tmp_dir, platform):
+      tmp_result = run_ffmpeg(ffmpeg_path, tmp_command_args, env=tmp_clean_env)
       tmp_out = pathlib.Path(tmp_command_args[-1])
       if (
         tmp_result.returncode != 0
@@ -501,7 +501,7 @@ def verify_binary(ffmpeg_path: pathlib.Path, platform: str) -> list[str]:
         )
 
     if platform in ("linux-x86_64", "windows-x86_64"):
-      tmp_stub_res = _run_ffmpeg(
+      tmp_stub_res = run_ffmpeg(
         ffmpeg_path,
         [
           "-y", "-f", "image2", "-framerate", "10", "-i", tmp_in,

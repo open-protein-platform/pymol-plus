@@ -66,7 +66,7 @@ jobs:
       - name: Check whether the app has to be built
         id: filter
         env:
-          NOT_APP: '^(README\.md|AGENTS\.md|distribution/README\.md|distribution/ffmpeg/.*|\.mailmap|(docs|tests|testing|\.opp|\.codegraph)/.*|\.github/(ISSUE_TEMPLATE/.*|dependabot\.yml|release\.yml|workflows/(wheels|bazel|docs|ffmpeg)\.yaml))$'
+          NOT_APP: '^(README\.md|AGENTS\.md|distribution/README\.md|distribution/ffmpeg/(README\.md|versions\.env|build_ffmpeg\.sh|openh264_.*|fake_openh264\.c|workflow_test\.py|verify_ffmpeg_test\.py)|\.mailmap|(docs|tests|testing|\.opp|\.codegraph)/.*|\.github/(ISSUE_TEMPLATE/.*|dependabot\.yml|release\.yml|workflows/(wheels|bazel|docs|ffmpeg)\.yaml))$'
         run: |
           BUILD=true
           # The checked-out merge commit's first parent is the base branch

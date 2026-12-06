@@ -258,7 +258,7 @@ class VerifyFfmpegTest(unittest.TestCase):
 
   def test_smoke_jobs_exercise_gif_and_strip_openh264_env(self) -> None:
     """Smoke jobs include paletteuse GIF and strip PYMOL_OPENH264_PATH."""
-    tmp_jobs = verify_ffmpeg._smoke_jobs(
+    tmp_jobs = verify_ffmpeg.smoke_jobs(
       "mov%04d.png", pathlib.Path("/tmp"), "linux-x86_64"
     )
     tmp_labels = {
@@ -268,7 +268,7 @@ class VerifyFfmpegTest(unittest.TestCase):
     self.assertIn("gif", tmp_labels)
     self.assertIn("paletteuse", " ".join(tmp_labels["gif"]))
     self.assertTrue(tmp_labels["gif"][-1].endswith("out.gif"))
-    tmp_env = verify_ffmpeg._env_without_openh264(
+    tmp_env = verify_ffmpeg.env_without_openh264(
       {"PYMOL_OPENH264_PATH": "/tmp/lib.so", "PATH": "/usr/bin"}
     )
     self.assertNotIn("PYMOL_OPENH264_PATH", tmp_env)

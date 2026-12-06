@@ -192,6 +192,33 @@ class BundledFfmpegPathTest(unittest.TestCase):
       self.assertEqual(os.environ["PATH"], "/usr/bin")
       self.assertNotIn(_WRAPPER.BUNDLED_FFMPEG_VARIABLE, os.environ)
 
+  def test_unset_or_empty_path_and_trailing_slash_dedupe(self) -> None:
+    """Empty/unset PATH gets no leading separator and trailing slash dedupes."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      tmp_root = pathlib.Path(tmp_dir)
+      tmp_binary = self._create_bundled_binary(tmp_root)
+      os.environ["PYMOL_APP_ROOT"] = str(tmp_root)
+
+      os.environ.pop("PATH", None)
+      _WRAPPER._add_bundled_ffmpeg_to_path()
+      self.assertEqual(os.environ["PATH"], str(tmp_binary.parent))
+
+      os.environ["PATH"] = ""
+      _WRAPPER._add_bundled_ffmpeg_to_path()
+      self.assertEqual(os.environ["PATH"], str(tmp_binary.parent))
+
+      os.environ["PATH"] = str(tmp_binary.parent) + os.sep
+      _WRAPPER._add_bundled_ffmpeg_to_path()
+      self.assertEqual(os.environ["PATH"], str(tmp_binary.parent) + os.sep)
+
+  def test_bundled_ffmpeg_variable_matches_pymol3_movie(self) -> None:
+    """startup_wrapper and pymol3.movie share the exact bundled env var name."""
+    from pymol3 import movie
+
+    self.assertEqual(
+      _WRAPPER.BUNDLED_FFMPEG_VARIABLE, movie.BUNDLED_FFMPEG_ENV_VAR
+    )
+
 
 if __name__ == "__main__":
   sys.exit(unittest.main())
