@@ -6,7 +6,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=/dev/null
-source "${SCRIPT_DIR}/versions.env"
+source <(tr -d '\r' < "${SCRIPT_DIR}/versions.env")
 
 usage() {
   cat <<'EOF'

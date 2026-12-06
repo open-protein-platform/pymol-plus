@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Tests for build_ffmpeg.sh configure flags and verify_ffmpeg.py checks."""
 
+import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -36,6 +38,37 @@ _CLEAN_BUILDCONF = (
   "    --disable-autodetect\n"
 )
 """Sample output of `ffmpeg -buildconf` for a clean LGPL build."""
+
+
+def _find_bash() -> str | None:
+  """Finds a usable bash executable on POSIX or Windows hosts.
+
+  On Windows, skips ``System32\\bash.exe`` (WSL launcher) and checks
+  ``BAZEL_SH``, PATH, and standard Git Bash install locations.
+
+  Returns:
+    Path or command name for bash, or None if unavailable on Windows.
+  """
+  if sys.platform != "win32":
+    return "bash"
+  tmp_bazel_sh = os.environ.get("BAZEL_SH")
+  if tmp_bazel_sh and pathlib.Path(tmp_bazel_sh).is_file():
+    return tmp_bazel_sh
+  tmp_path = os.pathsep.join(
+    tmp_entry
+    for tmp_entry in os.environ.get("PATH", "").split(os.pathsep)
+    if r"\windows\system32" not in tmp_entry.lower()
+  )
+  tmp_found = shutil.which("bash", path=tmp_path)
+  if tmp_found:
+    return tmp_found
+  for tmp_candidate in (
+    r"C:\Program Files\Git\bin\bash.exe",
+    r"C:\Program Files\Git\usr\bin\bash.exe",
+  ):
+    if pathlib.Path(tmp_candidate).is_file():
+      return tmp_candidate
+  return None
 
 
 def _encoders_listing(h264_encoders: tuple[str, ...]) -> str:
@@ -173,38 +206,40 @@ class VerifyFfmpegTest(unittest.TestCase):
       verify_ffmpeg.check_muxers(tmp_muxers.replace("  E mpeg ", "  E avi "))
     )
 
+  def _run_build_script(self, *args: str) -> subprocess.CompletedProcess[str]:
+    """Runs build_ffmpeg.sh through a POSIX-capable bash executable.
+
+    Args:
+      *args: Arguments passed after the script path.
+
+    Returns:
+      Completed process output.
+    """
+    tmp_bash = _find_bash()
+    if tmp_bash is None:
+      self.skipTest("bash not available on Windows host")
+    return subprocess.run(
+      [tmp_bash, _BUILD_SCRIPT.as_posix(), *args],
+      capture_output=True,
+      encoding="utf-8",
+      check=False,
+      timeout=30,
+    )
+
   def test_detect_platform_and_cli_defaults(self) -> None:
     """detect_platform and build_ffmpeg.sh --help / defaults work cleanly."""
     self.assertIn(
       verify_ffmpeg.detect_platform(), verify_ffmpeg.REQUIRED_ENCODERS
     )
-    tmp_help = subprocess.run(
-      ["bash", str(_BUILD_SCRIPT), "--help"],
-      capture_output=True,
-      encoding="utf-8",
-      check=False,
-      timeout=30,
-    )
+    tmp_help = self._run_build_script("--help")
     self.assertEqual(tmp_help.returncode, 0)
     self.assertIn("Usage: build_ffmpeg.sh", tmp_help.stdout)
 
-    tmp_missing_val = subprocess.run(
-      ["bash", str(_BUILD_SCRIPT), "--platform"],
-      capture_output=True,
-      encoding="utf-8",
-      check=False,
-      timeout=30,
-    )
+    tmp_missing_val = self._run_build_script("--platform")
     self.assertEqual(tmp_missing_val.returncode, 2)
     self.assertIn("requires a value", tmp_missing_val.stderr)
 
-    tmp_auto_flags = subprocess.run(
-      ["bash", str(_BUILD_SCRIPT), "--print-configure-flags"],
-      capture_output=True,
-      encoding="utf-8",
-      check=False,
-      timeout=30,
-    )
+    tmp_auto_flags = self._run_build_script("--print-configure-flags")
     self.assertEqual(tmp_auto_flags.returncode, 0, tmp_auto_flags.stderr)
     self.assertIn("--disable-gpl", tmp_auto_flags.stdout.splitlines())
 
@@ -243,19 +278,10 @@ class VerifyFfmpegTest(unittest.TestCase):
     """build_ffmpeg.sh emits valid minimal LGPL configure flags per platform."""
     for tmp_platform in _PLATFORMS:
       with self.subTest(platform=tmp_platform):
-        tmp_result = subprocess.run(
-          [
-            "bash",
-            str(_BUILD_SCRIPT),
-            "--print-configure-flags",
-            "--platform",
-            tmp_platform,
-          ],
-          capture_output=True,
-          encoding="utf-8",
-          check=True,
-          timeout=30,
+        tmp_result = self._run_build_script(
+          "--print-configure-flags", "--platform", tmp_platform
         )
+        self.assertEqual(tmp_result.returncode, 0, tmp_result.stderr)
         tmp_flags = tmp_result.stdout.splitlines()
         self.assertIn("--disable-gpl", tmp_flags)
         self.assertIn("--disable-nonfree", tmp_flags)

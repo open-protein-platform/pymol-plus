@@ -198,6 +198,7 @@ jobs:
             make
             diffutils
             curl
+            xz
             zip
 
       - name: Build LGPL FFmpeg (windows-x86_64)

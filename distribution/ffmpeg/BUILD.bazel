@@ -26,7 +26,7 @@ cc_library(
 
 # Test stand-in for Cisco's OpenH264 shared library.
 cc_binary(
-    name = "fake_openh264",
+    name = "fake_openh264.so",
     testonly = True,
     srcs = ["fake_openh264.c"],
     linkshared = True,
@@ -34,7 +34,7 @@ cc_binary(
 
 # Test stand-in missing WelsCreateSVCEncoder.
 cc_binary(
-    name = "fake_incomplete_openh264",
+    name = "fake_incomplete_openh264.so",
     testonly = True,
     srcs = ["fake_openh264.c"],
     linkshared = True,
@@ -55,19 +55,18 @@ py_test(
     srcs = ["openh264_loader_test.py"],
     args = [
         "$(rootpath :openh264_probe)",
-        "$(rootpath :fake_openh264)",
-        "$(rootpath :fake_incomplete_openh264)",
+        "$(rootpath :fake_openh264.so)",
+        "$(rootpath :fake_incomplete_openh264.so)",
     ],
     data = [
-        ":fake_incomplete_openh264",
-        ":fake_openh264",
+        ":fake_incomplete_openh264.so",
+        ":fake_openh264.so",
         ":openh264_probe",
     ],
     legacy_create_init = False,
     python_version = "3.13",
     deps = select({
         "@platforms//os:linux": ["//distribution/linux:elf"],
-        "@platforms//os:macos": ["//distribution/macos:macho"],
         "@platforms//os:windows": ["//distribution/windows:pe_imports"],
         "//conditions:default": [],
     }),
