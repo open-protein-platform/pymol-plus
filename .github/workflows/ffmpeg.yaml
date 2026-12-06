@@ -108,12 +108,12 @@ jobs:
           --platform linux-x86_64
           --build-number "${{ needs.metadata.outputs.build_number }}"
           --work-dir "${RUNNER_TEMP}/work"
-          --out-dir "${RUNNER_TEMP}/out"
+          --out-dir ffmpeg-out
 
       - name: Verify binary, ELF imports, and glibc <= 2.28
         run: >-
           /opt/python/cp313-cp313/bin/python3 distribution/ffmpeg/verify_ffmpeg.py
-          --ffmpeg "${RUNNER_TEMP}/out/stage-linux-x86_64/ffmpeg"
+          --ffmpeg ffmpeg-out/stage-linux-x86_64/ffmpeg
           --platform linux-x86_64
 
       - name: Upload Linux FFmpeg assets
@@ -121,8 +121,8 @@ jobs:
         with:
           name: ffmpeg-linux-x86_64
           path: |
-            ${{ runner.temp }}/out/*.tar.gz
-            ${{ runner.temp }}/out/configure-linux-x86_64.txt
+            ffmpeg-out/*.tar.gz
+            ffmpeg-out/configure-linux-x86_64.txt
           compression-level: 0
 
   build-macos:
@@ -196,6 +196,7 @@ jobs:
             mingw-w64-x86_64-pkgconf
             mingw-w64-x86_64-zlib
             make
+            perl
             diffutils
             curl
             xz
@@ -301,6 +302,8 @@ jobs:
           TAG: ${{ needs.metadata.outputs.tag }}
           BUILD_NUMBER: ${{ needs.metadata.outputs.build_number }}
         run: |
+          find release-files -mindepth 2 -type f -exec mv -f -t release-files {} +
+          find release-files -mindepth 1 -type d -empty -delete
           (cd release-files && sha256sum -- * > SHA256SUMS.txt)
           {
             echo "## FFmpeg ${FFMPEG_VERSION} (\`${TAG}\`)"
