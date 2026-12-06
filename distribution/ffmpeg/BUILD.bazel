@@ -6,6 +6,7 @@ load("@rules_python//python:defs.bzl", "py_library", "py_test")
 exports_files([
     "build_ffmpeg.sh",
     "openh264_loader.c",
+    "versions.env",
 ])
 
 # Statically linked into FFmpeg on Linux and Windows so libopenh264 is loaded
@@ -83,7 +84,10 @@ py_test(
     size = "small",
     srcs = ["verify_ffmpeg_test.py"],
     args = ["$(rootpath :build_ffmpeg.sh)"],
-    data = [":build_ffmpeg.sh"],
+    data = [
+        ":build_ffmpeg.sh",
+        ":versions.env",
+    ],
     legacy_create_init = False,
     python_version = "3.13",
     deps = [":verify_ffmpeg_lib"],
@@ -96,9 +100,11 @@ py_test(
     args = [
         "$(rootpath //:.github/workflows/ffmpeg.yaml)",
         "$(rootpath :build_ffmpeg.sh)",
+        "$(rootpath :versions.env)",
     ],
     data = [
         ":build_ffmpeg.sh",
+        ":versions.env",
         "//:.github/workflows/ffmpeg.yaml",
     ],
     legacy_create_init = False,

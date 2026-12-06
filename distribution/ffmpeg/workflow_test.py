@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Tests invariants of .github/workflows/ffmpeg.yaml against build_ffmpeg.sh."""
+"""Tests invariants of .github/workflows/ffmpeg.yaml and versions.env."""
 
 import pathlib
-import re
 import sys
 import unittest
 
@@ -13,6 +12,9 @@ _WORKFLOW = pathlib.Path(sys.argv[1]).resolve()
 _BUILD_SCRIPT = pathlib.Path(sys.argv[2]).resolve()
 """Path to distribution/ffmpeg/build_ffmpeg.sh."""
 
+_VERSIONS_ENV = pathlib.Path(sys.argv[3]).resolve()
+"""Path to distribution/ffmpeg/versions.env."""
+
 _PINNED_VARS = (
   "FFMPEG_VERSION",
   "FFMPEG_SHA256",
@@ -21,48 +23,25 @@ _PINNED_VARS = (
   "OPENH264_VERSION",
   "OPENH264_SHA256",
 )
-"""Pinned version and checksum variable names shared by script and workflow."""
+"""Pinned version and checksum variable names in versions.env."""
 
 
-def _extract_script_defaults(script_text: str) -> dict[str, str]:
-  """Extracts `${VAR:-default}` values from build_ffmpeg.sh.
-
-  Args:
-    script_text: Contents of build_ffmpeg.sh.
-
-  Returns:
-    Mapping of variable name to its default value.
-  """
-  tmp_values: dict[str, str] = {}
-  for tmp_name in _PINNED_VARS:
-    tmp_match = re.search(
-      rf'^{tmp_name}="\$\{{{tmp_name}:-([^}}]+)\}}"',
-      script_text,
-      re.MULTILINE,
-    )
-    if tmp_match is not None:
-      tmp_values[tmp_name] = tmp_match.group(1)
-  return tmp_values
-
-
-def _extract_workflow_env(workflow_text: str) -> dict[str, str]:
-  """Extracts workflow-level env pins from ffmpeg.yaml.
+def _parse_versions_env(env_text: str) -> dict[str, str]:
+  """Parses KEY=VALUE lines from distribution/ffmpeg/versions.env.
 
   Args:
-    workflow_text: Contents of .github/workflows/ffmpeg.yaml.
+    env_text: Contents of versions.env.
 
   Returns:
-    Mapping of variable name to pinned string value.
+    Mapping of pinned variable names to values.
   """
   tmp_values: dict[str, str] = {}
-  for tmp_name in _PINNED_VARS:
-    tmp_match = re.search(
-      rf'^\s+{tmp_name}:\s+"([^"]+)"',
-      workflow_text,
-      re.MULTILINE,
-    )
-    if tmp_match is not None:
-      tmp_values[tmp_name] = tmp_match.group(1)
+  for tmp_line in env_text.splitlines():
+    tmp_stripped = tmp_line.strip()
+    if not tmp_stripped or tmp_stripped.startswith("#"):
+      continue
+    tmp_key, tmp_value = tmp_stripped.split("=", 1)
+    tmp_values[tmp_key] = tmp_value
   return tmp_values
 
 
@@ -70,9 +49,10 @@ class WorkflowTest(unittest.TestCase):
   """Verifies triggers, pins, platforms, and release safety of ffmpeg.yaml."""
 
   def setUp(self) -> None:
-    """Loads workflow and build script text."""
+    """Loads workflow, build script, and versions.env text."""
     self.workflow_text = _WORKFLOW.read_text(encoding="utf-8")
     self.script_text = _BUILD_SCRIPT.read_text(encoding="utf-8")
+    self.versions_text = _VERSIONS_ENV.read_text(encoding="utf-8")
 
   def test_triggers_exclude_pull_request(self) -> None:
     """ffmpeg.yaml triggers only on workflow_dispatch and ffmpeg-* tags."""
@@ -80,12 +60,17 @@ class WorkflowTest(unittest.TestCase):
     self.assertIn("workflow_dispatch:", self.workflow_text)
     self.assertIn("ffmpeg-*", self.workflow_text)
 
-  def test_pinned_versions_and_checksums_match_build_script(self) -> None:
-    """Workflow env pins match build_ffmpeg.sh defaults verbatim."""
-    tmp_script_pins = _extract_script_defaults(self.script_text)
-    tmp_workflow_pins = _extract_workflow_env(self.workflow_text)
-    self.assertEqual(set(tmp_script_pins.keys()), set(_PINNED_VARS))
-    self.assertEqual(tmp_workflow_pins, tmp_script_pins)
+  def test_versions_env_is_single_source_of_truth(self) -> None:
+    """versions.env holds all pins; workflow and script source it cleanly."""
+    tmp_pins = _parse_versions_env(self.versions_text)
+    self.assertEqual(set(tmp_pins.keys()), set(_PINNED_VARS))
+    for tmp_key, tmp_value in tmp_pins.items():
+      if tmp_key.endswith("_SHA256"):
+        self.assertRegex(tmp_value, r"^[0-9a-f]{64}$")
+        self.assertNotIn(tmp_value, self.workflow_text)
+        self.assertNotIn(tmp_value, self.script_text)
+    self.assertIn("distribution/ffmpeg/versions.env", self.workflow_text)
+    self.assertIn("versions.env", self.script_text)
 
   def test_all_four_platforms_and_sources_present(self) -> None:
     """Workflow builds all four platforms, runs verify_ffmpeg, and packs src."""
@@ -97,6 +82,7 @@ class WorkflowTest(unittest.TestCase):
       "verify_ffmpeg.py",
       "sources:",
       "SHA256SUMS.txt",
+      "GITHUB_STEP_SUMMARY",
     ):
       with self.subTest(token=tmp_token):
         self.assertIn(tmp_token, self.workflow_text)

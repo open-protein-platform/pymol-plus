@@ -32,26 +32,31 @@ on:
 permissions:
   contents: read
 
-env:
-  FFMPEG_VERSION: "7.1.3"
-  FFMPEG_SHA256: "f0bf043299db9e3caacb435a712fc541fbb07df613c4b893e8b77e67baf3adbe"
-  LIBVPX_VERSION: "1.15.2"
-  LIBVPX_SHA256: "d6116cedce51f7947d5bf8d041180d44eaea26c7cb17995be7035b12a1683c87"
-  OPENH264_VERSION: "2.6.0"
-  OPENH264_SHA256: "558544ad358283a7ab2930d69a9ceddf913f4a51ee9bf1bfb9e377322af81a69"
-
 jobs:
   metadata:
     runs-on: ubuntu-latest
     outputs:
       build_number: ${{ steps.resolve.outputs.build_number }}
       tag: ${{ steps.resolve.outputs.tag }}
+      ffmpeg_version: ${{ steps.resolve.outputs.ffmpeg_version }}
+      ffmpeg_sha256: ${{ steps.resolve.outputs.ffmpeg_sha256 }}
+      libvpx_version: ${{ steps.resolve.outputs.libvpx_version }}
+      libvpx_sha256: ${{ steps.resolve.outputs.libvpx_sha256 }}
+      openh264_version: ${{ steps.resolve.outputs.openh264_version }}
+      openh264_sha256: ${{ steps.resolve.outputs.openh264_sha256 }}
     steps:
-      - name: Resolve release tag and build number
+      - name: Checkout versions.env
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: distribution/ffmpeg/versions.env
+
+      - name: Resolve release tag, build number, and pinned versions
         id: resolve
         env:
           INPUT_BUILD_NUMBER: ${{ inputs.build_number }}
         run: |
+          # shellcheck source=/dev/null
+          source distribution/ffmpeg/versions.env
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
             BUILD_NUMBER="$INPUT_BUILD_NUMBER"
             if ! [[ "$BUILD_NUMBER" =~ ^[0-9]+$ ]]; then
@@ -72,8 +77,16 @@ jobs:
               exit 1
             fi
           fi
-          echo "build_number=${BUILD_NUMBER}" >> "$GITHUB_OUTPUT"
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          {
+            echo "build_number=${BUILD_NUMBER}"
+            echo "tag=${TAG}"
+            echo "ffmpeg_version=${FFMPEG_VERSION}"
+            echo "ffmpeg_sha256=${FFMPEG_SHA256}"
+            echo "libvpx_version=${LIBVPX_VERSION}"
+            echo "libvpx_sha256=${LIBVPX_SHA256}"
+            echo "openh264_version=${OPENH264_VERSION}"
+            echo "openh264_sha256=${OPENH264_SHA256}"
+          } >> "$GITHUB_OUTPUT"
 
   build-linux:
     needs: metadata
@@ -218,6 +231,13 @@ jobs:
   sources:
     needs: metadata
     runs-on: ubuntu-latest
+    env:
+      FFMPEG_VERSION: ${{ needs.metadata.outputs.ffmpeg_version }}
+      FFMPEG_SHA256: ${{ needs.metadata.outputs.ffmpeg_sha256 }}
+      LIBVPX_VERSION: ${{ needs.metadata.outputs.libvpx_version }}
+      LIBVPX_SHA256: ${{ needs.metadata.outputs.libvpx_sha256 }}
+      OPENH264_VERSION: ${{ needs.metadata.outputs.openh264_version }}
+      OPENH264_SHA256: ${{ needs.metadata.outputs.openh264_sha256 }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -246,6 +266,7 @@ jobs:
             "${SRC_OUT}/openh264-${OPENH264_VERSION}.tar.gz" \
             "$OPENH264_SHA256"
           tar -czf "${SRC_OUT}/ffmpeg-${FFMPEG_VERSION}-${{ needs.metadata.outputs.build_number }}-build-scripts.tar.gz" \
+            distribution/ffmpeg/versions.env \
             distribution/ffmpeg/build_ffmpeg.sh \
             distribution/ffmpeg/openh264_loader.c \
             distribution/ffmpeg/verify_ffmpeg.py \
@@ -271,15 +292,33 @@ jobs:
           path: release-files
           merge-multiple: true
 
-      - name: Compute SHA-256 checksums
+      - name: Compute SHA-256 checksums and release summary
+        env:
+          FFMPEG_VERSION: ${{ needs.metadata.outputs.ffmpeg_version }}
+          LIBVPX_VERSION: ${{ needs.metadata.outputs.libvpx_version }}
+          OPENH264_VERSION: ${{ needs.metadata.outputs.openh264_version }}
+          TAG: ${{ needs.metadata.outputs.tag }}
         run: |
           (cd release-files && sha256sum -- * > SHA256SUMS.txt)
-          cat release-files/SHA256SUMS.txt
+          {
+            echo "## FFmpeg ${FFMPEG_VERSION} (\`${TAG}\`)"
+            echo ""
+            echo "LGPL build of FFmpeg ${FFMPEG_VERSION} with libvpx ${LIBVPX_VERSION} and OpenH264 ${OPENH264_VERSION} loader stub."
+            echo "Publish as a **pre-release (not marked latest)** so \`docs.yaml\` skips it."
+            echo ""
+            echo "| Asset | SHA-256 | URL |"
+            echo "|---|---|---|"
+            while read -r sha name; do
+              echo "| \`${name}\` | \`${sha}\` | https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${name} |"
+            done < release-files/SHA256SUMS.txt
+          } > release-notes.md
+          cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Create or update draft pre-release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          FFMPEG_VERSION: ${{ needs.metadata.outputs.ffmpeg_version }}
           TAG: ${{ needs.metadata.outputs.tag }}
           BUILD_NUMBER: ${{ needs.metadata.outputs.build_number }}
         run: |
@@ -289,9 +328,10 @@ jobs:
             gh release create "$TAG" release-files/* \
               --draft --prerelease --target "$GITHUB_SHA" \
               --title "FFmpeg ${FFMPEG_VERSION} (build ${BUILD_NUMBER})" \
-              --notes "LGPL build of FFmpeg ${FFMPEG_VERSION} (with libvpx ${LIBVPX_VERSION} and OpenH264 ${OPENH264_VERSION} loader stub) for PyMOL-Open-Source. Publish as a pre-release so the website workflow skips it."
+              --notes-file release-notes.md
           elif [ "$IS_DRAFT" = "true" ]; then
             gh release upload "$TAG" release-files/* --clobber
+            gh release edit "$TAG" --notes-file release-notes.md
           else
             echo "Release ${TAG} is already published; its assets cannot be overwritten." >&2
             exit 1

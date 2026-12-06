@@ -1,17 +1,69 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: BSD-3-Clause
-# Builds minimal LGPL FFmpeg 7.1.3 with libvpx 1.15.2 and (on Linux and
-# Windows) the OpenH264 dynamic loader stub pinned to Cisco OpenH264 2.6.0.
+# Builds minimal LGPL FFmpeg with libvpx and (on Linux and Windows) the
+# OpenH264 dynamic loader stub. Versions and checksums live in versions.env.
 set -euo pipefail
 
-FFMPEG_VERSION="${FFMPEG_VERSION:-7.1.3}"
-FFMPEG_SHA256="${FFMPEG_SHA256:-f0bf043299db9e3caacb435a712fc541fbb07df613c4b893e8b77e67baf3adbe}"
-LIBVPX_VERSION="${LIBVPX_VERSION:-1.15.2}"
-LIBVPX_SHA256="${LIBVPX_SHA256:-d6116cedce51f7947d5bf8d041180d44eaea26c7cb17995be7035b12a1683c87}"
-OPENH264_VERSION="${OPENH264_VERSION:-2.6.0}"
-OPENH264_SHA256="${OPENH264_SHA256:-558544ad358283a7ab2930d69a9ceddf913f4a51ee9bf1bfb9e377322af81a69}"
-
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=/dev/null
+source "${SCRIPT_DIR}/versions.env"
+
+usage() {
+  cat <<'EOF'
+Usage: build_ffmpeg.sh [OPTIONS]
+
+Build minimal LGPL FFmpeg with static libvpx and the OpenH264 loader stub.
+
+Options:
+  --platform <name>       Target platform: linux-x86_64, macos-arm64,
+                          macos-x86_64, or windows-x86_64 (default: host)
+  --build-number <n>      Build suffix for release archives (default: 1)
+  --work-dir <dir>        Scratch directory for downloads/builds (default: temp)
+  --out-dir <dir>         Output directory for archives (default: ./ffmpeg-out-<platform>)
+  --print-configure-flags Print FFmpeg ./configure flags and exit
+  -h, --help              Show this help and exit
+EOF
+}
+
+detect_platform() {
+  local sys=""
+  local arch=""
+  sys="$(uname -s)"
+  arch="$(uname -m)"
+  case "$sys" in
+    Linux)
+      if [ "$arch" = "x86_64" ]; then
+        echo "linux-x86_64"
+        return 0
+      fi
+      ;;
+    Darwin)
+      if [ "$arch" = "arm64" ]; then
+        echo "macos-arm64"
+        return 0
+      elif [ "$arch" = "x86_64" ]; then
+        echo "macos-x86_64"
+        return 0
+      fi
+      ;;
+    MINGW*|MSYS*|CYGWIN*)
+      if [ "$arch" = "x86_64" ]; then
+        echo "windows-x86_64"
+        return 0
+      fi
+      ;;
+  esac
+  echo "Unsupported host platform: ${sys} (${arch}); pass --platform explicitly" >&2
+  return 2
+}
+
+require_arg() {
+  if [ "$#" -lt 2 ] || [ -z "${2:-}" ]; then
+    echo "Option ${1} requires a value" >&2
+    exit 2
+  fi
+}
+
 PLATFORM=""
 BUILD_NUMBER="1"
 WORK_DIR=""
@@ -21,31 +73,44 @@ PRINT_FLAGS=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --platform)
-      PLATFORM="${2:-}"
+      require_arg "$@"
+      PLATFORM="$2"
       shift 2
       ;;
     --build-number)
-      BUILD_NUMBER="${2:-}"
+      require_arg "$@"
+      BUILD_NUMBER="$2"
       shift 2
       ;;
     --work-dir)
-      WORK_DIR="${2:-}"
+      require_arg "$@"
+      WORK_DIR="$2"
       shift 2
       ;;
     --out-dir)
-      OUT_DIR="${2:-}"
+      require_arg "$@"
+      OUT_DIR="$2"
       shift 2
       ;;
     --print-configure-flags)
       PRINT_FLAGS=1
       shift
       ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
     *)
       echo "Unknown argument: $1" >&2
+      usage >&2
       exit 2
       ;;
   esac
 done
+
+if [ -z "$PLATFORM" ]; then
+  PLATFORM="$(detect_platform)"
+fi
 
 case "$PLATFORM" in
   linux-x86_64|macos-arm64|macos-x86_64|windows-x86_64) ;;
@@ -118,9 +183,11 @@ if [ "$PRINT_FLAGS" -eq 1 ]; then
   exit 0
 fi
 
-if [ -z "$WORK_DIR" ] || [ -z "$OUT_DIR" ]; then
-  echo "Expected --work-dir and --out-dir" >&2
-  exit 2
+if [ -z "$WORK_DIR" ]; then
+  WORK_DIR="${TMPDIR:-/tmp}/pymol-ffmpeg-work-${PLATFORM}"
+fi
+if [ -z "$OUT_DIR" ]; then
+  OUT_DIR="${PWD}/ffmpeg-out-${PLATFORM}"
 fi
 
 cpu_count() {
@@ -281,8 +348,12 @@ CONFIGURE_TXT="${OUT_DIR}/configure-${PLATFORM}.txt"
     echo "# OpenH264 headers/stub: ${OPENH264_VERSION} (sha256:${OPENH264_SHA256})"
   fi
   echo "./configure \\"
-  for flag in "${FLAGS[@]}"; do
-    echo "  ${flag} \\"
+  for tmp_index in "${!FLAGS[@]}"; do
+    if [ "$tmp_index" -lt $(( ${#FLAGS[@]} - 1 )) ]; then
+      echo "  ${FLAGS[$tmp_index]} \\"
+    else
+      echo "  ${FLAGS[$tmp_index]}"
+    fi
   done
 } > "$CONFIGURE_TXT"
 

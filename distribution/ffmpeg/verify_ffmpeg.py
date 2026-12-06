@@ -6,6 +6,7 @@ import ast
 import importlib.util
 import os
 import pathlib
+import platform as host_platform
 import re
 import struct
 import subprocess
@@ -41,9 +42,8 @@ REQUIRED_MUXERS: tuple[str, ...] = (
 """Muxers expected in `ffmpeg -muxers` across all platforms."""
 
 _FORBIDDEN_WINDOWS_DLL_PREFIXES: tuple[str, ...] = (
-  "libgcc",
-  "libstdc++",
-  "libwinpthread",
+  "lib",
+  "msys-",
   "mfplat",
   "openh264",
   "zlib",
@@ -58,6 +58,29 @@ _MUXER_LINE_RE = re.compile(r"^\s*[D ][E ]\s+([^\s]+)\s+")
 
 _DISTRIBUTION_DIR = pathlib.Path(__file__).resolve().parent.parent
 """Root `distribution/` folder holding platform binary inspection helpers."""
+
+
+def detect_platform() -> str:
+  """Detects the host platform identifier matching ``REQUIRED_ENCODERS``.
+
+  Returns:
+    One of ``linux-x86_64``, ``macos-arm64``, ``macos-x86_64``, or
+    ``windows-x86_64``.
+
+  Raises:
+    ValueError: The host OS or CPU architecture is unsupported.
+  """
+  tmp_arch = host_platform.machine().lower()
+  if sys.platform.startswith("linux") and tmp_arch in ("x86_64", "amd64"):
+    return "linux-x86_64"
+  if sys.platform == "darwin":
+    if tmp_arch == "arm64":
+      return "macos-arm64"
+    if tmp_arch in ("x86_64", "amd64"):
+      return "macos-x86_64"
+  if sys.platform == "win32" and tmp_arch in ("amd64", "x86_64"):
+    return "windows-x86_64"
+  raise ValueError(f"unsupported host platform: {sys.platform} ({tmp_arch})")
 
 
 def _load_module(name: str, path: pathlib.Path):
@@ -511,15 +534,19 @@ def main(argv: Sequence[str]) -> int:
   tmp_parser = argparse.ArgumentParser(description=__doc__)
   tmp_parser.add_argument("--ffmpeg", required=True, type=pathlib.Path)
   tmp_parser.add_argument(
-    "--platform", required=True, choices=tuple(REQUIRED_ENCODERS.keys())
+    "--platform",
+    default=None,
+    choices=tuple(REQUIRED_ENCODERS.keys()),
+    help="Target platform (defaults to host platform)",
   )
   tmp_parsed = tmp_parser.parse_args(argv)
-  tmp_errors = verify_binary(tmp_parsed.ffmpeg, tmp_parsed.platform)
+  tmp_target = tmp_parsed.platform or detect_platform()
+  tmp_errors = verify_binary(tmp_parsed.ffmpeg, tmp_target)
   if tmp_errors:
     for tmp_error in tmp_errors:
       print(f"verify_ffmpeg: {tmp_error}", file=sys.stderr)
     return 1
-  print(f"verify_ffmpeg: {tmp_parsed.ffmpeg} ({tmp_parsed.platform}) OK")
+  print(f"verify_ffmpeg: {tmp_parsed.ffmpeg} ({tmp_target}) OK")
   return 0
 
 

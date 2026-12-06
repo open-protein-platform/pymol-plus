@@ -123,6 +123,8 @@ class VerifyFfmpegTest(unittest.TestCase):
       [],
     )
     for tmp_bad in (
+      "libiconv-2.dll",
+      "msys-2.0.dll",
       "mfplat.dll",
       "openh264-2.6.0-win64.dll",
       "libwinpthread-1.dll",
@@ -170,6 +172,41 @@ class VerifyFfmpegTest(unittest.TestCase):
     self.assertTrue(
       verify_ffmpeg.check_muxers(tmp_muxers.replace("  E mpeg ", "  E avi "))
     )
+
+  def test_detect_platform_and_cli_defaults(self) -> None:
+    """detect_platform and build_ffmpeg.sh --help / defaults work cleanly."""
+    self.assertIn(
+      verify_ffmpeg.detect_platform(), verify_ffmpeg.REQUIRED_ENCODERS
+    )
+    tmp_help = subprocess.run(
+      ["bash", str(_BUILD_SCRIPT), "--help"],
+      capture_output=True,
+      encoding="utf-8",
+      check=False,
+      timeout=30,
+    )
+    self.assertEqual(tmp_help.returncode, 0)
+    self.assertIn("Usage: build_ffmpeg.sh", tmp_help.stdout)
+
+    tmp_missing_val = subprocess.run(
+      ["bash", str(_BUILD_SCRIPT), "--platform"],
+      capture_output=True,
+      encoding="utf-8",
+      check=False,
+      timeout=30,
+    )
+    self.assertEqual(tmp_missing_val.returncode, 2)
+    self.assertIn("requires a value", tmp_missing_val.stderr)
+
+    tmp_auto_flags = subprocess.run(
+      ["bash", str(_BUILD_SCRIPT), "--print-configure-flags"],
+      capture_output=True,
+      encoding="utf-8",
+      check=False,
+      timeout=30,
+    )
+    self.assertEqual(tmp_auto_flags.returncode, 0, tmp_auto_flags.stderr)
+    self.assertIn("--disable-gpl", tmp_auto_flags.stdout.splitlines())
 
   def test_read_base_system_libraries_parses_bzl_list(self) -> None:
     """_read_base_system_libraries extracts BASE_SYSTEM_LIBRARIES safely."""
