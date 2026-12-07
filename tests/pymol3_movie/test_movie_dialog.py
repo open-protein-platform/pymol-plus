@@ -162,7 +162,7 @@ class _FakeCmd:
         )
     )
     if self._create_output and not self._modal_draw:
-      tmp_prefix = re.sub(r"[0-9]*\.png$", "", filename)
+      tmp_prefix = re.sub(r"[0-9]*\.png$", "", filename, flags=re.IGNORECASE)
       tmp_last = pathlib.Path(f"{tmp_prefix}{max(1, self._frames):04d}.png")
       tmp_last.parent.mkdir(parents=True, exist_ok=True)
       tmp_last.write_bytes(b"png")
@@ -704,6 +704,10 @@ def test_openh264_inline_download_progress_and_error(
       tmp_qt.QtCore.QThread.msleep(10)
     assert tmp_err_dialog.download_status_label.property("state") == "error"
     assert "network unreachable" in tmp_err_dialog.download_status_label.text()
+    tmp_err_dialog.format_buttons["webm"].click()
+    assert tmp_err_dialog.download_status_label.text() == "Inactive"
+    tmp_err_dialog.format_buttons["mp4"].click()
+    assert tmp_err_dialog.download_status_label.text() == "Not downloaded"
   finally:
     tmp_err_dialog.close()
 
@@ -1162,14 +1166,21 @@ def test_sync_failure_and_png_async_tracking_with_brackets_and_digits(
         in tmp_png_dialog.export_status_label.text()
     )
 
-    # Interrupted export: modal_draw becomes False before fresh frame -> ready
-    # only if file exists; deleting last frame triggers error instead of hang.
-    tmp_stale_last.unlink()
+    # Interrupted export: modal_draw becomes False without a fresh last frame;
+    # stale shot0002.png still on disk must report error instead of ready/hang.
     tmp_png_cmd._modal_draw = False
     tmp_png_dialog._poll_export_progress()
     assert not tmp_png_dialog._export_active
     assert tmp_png_dialog.export_status_label.property("state") == "error"
+    assert tmp_png_dialog.export_progress_bar.value() == 0
     assert tmp_png_dialog.export_button.isEnabled()
+
+    # Case-insensitive uppercase .PNG suffix still strips and writes Upper0002.
+    del tmp_png_cmd.mpng
+    tmp_chosen[:] = [str(tmp_bracket_dir / "Upper9.PNG")]
+    tmp_png_dialog.export_button.click()
+    assert tmp_png_dialog.export_status_label.property("state") == "ready"
+    assert (tmp_bracket_dir / "Upper0002.png").is_file()
   finally:
     tmp_png_dialog.close()
 

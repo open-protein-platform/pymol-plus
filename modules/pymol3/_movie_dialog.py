@@ -229,6 +229,18 @@ def _ffmpeg_paths() -> tuple[str | None, str | None]:
   return pymol.movie.find_exe("ffmpeg"), pymol3_movie.bundled_ffmpeg_path()
 
 
+def _png_frame_prefix(target_path: str) -> str:
+  """Strips trailing frame digits and case-insensitive .png suffix.
+
+  Args:
+    target_path: Target PNG filename or stem chosen by the user.
+
+  Returns:
+    Base path prefix passed to PyMOL mpng frame numbering.
+  """
+  return re.sub(r"[0-9]*\.png$", "", target_path, flags=re.IGNORECASE)
+
+
 def _frame_file_is_fresh(path: str, prev_mtime_ns: int | None) -> bool:
   """Returns True when path is a non-empty file newer than prev_mtime_ns.
 
@@ -1396,6 +1408,7 @@ class MovieExportDialog(QtWidgets.QDialog):
       self.switch_gif_button.setEnabled(False)
       self.download_progress_bar.setRange(0, 100)
       self.download_progress_bar.setValue(0)
+      self._openh264_error_message = ""
       self._set_download_status("Inactive", "idle")
       return
 
@@ -1734,7 +1747,7 @@ class MovieExportDialog(QtWidgets.QDialog):
     tmp_total_frames = self._frame_count()
     tmp_prev_mtime: int | None = None
     if tmp_spec.key == "png":
-      tmp_png_prefix = re.sub(r"[0-9]*\.png$", "", tmp_fname)
+      tmp_png_prefix = _png_frame_prefix(tmp_fname)
       tmp_last_frame = f"{tmp_png_prefix}{tmp_total_frames:04d}.png"
       if os.path.isfile(tmp_last_frame):
         tmp_prev_mtime = os.stat(tmp_last_frame).st_mtime_ns
@@ -1791,7 +1804,7 @@ class MovieExportDialog(QtWidgets.QDialog):
     tmp_name = os.path.basename(target_path)
     tmp_elapsed = _format_elapsed(time.monotonic() - started_at)
     if format_key == "png":
-      tmp_prefix = re.sub(r"[0-9]*\.png$", "", target_path)
+      tmp_prefix = _png_frame_prefix(target_path)
       tmp_last_frame = f"{tmp_prefix}{total_frames:04d}.png"
       tmp_modal_fn = getattr(self._cmd, "get_modal_draw", None)
       tmp_modal_active = bool(tmp_modal_fn is not None and tmp_modal_fn())
@@ -1897,20 +1910,11 @@ class MovieExportDialog(QtWidgets.QDialog):
         return
       tmp_modal_fn = getattr(self._cmd, "get_modal_draw", None)
       if tmp_modal_fn is not None and not tmp_modal_fn():
-        if os.path.isfile(tmp_last_frame) and os.path.getsize(
-            tmp_last_frame
-        ) > 0:
-          self._finish_export(
-              f"Exported {tmp_total_frames} PNG frames in {tmp_elapsed}.",
-              "ready",
-              100,
-          )
-        else:
-          self._finish_export(
-              "Export finished without all PNG frames (check PyMOL console).",
-              "error",
-              0,
-          )
+        self._finish_export(
+            "Export finished without all PNG frames (check PyMOL console).",
+            "error",
+            0,
+        )
         return
       self.export_progress_bar.setRange(0, tmp_total_frames)
       self.export_progress_bar.setValue(tmp_count)
