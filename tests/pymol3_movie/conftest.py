@@ -54,6 +54,9 @@ class _MemorySettings:
     """
     self._store.pop(key, None)
 
+  def sync(self) -> None:
+    """No-op QSettings sync compatibility stub."""
+
 
 @pytest.fixture(scope="session")
 def qt_app():

@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import importlib
 import pathlib
+import re
+import shutil
 import threading
 import types
 
@@ -13,7 +15,6 @@ import pytest
 
 import pymol.movie
 from pymol3 import _theme
-from pymol3 import _widgets
 from pymol3 import movie as pymol3_movie
 from tests.pymol3_ui import qt_binding
 
@@ -36,6 +37,15 @@ def _movie_dialog_module():
   return importlib.import_module("pymol3._movie_dialog")
 
 
+def _widgets_module():
+  """Imports pymol3._widgets lazily after Qt is available.
+
+  Returns:
+    The pymol3._widgets module.
+  """
+  return importlib.import_module("pymol3._widgets")
+
+
 class _FakeCmd:
   """Minimal mock of PyMOL's cmd API for dialog tests."""
 
@@ -46,6 +56,7 @@ class _FakeCmd:
       fps: float = 30.0,
       quality: int = 90,
       ray_trace: int = 0,
+      create_output: bool = True,
   ) -> None:
     """Configures mocked viewport, frame count, and settings.
 
@@ -55,6 +66,7 @@ class _FakeCmd:
       fps: Movie frame rate returned for movie_fps.
       quality: Movie quality percent returned for movie_quality.
       ray_trace: Initial ray-tracing toggle for ray_trace_frames.
+      create_output: Whether synchronous export writes output file stubs.
     """
     self._viewport = viewport
     """Mocked (width, height) viewport dimensions."""
@@ -66,6 +78,10 @@ class _FakeCmd:
     """Mocked movie_quality percentage."""
     self._ray_trace = ray_trace
     """Mocked ray_trace_frames toggle."""
+    self._create_output = create_output
+    """Whether synchronous mocked produce/mpng creates output files."""
+    self._modal_draw = False
+    """Current mocked get_modal_draw state."""
     self.produce_calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
     """Recorded calls to cmd.movie.produce."""
     self.mpng_calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
@@ -108,6 +124,10 @@ class _FakeCmd:
             },
         )
     )
+    if self._create_output:
+      tmp_target = pathlib.Path(filename)
+      tmp_target.parent.mkdir(parents=True, exist_ok=True)
+      tmp_target.write_bytes(b"video")
 
   def mpng(
       self,
@@ -141,6 +161,19 @@ class _FakeCmd:
             },
         )
     )
+    if self._create_output and not self._modal_draw:
+      tmp_prefix = re.sub(r"[0-9]*\.png$", "", filename)
+      tmp_last = pathlib.Path(f"{tmp_prefix}{max(1, self._frames):04d}.png")
+      tmp_last.parent.mkdir(parents=True, exist_ok=True)
+      tmp_last.write_bytes(b"png")
+
+  def get_modal_draw(self) -> bool:
+    """Returns mocked asynchronous rendering flag.
+
+    Returns:
+      True while async frame drawing is active.
+    """
+    return self._modal_draw
 
   def get_viewport(self) -> tuple[int, int]:
     """Returns configured viewport dimensions.
@@ -255,6 +288,7 @@ def test_dialog_uses_modern_controls_and_dark_light_theme(
   """
   tmp_qt = _qt()
   tmp_movie_dialog = _movie_dialog_module()
+  tmp_widgets = _widgets_module()
 
   _patch_env(
       monkeypatch,
@@ -266,14 +300,15 @@ def test_dialog_uses_modern_controls_and_dark_light_theme(
   )
   try:
     assert tmp_dialog.objectName() == "pymol3_movie_export_dialog"
-    assert isinstance(tmp_dialog.width_spin, _widgets.ModernSpinBox)
-    assert isinstance(tmp_dialog.height_spin, _widgets.ModernSpinBox)
-    assert isinstance(tmp_dialog.encoder_combo, _widgets.ModernComboBox)
+    assert isinstance(tmp_dialog.width_spin, tmp_widgets.ModernSpinBox)
+    assert isinstance(tmp_dialog.height_spin, tmp_widgets.ModernSpinBox)
+    assert isinstance(tmp_dialog.encoder_combo, tmp_widgets.ModernComboBox)
+    assert tmp_dialog.minimumSizeHint().height() <= 700
     assert "0% = smallest file" in tmp_dialog.quality_hint_label.text()
     assert "100% = highest detail" in tmp_dialog.quality_hint_label.text()
     assert tmp_dialog.quality_hint_label.minimumHeight() >= 20
     assert "#pymol3_movie_export_dialog" in tmp_dialog.styleSheet()
-    assert "font-size: 12px;" in tmp_dialog.styleSheet()
+    assert "QLabel[role='muted']:disabled" in tmp_dialog.styleSheet()
     assert "QSpinBox::up-button:pressed" in tmp_dialog.styleSheet()
     assert "QSpinBox > QLineEdit" in tmp_dialog.styleSheet()
     assert _theme.DARK_PALETTE.accent in tmp_dialog.styleSheet()
@@ -291,7 +326,7 @@ def test_dialog_uses_modern_controls_and_dark_light_theme(
     assert "QFrame#pymol3_combo_popup" in tmp_popup.styleSheet()
     assert _theme.DARK_PALETTE.surface_menu in tmp_popup.styleSheet()
 
-    tmp_file_dialog = _widgets.build_styled_file_dialog(
+    tmp_file_dialog = tmp_widgets.build_styled_file_dialog(
         tmp_dialog,
         "Choose Destination Folder",
         str(tmp_path),
@@ -310,6 +345,9 @@ def test_dialog_uses_modern_controls_and_dark_light_theme(
 
     tmp_dialog.show()
     qt_app.processEvents()
+    tmp_dialog.encoder_combo.showPopup()
+    qt_app.processEvents()
+    tmp_dialog.encoder_combo.hidePopup()
     tmp_dialog.grab()
 
     tmp_dialog.apply_theme(_theme.LIGHT)
@@ -418,6 +456,9 @@ def test_resolution_presets_even_rounding_and_aspect_lock(
     tmp_dialog.width_spin.setValue(640)
     assert tmp_dialog.height_spin.value() == 360
 
+    tmp_dialog.height_spin.setValue(720)
+    assert tmp_dialog.width_spin.value() == 1280
+
     tmp_dialog.preset_buttons["viewport"].click()
     assert tmp_dialog.width_spin.value() == 1600
     assert tmp_dialog.height_spin.value() == 900
@@ -494,6 +535,7 @@ def test_openh264_ready_disables_fallbacks_and_re_enables_cached(
   """
   del qt_app
   tmp_movie_dialog = _movie_dialog_module()
+  tmp_widgets = _widgets_module()
 
   tmp_cached_lib = tmp_path / "libopenh264.so"
   tmp_cached_lib.write_bytes(b"cached")
@@ -521,7 +563,7 @@ def test_openh264_ready_disables_fallbacks_and_re_enables_cached(
   pymol3_movie.set_destination_dir_preference(str(tmp_path))
   tmp_out = tmp_path / "cached.mp4"
   monkeypatch.setattr(
-      _widgets,
+      tmp_widgets,
       "choose_save_file_with_ext",
       lambda *_args, **_kwargs: str(tmp_out),
   )
@@ -576,6 +618,7 @@ def test_openh264_inline_download_progress_and_error(
   """
   tmp_qt = _qt()
   tmp_movie_dialog = _movie_dialog_module()
+  tmp_widgets = _widgets_module()
 
   tmp_cmd = _FakeCmd(viewport=(1280, 720))
   tmp_parent = _make_parent(tmp_path, tmp_cmd)
@@ -584,7 +627,7 @@ def test_openh264_inline_download_progress_and_error(
 
   tmp_out = tmp_path / "talk.mp4"
   monkeypatch.setattr(
-      _widgets,
+      tmp_widgets,
       "choose_save_file_with_ext",
       lambda *_args, **_kwargs: str(tmp_out),
   )
@@ -732,6 +775,7 @@ def test_destination_folder_todo_persistence_and_explorer_launch(
   del qt_app
   tmp_qt = _qt()
   tmp_movie_dialog = _movie_dialog_module()
+  tmp_widgets = _widgets_module()
 
   _patch_env(
       monkeypatch,
@@ -749,7 +793,7 @@ def test_destination_folder_todo_persistence_and_explorer_launch(
   tmp_opened_urls: list[str] = []
 
   monkeypatch.setattr(
-      _widgets,
+      tmp_widgets,
       "choose_existing_directory",
       lambda *_args, **_kwargs: str(tmp_chosen_dir),
   )
@@ -780,7 +824,7 @@ def test_destination_folder_todo_persistence_and_explorer_launch(
     tmp_save_dirs.append(directory)
     return str(tmp_saved_dir / "talk.mp4")
 
-  monkeypatch.setattr(_widgets, "choose_save_file_with_ext", _fake_save)
+  monkeypatch.setattr(tmp_widgets, "choose_save_file_with_ext", _fake_save)
 
   # First start without saved folder: Required state disables Export & Open.
   tmp_dialog = tmp_movie_dialog.MovieExportDialog(tmp_parent)
@@ -827,8 +871,12 @@ def test_destination_folder_todo_persistence_and_explorer_launch(
     monkeypatch.setattr(
         tmp_movie_dialog.subprocess,
         "Popen",
-        lambda args, env=None, start_new_session=False: tmp_popen_calls.append(
-            (list(args), env.get("PATH", "") if env else "", start_new_session)
+        lambda args, **kwargs: tmp_popen_calls.append(
+            (
+                list(args),
+                kwargs["env"].get("PATH", "") if kwargs.get("env") else "",
+                bool(kwargs.get("start_new_session")),
+            )
         ),
     )
     tmp_dialog.open_folder_button.click()
@@ -849,8 +897,8 @@ def test_destination_folder_todo_persistence_and_explorer_launch(
   finally:
     tmp_reopened.close()
 
-  # Removing the remembered folder resets to the Required to-do state.
-  tmp_saved_dir.rmdir()
+  # Removing the remembered folder resets to the Required state.
+  shutil.rmtree(tmp_saved_dir)
   tmp_missing = tmp_movie_dialog.MovieExportDialog(tmp_parent)
   try:
     assert tmp_missing.destination_dir() == ""
@@ -874,6 +922,7 @@ def test_encoder_dropdown_and_export_dispatch(
   """
   del qt_app
   tmp_movie_dialog = _movie_dialog_module()
+  tmp_widgets = _widgets_module()
 
   _patch_env(
       monkeypatch,
@@ -884,7 +933,7 @@ def test_encoder_dropdown_and_export_dispatch(
   pymol3_movie.set_destination_dir_preference(str(tmp_path))
   tmp_chosen: list[str] = []
   monkeypatch.setattr(
-      _widgets,
+      tmp_widgets,
       "choose_save_file_with_ext",
       lambda *_args, **_kwargs: tmp_chosen[0],
   )
@@ -935,6 +984,7 @@ def test_export_time_hint_and_live_progress_tracking(
   """
   del qt_app
   tmp_movie_dialog = _movie_dialog_module()
+  tmp_widgets = _widgets_module()
 
   _patch_env(
       monkeypatch,
@@ -947,7 +997,7 @@ def test_export_time_hint_and_live_progress_tracking(
   tmp_out = tmp_path / "clip.mp4"
   tmp_work_dir = tmp_path / "clip.tmp"
   monkeypatch.setattr(
-      _widgets,
+      tmp_widgets,
       "choose_save_file_with_ext",
       lambda *_args, **_kwargs: str(tmp_out),
   )
@@ -1020,3 +1070,162 @@ def test_export_time_hint_and_live_progress_tracking(
     assert tmp_dialog.export_button.text() == "Export MP4"
   finally:
     tmp_dialog.close()
+
+
+def test_sync_failure_and_png_async_tracking_with_brackets_and_digits(
+    qt_app, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+  """Covers sync Ray failure, digit-stripped PNG tracking, and bracket paths.
+
+  Args:
+    qt_app: Session QApplication fixture.
+    monkeypatch: Pytest fixture.
+    tmp_path: Per-test temp directory.
+  """
+  del qt_app
+  tmp_movie_dialog = _movie_dialog_module()
+  tmp_widgets = _widgets_module()
+
+  _patch_env(
+      monkeypatch,
+      selection=pymol3_movie.H264Selection("/app/ffmpeg", "libx264", {}),
+  )
+  tmp_bracket_dir = tmp_path / "run[1]"
+  tmp_bracket_dir.mkdir()
+  pymol3_movie.set_destination_dir_preference(str(tmp_bracket_dir))
+
+  # 1. Sync/Ray export failure (no output file written) must report error at 0%.
+  tmp_fail_cmd = _FakeCmd(
+      viewport=(1000, 800), frames=2, ray_trace=1, create_output=False
+  )
+  tmp_chosen: list[str] = [str(tmp_bracket_dir / "failed.mp4")]
+  monkeypatch.setattr(
+      tmp_widgets,
+      "choose_save_file_with_ext",
+      lambda *_args, **_kwargs: tmp_chosen[0],
+  )
+  tmp_fail_dialog = tmp_movie_dialog.MovieExportDialog(
+      _make_parent(tmp_bracket_dir, tmp_fail_cmd)
+  )
+  try:
+    tmp_fail_dialog.export_button.click()
+    assert tmp_fail_dialog.export_status_label.property("state") == "error"
+    assert tmp_fail_dialog.export_progress_bar.value() == 0
+    assert tmp_fail_dialog.export_button.isEnabled()
+  finally:
+    tmp_fail_dialog.close()
+
+  # 2. Async PNG with digit-suffixed name, bracketed dir, and stale last frame.
+  tmp_png_cmd = _FakeCmd(viewport=(1000, 800), frames=2)
+  tmp_stale_last = tmp_bracket_dir / "shot0002.png"
+  tmp_stale_last.write_bytes(b"stale")
+  tmp_chosen[:] = [str(tmp_bracket_dir / "shot1.png")]
+
+  def _async_mpng(
+      filename: str,
+      *,
+      width: int = 0,
+      height: int = 0,
+      mode: int = 1,
+      quiet: int = 0,
+      modal: int = -1,
+  ) -> None:
+    """Simulates async PyMOL mpng setting get_modal_draw() True.
+
+    Args:
+      filename: Output PNG prefix path.
+      width: Output width.
+      height: Output height.
+      mode: Render mode int.
+      quiet: Quiet flag.
+      modal: Modal draw flag.
+    """
+    del filename, width, height, mode, quiet, modal
+    tmp_png_cmd._modal_draw = True
+    (tmp_bracket_dir / "shot0001.png").write_bytes(b"newframe1")
+
+  tmp_png_cmd.mpng = _async_mpng
+  tmp_png_dialog = tmp_movie_dialog.MovieExportDialog(
+      _make_parent(tmp_bracket_dir, tmp_png_cmd)
+  )
+  try:
+    tmp_png_dialog.format_buttons["png"].click()
+    tmp_png_dialog.export_button.click()
+    assert tmp_png_dialog._export_active
+    assert not tmp_png_dialog.export_button.isEnabled()
+
+    # Stale shot0002.png must not cause early completion while modal_draw=True.
+    tmp_png_dialog._poll_export_progress()
+    assert tmp_png_dialog._export_active
+    assert (
+        "Rendering PNG frames 2 / 2"
+        in tmp_png_dialog.export_status_label.text()
+    )
+
+    # Interrupted export: modal_draw becomes False before fresh frame -> ready
+    # only if file exists; deleting last frame triggers error instead of hang.
+    tmp_stale_last.unlink()
+    tmp_png_cmd._modal_draw = False
+    tmp_png_dialog._poll_export_progress()
+    assert not tmp_png_dialog._export_active
+    assert tmp_png_dialog.export_status_label.property("state") == "error"
+    assert tmp_png_dialog.export_button.isEnabled()
+  finally:
+    tmp_png_dialog.close()
+
+
+def test_save_dialog_suffix_and_dotted_filename(
+    qt_app, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+  """Save helper sets defaultSuffix and appends ext even with dotted stems.
+
+  Args:
+    qt_app: Session QApplication fixture.
+    monkeypatch: Pytest fixture.
+    tmp_path: Per-test temp directory.
+  """
+  del qt_app
+  tmp_widgets = _widgets_module()
+
+  tmp_seen_suffix: list[str] = []
+  tmp_orig_build = tmp_widgets.build_styled_file_dialog
+
+  def _stub_build(*args, **kwargs):
+    """Builds a stubbed QFileDialog whose exec() returns a dotted stem.
+
+    Args:
+      *args: Forwarded positional arguments.
+      **kwargs: Forwarded keyword arguments.
+
+    Returns:
+      Configured stub QFileDialog.
+    """
+    tmp_dlg = tmp_orig_build(*args, **kwargs)
+    tmp_orig_set_suffix = tmp_dlg.setDefaultSuffix
+
+    def _capture_suffix(suffix: str) -> None:
+      """Records defaultSuffix passed to the dialog before exec().
+
+      Args:
+        suffix: Default suffix string without leading dot.
+      """
+      tmp_seen_suffix.append(suffix)
+      tmp_orig_set_suffix(suffix)
+
+    monkeypatch.setattr(tmp_dlg, "setDefaultSuffix", _capture_suffix)
+    monkeypatch.setattr(tmp_dlg, "exec", lambda: 1)
+    monkeypatch.setattr(
+        tmp_dlg, "selectedFiles", lambda: [str(tmp_path / "run.1")]
+    )
+    return tmp_dlg
+
+  monkeypatch.setattr(tmp_widgets, "build_styled_file_dialog", _stub_build)
+  tmp_result = tmp_widgets.choose_save_file_with_ext(
+      None,
+      "Save As...",
+      str(tmp_path),
+      "MPEG 4 movie file (*.mp4)",
+      _theme.DARK_PALETTE,
+  )
+  assert tmp_seen_suffix == ["mp4"]
+  assert tmp_result == str(tmp_path / "run.1.mp4")

@@ -567,7 +567,7 @@ class ModernComboBox(QtWidgets.QComboBox):
     tmp_view.setSpacing(2)
     tmp_view.setMouseTracking(True)
     tmp_view.setVerticalScrollBarPolicy(
-        QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded
     )
     tmp_view.setHorizontalScrollBarPolicy(
         QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff
@@ -599,6 +599,15 @@ class ModernComboBox(QtWidgets.QComboBox):
       if tmp_popup_layout is not None:
         tmp_popup_layout.setContentsMargins(0, 0, 0, 0)
         tmp_popup_layout.setSpacing(0)
+    self._apply_popup_stylesheet()
+
+  def _apply_popup_stylesheet(self) -> None:
+    """Refreshes only the popup stylesheet tokens without altering flags."""
+    tmp_view = self.view()
+    if tmp_view is None:
+      return
+    tmp_popup = tmp_view.window()
+    if tmp_popup is not None and tmp_popup is not self:
       tmp_popup.setStyleSheet(
           _theme.build_combo_popup_stylesheet(self._palette)
       )
@@ -618,17 +627,20 @@ class ModernComboBox(QtWidgets.QComboBox):
     tmp_width = max(self.width(), tmp_popup.width())
     tmp_popup.resize(tmp_width, tmp_popup.height())
     tmp_origin = self.mapToGlobal(QtCore.QPoint(0, 0))
+    tmp_target_x = tmp_origin.x()
     tmp_target_y = tmp_origin.y() + self.height() + 4
     tmp_screen = (
         QtWidgets.QApplication.screenAt(tmp_origin) or self.screen()
     )
     if tmp_screen is not None:
       tmp_avail = tmp_screen.availableGeometry()
+      tmp_max_x = max(tmp_avail.left(), tmp_avail.right() - tmp_popup.width())
+      tmp_target_x = max(tmp_avail.left(), min(tmp_target_x, tmp_max_x))
       if tmp_target_y + tmp_popup.height() > tmp_avail.bottom():
         tmp_above_y = tmp_origin.y() - tmp_popup.height() - 4
         if tmp_above_y >= tmp_avail.top():
           tmp_target_y = tmp_above_y
-    tmp_popup.move(tmp_origin.x(), tmp_target_y)
+    tmp_popup.move(tmp_target_x, tmp_target_y)
 
   def apply_palette(self, palette: _theme.ThemePalette) -> None:
     """Updates palette tokens and schedules a repaint.
@@ -637,7 +649,7 @@ class ModernComboBox(QtWidgets.QComboBox):
       palette: Newly active ThemePalette.
     """
     self._palette = palette
-    self._configure_popup()
+    self._apply_popup_stylesheet()
     self.update()
 
   def enterEvent(self, event: QtCore.QEvent) -> None:
@@ -1320,6 +1332,42 @@ class _ModernToolTipFilter(QtCore.QObject):
     return False
 
 
+def set_widget_property(
+    widget: QtWidgets.QWidget, name: str, value: object
+) -> None:
+  """Updates a dynamic Qt stylesheet property and repolishes widget.
+
+  Args:
+    widget: Target widget.
+    name: Dynamic property name.
+    value: New property value.
+  """
+  widget.setProperty(name, value)
+  tmp_style = widget.style()
+  if tmp_style is not None:
+    tmp_style.unpolish(widget)
+    tmp_style.polish(widget)
+  widget.update()
+
+
+def install_modern_tooltips(
+    root: QtWidgets.QWidget, palette: _theme.ThemePalette
+) -> tuple[_ModernToolTip, _ModernToolTipFilter]:
+  """Installs translucent floating Plugin-Manager tooltips on root and children.
+
+  Args:
+    root: Dialog or panel widget owning the popup and event filter.
+    palette: Active dark or light ThemePalette.
+
+  Returns:
+    Tuple of (tooltip_popup, tooltip_filter).
+  """
+  tmp_popup = _ModernToolTip(root, palette=palette)
+  tmp_filter = _ModernToolTipFilter(tmp_popup, root)
+  tmp_filter.install_on(root)
+  return tmp_popup, tmp_filter
+
+
 def build_styled_file_dialog(
     parent: QtWidgets.QWidget | None,
     title: str,
@@ -1365,11 +1413,7 @@ def build_styled_file_dialog(
           tmp_button_box.buttonRole(tmp_button)
           == QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole
       ):
-        tmp_button.setProperty("variant", "primary")
-        tmp_style = tmp_button.style()
-        if tmp_style is not None:
-          tmp_style.unpolish(tmp_button)
-          tmp_style.polish(tmp_button)
+        set_widget_property(tmp_button, "variant", "primary")
   return tmp_dialog
 
 
@@ -1407,6 +1451,18 @@ def choose_existing_directory(
     tmp_dialog.deleteLater()
 
 
+def _extract_filter_extensions(name_filter: str) -> list[str]:
+  """Extracts dot-prefixed extensions in priority order from name_filter.
+
+  Args:
+    name_filter: Qt file filter string such as MPEG 4 (*.mp4).
+
+  Returns:
+    List of suffix strings (e.g., ['.mp4'] or ['.mpg', '.mpeg']).
+  """
+  return re.findall(r"\*(\.[\w\.]+)", name_filter)
+
+
 def choose_save_file_with_ext(
     parent: QtWidgets.QWidget | None,
     title: str,
@@ -1414,7 +1470,7 @@ def choose_save_file_with_ext(
     name_filter: str,
     palette: _theme.ThemePalette,
 ) -> str:
-  """Opens a PyMOL+-styled Save dialog and appends default extension.
+  """Opens a PyMOL+-styled Save dialog with overwrite check and extension.
 
   Args:
     parent: Parent widget owning the modal dialog.
@@ -1435,6 +1491,9 @@ def choose_save_file_with_ext(
       accept_mode=QtWidgets.QFileDialog.AcceptMode.AcceptSave,
       name_filter=name_filter,
   )
+  tmp_initial_exts = _extract_filter_extensions(name_filter)
+  if tmp_initial_exts:
+    tmp_dialog.setDefaultSuffix(tmp_initial_exts[0].lstrip("."))
   try:
     if not tmp_dialog.exec():
       return ""
@@ -1442,11 +1501,14 @@ def choose_save_file_with_ext(
     if not tmp_selected:
       return ""
     tmp_filename = tmp_selected[0]
-    if "." not in os.path.split(tmp_filename)[-1]:
-      tmp_active_filter = tmp_dialog.selectedNameFilter() or name_filter
-      tmp_match = re.search(r"\*(\.[\w\.]+)", tmp_active_filter)
-      if tmp_match is not None:
-        tmp_filename += tmp_match.group(1)
+    tmp_active_filter = tmp_dialog.selectedNameFilter() or name_filter
+    tmp_exts = _extract_filter_extensions(tmp_active_filter)
+    if tmp_exts:
+      tmp_lower_name = os.path.basename(tmp_filename).lower()
+      if not any(
+          tmp_lower_name.endswith(tmp_ext.lower()) for tmp_ext in tmp_exts
+      ):
+        tmp_filename += tmp_exts[0]
     return tmp_filename
   finally:
     tmp_dialog.deleteLater()

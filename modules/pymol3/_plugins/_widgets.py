@@ -14,13 +14,13 @@ from pymol3._widgets import CONTROL_HEIGHT as CONTROL_HEIGHT
 from pymol3._widgets import ModernCheckBox as ModernCheckBox
 from pymol3._widgets import ToggleSwitch as ToggleSwitch
 from pymol3._widgets import _configure_line_edit as _configure_line_edit
-from pymol3._widgets import _icon_color_for_variant as _icon_color_for_variant
 from pymol3._widgets import _IconToolButton as _IconToolButton
 from pymol3._widgets import _make_icon_button as _make_icon_button
 from pymol3._widgets import _make_location_row as _make_location_row
 from pymol3._widgets import _ModernToolTip as _ModernToolTip
 from pymol3._widgets import _ModernToolTipFilter as _ModernToolTipFilter
 from pymol3._widgets import _refresh_icon_buttons as _refresh_icon_buttons
+from pymol3._widgets import set_widget_property as _set_widget_property
 
 QtCore = pymol.Qt.QtCore
 """QtCore module from PyMOL's active Qt binding."""
@@ -386,11 +386,7 @@ class _DropZoneFrame(QtWidgets.QFrame):
     Args:
       active: Whether a valid drag hover is active.
     """
-    self.setProperty("drag_active", active)
-    tmp_style = self.style()
-    if tmp_style is not None:
-      tmp_style.unpolish(self)
-      tmp_style.polish(self)
+    _set_widget_property(self, "drag_active", active)
 
   def dragEnterEvent(self, event: QtGui.QDragEnterEvent) -> None:
     """Accepts drag events carrying local plugin files or folders.

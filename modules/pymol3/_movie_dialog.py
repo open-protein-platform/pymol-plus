@@ -7,6 +7,7 @@ from __future__ import annotations
 import dataclasses
 import glob
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -203,7 +204,7 @@ def _format_elapsed(seconds: float) -> str:
 
 
 def _configure_wrapped_label(label: QtWidgets.QLabel) -> QtWidgets.QLabel:
-  """Configures word wrapping and non-clipping vertical sizing on label.
+  """Configures word wrapping without inflating dialog minimum height.
 
   Args:
     label: QLabel instance to configure.
@@ -214,9 +215,35 @@ def _configure_wrapped_label(label: QtWidgets.QLabel) -> QtWidgets.QLabel:
   label.setWordWrap(True)
   label.setSizePolicy(
       QtWidgets.QSizePolicy.Policy.Preferred,
-      QtWidgets.QSizePolicy.Policy.MinimumExpanding,
+      QtWidgets.QSizePolicy.Policy.Preferred,
   )
   return label
+
+
+def _ffmpeg_paths() -> tuple[str | None, str | None]:
+  """Returns system ffmpeg executable (if found) and bundled ffmpeg path.
+
+  Returns:
+    Tuple of (first_ffmpeg_on_path, bundled_ffmpeg_path).
+  """
+  return pymol.movie.find_exe("ffmpeg"), pymol3_movie.bundled_ffmpeg_path()
+
+
+def _frame_file_is_fresh(path: str, prev_mtime_ns: int | None) -> bool:
+  """Returns True when path is a non-empty file newer than prev_mtime_ns.
+
+  Args:
+    path: Target frame file path.
+    prev_mtime_ns: Mtime nanosecond snapshot taken before export, or None.
+
+  Returns:
+    True if path exists cleanly and was written after prev_mtime_ns.
+  """
+  if not os.path.isfile(path) or os.path.getsize(path) <= 0:
+    return False
+  if prev_mtime_ns is None:
+    return True
+  return os.stat(path).st_mtime_ns != prev_mtime_ns
 
 
 class MovieExportDialog(QtWidgets.QDialog):
@@ -252,14 +279,10 @@ class MovieExportDialog(QtWidgets.QDialog):
         tuple[_widgets._IconToolButton, _icons.IconDrawer, str]
     ] = []
     """Registered vector icon buttons inside this dialog."""
-    self._tooltip_popup = _widgets._ModernToolTip(
-        self, palette=self._palette
+    self._tooltip_popup, self._tooltip_filter = (
+        _widgets.install_modern_tooltips(self, self._palette)
     )
-    """Translucent floating tooltip popup matching Plugin Manager."""
-    self._tooltip_filter = _widgets._ModernToolTipFilter(
-        self._tooltip_popup, self
-    )
-    """Event filter routing child widget tooltips to _tooltip_popup."""
+    """Translucent floating tooltip popup and child event filter."""
 
     self._cancel_event: threading.Event | None = None
     """Cancellation event for active OpenH264 background downloads."""
@@ -303,7 +326,6 @@ class MovieExportDialog(QtWidgets.QDialog):
 
     self._build_ui()
     self._initialize_state(preselect)
-    self._tooltip_filter.install_on(self)
     self.apply_theme(self._scheme)
     if scheme is None:
       _theme.connect_scheme_changed(self.apply_theme, owner=self)
@@ -455,7 +477,7 @@ class MovieExportDialog(QtWidgets.QDialog):
       if persist:
         pymol3_movie.set_destination_dir_preference(tmp_normalized)
       self.destination_status_badge.setText("Ready")
-      self._set_widget_property(
+      _widgets.set_widget_property(
           self.destination_status_badge, "badge", "accent"
       )
       self.destination_hint_label.setText(
@@ -466,7 +488,7 @@ class MovieExportDialog(QtWidgets.QDialog):
       self.destination_edit.clear()
       self.destination_edit.setToolTip("")
       self.destination_status_badge.setText("Required")
-      self._set_widget_property(
+      _widgets.set_widget_property(
           self.destination_status_badge, "badge", "info"
       )
       if missing_saved or bool(tmp_text):
@@ -514,21 +536,61 @@ class MovieExportDialog(QtWidgets.QDialog):
     return tmp_button
 
   def _build_ui(self) -> None:
-    """Constructs all cards in a constant, jump-free layout."""
+    """Constructs scrollable cards above a pinned footer."""
     tmp_root = QtWidgets.QVBoxLayout(self)
     tmp_root.setContentsMargins(16, 16, 16, 16)
     tmp_root.setSpacing(12)
 
-    tmp_root.addWidget(self._make_section_label("FORMAT"))
-    self._build_format_card(tmp_root)
-    self._build_openh264_card(tmp_root)
-    tmp_root.addWidget(
+    tmp_scroll = QtWidgets.QScrollArea(self)
+    tmp_scroll.setObjectName("movie_scroll_area")
+    tmp_scroll.setWidgetResizable(True)
+    tmp_scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
+    tmp_scroll.setHorizontalScrollBarPolicy(
+        QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+    )
+    tmp_scroll_vp = tmp_scroll.viewport()
+    if tmp_scroll_vp is not None:
+      tmp_scroll_vp.setAutoFillBackground(False)
+
+    self._scroll_contents = QtWidgets.QWidget(tmp_scroll)
+    """Container widget holding all cards inside the scroll area."""
+    self._scroll_contents.setObjectName("movie_scroll_contents")
+    tmp_body = QtWidgets.QVBoxLayout(self._scroll_contents)
+    tmp_body.setContentsMargins(0, 0, 2, 0)
+    tmp_body.setSpacing(10)
+
+    tmp_body.addWidget(self._make_section_label("FORMAT"))
+    self._build_format_card(tmp_body)
+    self._build_openh264_card(tmp_body)
+    tmp_body.addWidget(
         self._make_section_label("RESOLUTION, RENDERING & ENCODER")
     )
-    self._build_settings_card(tmp_root)
-    tmp_root.addWidget(self._make_section_label("DESTINATION"))
-    self._build_destination_card(tmp_root)
+    self._build_settings_card(tmp_body)
+    tmp_body.addWidget(self._make_section_label("DESTINATION"))
+    self._build_destination_card(tmp_body)
+    tmp_body.addStretch(1)
+
+    tmp_scroll.setWidget(self._scroll_contents)
+    tmp_root.addWidget(tmp_scroll, 1)
     self._build_footer(tmp_root)
+
+  def sizeHint(self) -> QtCore.QSize:
+    """Returns full content height when it fits, bounded cleanly on 720p.
+
+    Returns:
+      Recommended dialog QSize fitted within screen height.
+    """
+    tmp_base = super().sizeHint()
+    if not hasattr(self, "_scroll_contents"):
+      return tmp_base
+    tmp_ideal_w = max(620, tmp_base.width())
+    tmp_ideal_h = self._scroll_contents.sizeHint().height() + 92
+    tmp_screen = QtWidgets.QApplication.primaryScreen()
+    if tmp_screen is not None:
+      tmp_avail_h = tmp_screen.availableGeometry().height() - 64
+      if tmp_avail_h > 200:
+        tmp_ideal_h = min(tmp_ideal_h, tmp_avail_h)
+    return QtCore.QSize(tmp_ideal_w, tmp_ideal_h)
 
   def _build_format_card(self, parent_layout: QtWidgets.QVBoxLayout) -> None:
     """Builds the format pill-chip strip and live summary subtitle.
@@ -687,6 +749,8 @@ class MovieExportDialog(QtWidgets.QDialog):
     self.download_status_label.setObjectName("movie_download_status")
     self.download_status_label.setProperty("role", "muted")
     self.download_status_label.setProperty("state", "idle")
+    self.download_status_label.setWordWrap(True)
+    self.download_status_label.setMaximumWidth(280)
     tmp_dl.addWidget(self.download_progress_bar, 1)
     tmp_dl.addWidget(self.download_status_label)
     tmp_layout.addWidget(self.download_row)
@@ -730,14 +794,14 @@ class MovieExportDialog(QtWidgets.QDialog):
     tmp_dims.setSpacing(8)
     self.width_spin = _widgets.ModernSpinBox(tmp_card, palette=self._palette)
     """Movie width in pixels."""
-    self.width_spin.setRange(16, 9999)
+    self.width_spin.setRange(16, 9998)
     self.width_spin.setSingleStep(2)
     self.width_spin.setMinimumWidth(92)
     self.width_spin.valueChanged.connect(self._on_width_changed)
 
     self.height_spin = _widgets.ModernSpinBox(tmp_card, palette=self._palette)
     """Movie height in pixels."""
-    self.height_spin.setRange(16, 9999)
+    self.height_spin.setRange(16, 9998)
     self.height_spin.setSingleStep(2)
     self.height_spin.setMinimumWidth(92)
     self.height_spin.valueChanged.connect(self._on_height_changed)
@@ -814,7 +878,6 @@ class MovieExportDialog(QtWidgets.QDialog):
         )
     )
     """Explains how quality percent maps file size vs. visual detail."""
-    self.quality_hint_label.setObjectName("movie_quality_hint")
     self.quality_hint_label.setProperty("role", "muted")
     self.quality_hint_label.setMinimumHeight(20)
     tmp_qual_col.addWidget(self.quality_hint_label)
@@ -1026,12 +1089,19 @@ class MovieExportDialog(QtWidgets.QDialog):
       self._sync_format_ui()
 
   def _sync_format_ui(self) -> None:
-    """Updates subtitle, export CTA text, quality enabled state, OpenH264."""
+    """Updates subtitle, export CTA text, even size, quality, OpenH264."""
     tmp_spec = _FORMAT_BY_KEY[self.selected_format()]
     tmp_summary = self._movie_summary_suffix()
     self.format_subtitle_label.setText(f"{tmp_spec.hint} · {tmp_summary}")
     if not self._export_active:
       self.export_button.setText(tmp_spec.button_label)
+    if tmp_spec.requires_even:
+      tmp_width = self.width_spin.value()
+      tmp_height = self.height_spin.value()
+      if (tmp_width % 2) or (tmp_height % 2):
+        self._set_dimensions(
+            _floor_even(tmp_width, 16), _floor_even(tmp_height, 16)
+        )
     tmp_enc = self.encoder_combo.currentText()
     self.quality_row.setEnabled(tmp_spec.uses_quality and tmp_enc != "convert")
     self._refresh_openh264_card()
@@ -1056,7 +1126,7 @@ class MovieExportDialog(QtWidgets.QDialog):
       state: Semantic state (idle, active, ready, or error).
     """
     self.export_status_label.setText(text)
-    self._set_widget_property(self.export_status_label, "state", state)
+    _widgets.set_widget_property(self.export_status_label, "state", state)
 
   def _refresh_export_status_idle(self) -> None:
     """Shows the render-time expectation caption when no export is running."""
@@ -1099,8 +1169,8 @@ class MovieExportDialog(QtWidgets.QDialog):
     """
     self.width_spin.blockSignals(True)
     self.height_spin.blockSignals(True)
-    self.width_spin.setValue(max(16, min(9999, int(width))))
-    self.height_spin.setValue(max(16, min(9999, int(height))))
+    self.width_spin.setValue(max(16, min(9998, int(width))))
+    self.height_spin.setValue(max(16, min(9998, int(height))))
     self.width_spin.blockSignals(False)
     self.height_spin.blockSignals(False)
 
@@ -1130,7 +1200,7 @@ class MovieExportDialog(QtWidgets.QDialog):
       else max(16, int(round(tmp_raw_h)))
     )
     self.height_spin.blockSignals(True)
-    self.height_spin.setValue(max(16, min(9999, tmp_new_h)))
+    self.height_spin.setValue(max(16, min(9998, tmp_new_h)))
     self.height_spin.blockSignals(False)
 
   def _on_height_changed(self, new_height: int) -> None:
@@ -1148,15 +1218,14 @@ class MovieExportDialog(QtWidgets.QDialog):
       else max(16, int(round(tmp_raw_w)))
     )
     self.width_spin.blockSignals(True)
-    self.width_spin.setValue(max(16, min(9999, tmp_new_w)))
+    self.width_spin.setValue(max(16, min(9998, tmp_new_w)))
     self.width_spin.blockSignals(False)
 
   def _refresh_encoder_badge(self) -> None:
     """Updates the status badge beside the encoder dropdown."""
     tmp_enc = self.encoder_combo.currentText()
     if tmp_enc == "ffmpeg":
-      tmp_first = pymol.movie.find_exe("ffmpeg")
-      tmp_bundled = pymol3_movie.bundled_ffmpeg_path()
+      tmp_first, tmp_bundled = _ffmpeg_paths()
       if tmp_first and tmp_bundled and (
           os.path.normcase(os.path.normpath(tmp_first))
           == os.path.normcase(os.path.normpath(tmp_bundled))
@@ -1174,7 +1243,9 @@ class MovieExportDialog(QtWidgets.QDialog):
       tmp_ok = _has_encoder_exe(tmp_enc)
       self.encoder_status_badge.setText("Found" if tmp_ok else "Missing")
       tmp_variant = "accent" if tmp_ok else "danger"
-    self._set_widget_property(self.encoder_status_badge, "badge", tmp_variant)
+    _widgets.set_widget_property(
+        self.encoder_status_badge, "badge", tmp_variant
+    )
 
   def _on_encoder_changed(self, _text: str) -> None:
     """Updates enabled formats and OpenH264 state for the chosen encoder.
@@ -1201,33 +1272,16 @@ class MovieExportDialog(QtWidgets.QDialog):
       else:
         self._switch_format("png")
 
-  def _set_widget_property(
-      self, widget: QtWidgets.QWidget, name: str, value: object
-  ) -> None:
-    """Updates a dynamic Qt stylesheet property and repolishes widget.
-
-    Args:
-      widget: Target widget.
-      name: Dynamic property name.
-      value: New property value.
-    """
-    widget.setProperty(name, value)
-    tmp_style = widget.style()
-    if tmp_style is not None:
-      tmp_style.unpolish(widget)
-      tmp_style.polish(widget)
-    widget.update()
-
   def _set_openh264_highlighted(self, highlighted: bool) -> None:
     """Highlights the inline OpenH264 card when prompting the user inline.
 
     Args:
       highlighted: True when prompting the user inline for OpenH264 action.
     """
-    self._set_widget_property(
-      self.openh264_card,
-      "highlighted",
-      "true" if highlighted else "false",
+    _widgets.set_widget_property(
+        self.openh264_card,
+        "highlighted",
+        "true" if highlighted else "false",
     )
 
   def _set_download_status(self, text: str, state: str = "idle") -> None:
@@ -1238,7 +1292,8 @@ class MovieExportDialog(QtWidgets.QDialog):
       state: Semantic state (idle, active, ready, error).
     """
     self.download_status_label.setText(text)
-    self._set_widget_property(self.download_status_label, "state", state)
+    self.download_status_label.setToolTip(text)
+    _widgets.set_widget_property(self.download_status_label, "state", state)
 
   def _is_downloading(self) -> bool:
     """Returns True while an OpenH264 background download is active.
@@ -1295,8 +1350,7 @@ class MovieExportDialog(QtWidgets.QDialog):
     """Updates steady enabled/disabled states and labels in OpenH264 card."""
     tmp_enc = self.encoder_combo.currentText()
     tmp_spec = _FORMAT_BY_KEY[self.selected_format()]
-    tmp_first = pymol.movie.find_exe("ffmpeg")
-    tmp_bundled = pymol3_movie.bundled_ffmpeg_path()
+    tmp_first, tmp_bundled = _ffmpeg_paths()
     tmp_needed = (
       tmp_enc == "ffmpeg"
       and tmp_spec.key in ("mp4", "mov")
@@ -1305,8 +1359,8 @@ class MovieExportDialog(QtWidgets.QDialog):
     tmp_downloading = self._is_downloading()
     tmp_has_dest = self._has_valid_destination()
 
-    self._set_widget_property(
-      self.openh264_card, "inactive", "false" if tmp_needed else "true"
+    _widgets.set_widget_property(
+        self.openh264_card, "inactive", "false" if tmp_needed else "true"
     )
     self.openh264_title_label.setEnabled(tmp_needed)
     self.openh264_desc_label.setEnabled(tmp_needed)
@@ -1321,7 +1375,9 @@ class MovieExportDialog(QtWidgets.QDialog):
       self.openh264_switch.setChecked(False)
       self.openh264_switch.blockSignals(False)
       self.openh264_status_badge.setText("Not needed")
-      self._set_widget_property(self.openh264_status_badge, "badge", "muted")
+      _widgets.set_widget_property(
+          self.openh264_status_badge, "badge", "muted"
+      )
       if tmp_enc != "ffmpeg":
         self.openh264_desc_label.setText(
             f"Only used when Encoder is set to ffmpeg (current: {tmp_enc})."
@@ -1340,8 +1396,7 @@ class MovieExportDialog(QtWidgets.QDialog):
       self.switch_gif_button.setEnabled(False)
       self.download_progress_bar.setRange(0, 100)
       self.download_progress_bar.setValue(0)
-      if not self._openh264_error_message:
-        self._set_download_status("Inactive", "idle")
+      self._set_download_status("Inactive", "idle")
       return
 
     self.openh264_desc_label.setText(
@@ -1375,7 +1430,9 @@ class MovieExportDialog(QtWidgets.QDialog):
 
     if tmp_ready:
       self.openh264_status_badge.setText("Ready")
-      self._set_widget_property(self.openh264_status_badge, "badge", "accent")
+      _widgets.set_widget_property(
+          self.openh264_status_badge, "badge", "accent"
+      )
       self._set_openh264_highlighted(False)
       if not tmp_downloading:
         self.download_progress_bar.setEnabled(True)
@@ -1384,7 +1441,9 @@ class MovieExportDialog(QtWidgets.QDialog):
         self._set_download_status("Downloaded", "ready")
     elif tmp_pref is False:
       self.openh264_status_badge.setText("Disabled")
-      self._set_widget_property(self.openh264_status_badge, "badge", "muted")
+      _widgets.set_widget_property(
+          self.openh264_status_badge, "badge", "muted"
+      )
       if not tmp_downloading and not self._openh264_error_message:
         self.download_progress_bar.setEnabled(False)
         self.download_progress_bar.setRange(0, 100)
@@ -1395,7 +1454,7 @@ class MovieExportDialog(QtWidgets.QDialog):
         )
     else:
       self.openh264_status_badge.setText("~1 MB download")
-      self._set_widget_property(self.openh264_status_badge, "badge", "info")
+      _widgets.set_widget_property(self.openh264_status_badge, "badge", "info")
       if not tmp_downloading and not self._openh264_error_message:
         self.download_progress_bar.setEnabled(False)
         self.download_progress_bar.setRange(0, 100)
@@ -1419,8 +1478,7 @@ class MovieExportDialog(QtWidgets.QDialog):
       pymol3_movie.set_openh264_preference(True)
       self._refresh_openh264_card()
       return
-    tmp_first = pymol.movie.find_exe("ffmpeg")
-    tmp_bundled = pymol3_movie.bundled_ffmpeg_path()
+    tmp_first, tmp_bundled = _ffmpeg_paths()
     if pymol3_movie.select_h264_encoder(None, tmp_bundled) is not None:
       pymol3_movie.set_openh264_preference(True)
       self._refresh_openh264_card()
@@ -1455,13 +1513,14 @@ class MovieExportDialog(QtWidgets.QDialog):
     self._cancel_event = threading.Event()
     tmp_cancel = self._cancel_event
 
+    tmp_state: dict[str, object] = {
+      "done": False,
+      "error": None,
+      "bytes": 0,
+      "total": 0,
+    }
     with self._download_lock:
-      self._download_state = {
-        "done": False,
-        "error": None,
-        "bytes": 0,
-        "total": 0,
-      }
+      self._download_state = tmp_state
 
     def _on_progress(done_bytes: int, total_bytes: int) -> None:
       """Receives download progress updates on the worker thread.
@@ -1476,8 +1535,8 @@ class MovieExportDialog(QtWidgets.QDialog):
       if tmp_cancel.is_set():
         raise _DownloadCancelled()
       with self._download_lock:
-        self._download_state["bytes"] = done_bytes
-        self._download_state["total"] = total_bytes
+        tmp_state["bytes"] = done_bytes
+        tmp_state["total"] = total_bytes
 
     def _worker() -> None:
       """Downloads Cisco's OpenH264 archive on a daemon thread."""
@@ -1487,10 +1546,10 @@ class MovieExportDialog(QtWidgets.QDialog):
         pass
       except Exception as exception:
         with self._download_lock:
-          self._download_state["error"] = exception
+          tmp_state["error"] = exception
       finally:
         with self._download_lock:
-          self._download_state["done"] = True
+          tmp_state["done"] = True
 
     self._download_thread = threading.Thread(target=_worker, daemon=True)
     self._download_thread.start()
@@ -1504,19 +1563,24 @@ class MovieExportDialog(QtWidgets.QDialog):
     if self._cancel_event is not None:
       self._cancel_event.set()
     self._download_timer.stop()
-    if self._download_thread is not None and self._download_thread.is_alive():
-      self._download_thread.join(timeout=1.0)
     self._download_thread = None
     self._export_after_download = False
     self._refresh_openh264_card()
 
   def _poll_download(self) -> None:
     """Polls OpenH264 download worker state and updates inline progress."""
+    if self._cancel_event is not None and self._cancel_event.is_set():
+      self._download_timer.stop()
+      self._download_thread = None
+      self._refresh_openh264_card()
+      return
+
     with self._download_lock:
-      tmp_done = bool(self._download_state.get("done"))
-      tmp_error = self._download_state.get("error")
-      tmp_bytes = int(self._download_state.get("bytes", 0))
-      tmp_total = int(self._download_state.get("total", 0))
+      tmp_state = self._download_state
+      tmp_done = bool(tmp_state.get("done"))
+      tmp_error = tmp_state.get("error")
+      tmp_bytes = int(tmp_state.get("bytes", 0))
+      tmp_total = int(tmp_state.get("total", 0))
 
     if tmp_total > 0:
       self.download_progress_bar.setRange(0, tmp_total)
@@ -1596,12 +1660,18 @@ class MovieExportDialog(QtWidgets.QDialog):
       ):
         tmp_exe = shutil.which(tmp_opener[0], path=tmp_search_path)
         if tmp_exe:
-          subprocess.Popen(
-              [tmp_exe, *tmp_opener[1:], tmp_dir],
-              env=tmp_env,
-              start_new_session=True,
-          )
-          return
+          try:
+            subprocess.Popen(
+                [tmp_exe, *tmp_opener[1:], tmp_dir],
+                env=tmp_env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            return
+          except OSError:
+            continue
       return
     QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(tmp_dir))
 
@@ -1612,8 +1682,7 @@ class MovieExportDialog(QtWidgets.QDialog):
     tmp_fmt = self.selected_format()
     tmp_enc = self.encoder_combo.currentText()
     if tmp_fmt in ("mp4", "mov") and tmp_enc == "ffmpeg":
-      tmp_first = pymol.movie.find_exe("ffmpeg")
-      tmp_bundled = pymol3_movie.bundled_ffmpeg_path()
+      tmp_first, tmp_bundled = _ffmpeg_paths()
       if pymol3_movie.select_h264_encoder(tmp_first, tmp_bundled) is None:
         if pymol3_movie.needs_openh264_option(tmp_first, tmp_bundled):
           tmp_pref = pymol3_movie.openh264_preference()
@@ -1623,6 +1692,22 @@ class MovieExportDialog(QtWidgets.QDialog):
             self._set_openh264_highlighted(True)
           return
     self._open_save_dialog_and_export()
+
+  def _finish_export(self, text: str, state: str, value: int = 0) -> None:
+    """Stops export polling and displays final completion or error status.
+
+    Args:
+      text: Final user-facing status message.
+      state: Semantic state (ready, error, or idle).
+      value: Final progress bar value (0 or 100).
+    """
+    self._export_timer.stop()
+    self._export_active = False
+    self.export_progress_bar.setRange(0, 100)
+    self.export_progress_bar.setValue(value)
+    self.export_progress_bar.setEnabled(value > 0)
+    self._set_export_status(text, state)
+    self._refresh_openh264_card()
 
   def _open_save_dialog_and_export(self) -> None:
     """Opens the Save As dialog and runs cmd.movie.produce or mpng."""
@@ -1638,13 +1723,21 @@ class MovieExportDialog(QtWidgets.QDialog):
     )
     if not tmp_fname:
       return
-    self._set_destination_dir(os.path.dirname(tmp_fname), persist=True)
+    tmp_parent_dir = os.path.dirname(tmp_fname)
+    if tmp_parent_dir:
+      self._set_destination_dir(tmp_parent_dir, persist=True)
 
     tmp_width = self.width_spin.value()
     tmp_height = self.height_spin.value()
     tmp_ray = self.render_ray_button.isChecked()
     tmp_started_at = time.monotonic()
     tmp_total_frames = self._frame_count()
+    tmp_prev_mtime: int | None = None
+    if tmp_spec.key == "png":
+      tmp_png_prefix = re.sub(r"[0-9]*\.png$", "", tmp_fname)
+      tmp_last_frame = f"{tmp_png_prefix}{tmp_total_frames:04d}.png"
+      if os.path.isfile(tmp_last_frame):
+        tmp_prev_mtime = os.stat(tmp_last_frame).st_mtime_ns
     try:
       if tmp_spec.key == "png":
         self._cmd.mpng(
@@ -1666,17 +1759,15 @@ class MovieExportDialog(QtWidgets.QDialog):
           quiet=0,
         )
     except Exception as exception:
-      self._export_active = False
-      self._export_timer.stop()
-      self.export_progress_bar.setRange(0, 100)
-      self.export_progress_bar.setValue(0)
-      self.export_progress_bar.setEnabled(False)
-      self._set_export_status(f"Export failed: {exception}", "error")
-      self._refresh_openh264_card()
+      self._finish_export(f"Export failed: {exception}", "error", 0)
       return
 
     self._start_export_tracking(
-        tmp_fname, tmp_spec.key, tmp_total_frames, tmp_started_at
+        tmp_fname,
+        tmp_spec.key,
+        tmp_total_frames,
+        tmp_started_at,
+        prev_mtime_ns=tmp_prev_mtime,
     )
 
   def _start_export_tracking(
@@ -1685,6 +1776,8 @@ class MovieExportDialog(QtWidgets.QDialog):
       format_key: str,
       total_frames: int,
       started_at: float,
+      *,
+      prev_mtime_ns: int | None = None,
   ) -> None:
     """Tracks async frame rendering and encoding progress until completion.
 
@@ -1693,38 +1786,28 @@ class MovieExportDialog(QtWidgets.QDialog):
       format_key: Selected export format key (mp4, webm, gif, mov, png, mpg).
       total_frames: Expected number of frames in the export.
       started_at: Monotonic timestamp captured when export began.
+      prev_mtime_ns: Mtime nanosecond snapshot before mpng for stale detection.
     """
     tmp_name = os.path.basename(target_path)
     tmp_elapsed = _format_elapsed(time.monotonic() - started_at)
     if format_key == "png":
-      tmp_prefix = (
-          target_path[:-4]
-          if target_path.lower().endswith(".png")
-          else target_path
-      )
+      tmp_prefix = re.sub(r"[0-9]*\.png$", "", target_path)
       tmp_last_frame = f"{tmp_prefix}{total_frames:04d}.png"
-      if (
-          os.path.isfile(tmp_last_frame)
-          and os.path.getsize(tmp_last_frame) > 0
-      ):
-        self.export_progress_bar.setEnabled(True)
-        self.export_progress_bar.setRange(0, 100)
-        self.export_progress_bar.setValue(100)
-        self._set_export_status(
-            f"Exported {total_frames} PNG frames in {tmp_elapsed}.", "ready"
-        )
-        return
       tmp_modal_fn = getattr(self._cmd, "get_modal_draw", None)
-      tmp_is_async = bool(glob.glob(f"{tmp_prefix}*.png")) or bool(
-          tmp_modal_fn is not None and tmp_modal_fn()
-      )
-      if not tmp_is_async:
-        self.export_progress_bar.setEnabled(True)
-        self.export_progress_bar.setRange(0, 100)
-        self.export_progress_bar.setValue(100)
-        self._set_export_status(
-            f"Exported {tmp_name} ({tmp_elapsed}).", "ready"
-        )
+      tmp_modal_active = bool(tmp_modal_fn is not None and tmp_modal_fn())
+      if not tmp_modal_active:
+        if _frame_file_is_fresh(tmp_last_frame, prev_mtime_ns):
+          self._finish_export(
+              f"Exported {total_frames} PNG frames in {tmp_elapsed}.",
+              "ready",
+              100,
+          )
+        else:
+          self._finish_export(
+              "Export finished without an output file (check PyMOL console).",
+              "error",
+              0,
+          )
         return
       self._export_active = True
       self._export_started_at = started_at
@@ -1734,6 +1817,7 @@ class MovieExportDialog(QtWidgets.QDialog):
           "total_frames": total_frames,
           "prefix": tmp_prefix,
           "last_frame": tmp_last_frame,
+          "prev_mtime_ns": prev_mtime_ns,
       }
       self.export_progress_bar.setEnabled(True)
       self.export_progress_bar.setRange(0, max(1, total_frames))
@@ -1747,17 +1831,17 @@ class MovieExportDialog(QtWidgets.QDialog):
       return
 
     tmp_work_dir = os.path.splitext(target_path)[0] + ".tmp"
-    if os.path.isfile(target_path) and not os.path.isdir(tmp_work_dir):
-      self.export_progress_bar.setEnabled(True)
-      self.export_progress_bar.setRange(0, 100)
-      self.export_progress_bar.setValue(100)
-      self._set_export_status(f"Exported {tmp_name} in {tmp_elapsed}.", "ready")
-      return
     if not os.path.isdir(tmp_work_dir):
-      self.export_progress_bar.setEnabled(True)
-      self.export_progress_bar.setRange(0, 100)
-      self.export_progress_bar.setValue(100)
-      self._set_export_status(f"Exported {tmp_name} ({tmp_elapsed}).", "ready")
+      if os.path.isfile(target_path):
+        self._finish_export(
+            f"Exported {tmp_name} in {tmp_elapsed}.", "ready", 100
+        )
+      else:
+        self._finish_export(
+            "Export finished without an output file (check PyMOL console).",
+            "error",
+            0,
+        )
       return
 
     tmp_img_ext = (
@@ -1796,21 +1880,37 @@ class MovieExportDialog(QtWidgets.QDialog):
     if tmp_format_key == "png":
       tmp_prefix = str(tmp_job.get("prefix", ""))
       tmp_last_frame = str(tmp_job.get("last_frame", ""))
-      tmp_count = min(
-          tmp_total_frames, len(glob.glob(f"{tmp_prefix}*.png"))
+      tmp_prev_mtime = tmp_job.get("prev_mtime_ns")
+      tmp_prev_ns = (
+          tmp_prev_mtime if isinstance(tmp_prev_mtime, int) else None
       )
-      if (
-          os.path.isfile(tmp_last_frame)
-          and os.path.getsize(tmp_last_frame) > 0
-      ):
-        self._export_timer.stop()
-        self._export_active = False
-        self.export_progress_bar.setRange(0, 100)
-        self.export_progress_bar.setValue(100)
-        self._set_export_status(
-            f"Exported {tmp_total_frames} PNG frames in {tmp_elapsed}.", "ready"
+      tmp_count = min(
+          tmp_total_frames,
+          len(glob.glob(f"{glob.escape(tmp_prefix)}*.png")),
+      )
+      if _frame_file_is_fresh(tmp_last_frame, tmp_prev_ns):
+        self._finish_export(
+            f"Exported {tmp_total_frames} PNG frames in {tmp_elapsed}.",
+            "ready",
+            100,
         )
-        self._refresh_openh264_card()
+        return
+      tmp_modal_fn = getattr(self._cmd, "get_modal_draw", None)
+      if tmp_modal_fn is not None and not tmp_modal_fn():
+        if os.path.isfile(tmp_last_frame) and os.path.getsize(
+            tmp_last_frame
+        ) > 0:
+          self._finish_export(
+              f"Exported {tmp_total_frames} PNG frames in {tmp_elapsed}.",
+              "ready",
+              100,
+          )
+        else:
+          self._finish_export(
+              "Export finished without all PNG frames (check PyMOL console).",
+              "error",
+              0,
+          )
         return
       self.export_progress_bar.setRange(0, tmp_total_frames)
       self.export_progress_bar.setValue(tmp_count)
@@ -1824,7 +1924,10 @@ class MovieExportDialog(QtWidgets.QDialog):
     tmp_work_dir = str(tmp_job.get("work_dir", ""))
     tmp_img_ext = str(tmp_job.get("img_ext", ".png"))
     if os.path.isdir(tmp_work_dir):
-      tmp_frames = glob.glob(os.path.join(tmp_work_dir, f"mov*{tmp_img_ext}"))
+      tmp_pattern = os.path.join(
+          glob.escape(tmp_work_dir), f"mov*{tmp_img_ext}"
+      )
+      tmp_frames = glob.glob(tmp_pattern)
       tmp_count = min(tmp_total_frames, len(tmp_frames))
       if tmp_count < tmp_total_frames:
         tmp_pct = int(round((tmp_count / tmp_total_frames) * 80))
@@ -1843,22 +1946,17 @@ class MovieExportDialog(QtWidgets.QDialog):
         )
       return
 
-    self._export_timer.stop()
-    self._export_active = False
     tmp_name = os.path.basename(tmp_target_path)
-    self.export_progress_bar.setRange(0, 100)
     if os.path.isfile(tmp_target_path):
-      self.export_progress_bar.setValue(100)
-      self._set_export_status(
-          f"Exported {tmp_name} in {tmp_elapsed}.", "ready"
+      self._finish_export(
+          f"Exported {tmp_name} in {tmp_elapsed}.", "ready", 100
       )
     else:
-      self.export_progress_bar.setValue(0)
-      self._set_export_status(
+      self._finish_export(
           "Export finished without an output file (check PyMOL console).",
           "error",
+          0,
       )
-    self._refresh_openh264_card()
 
   def apply_theme(self, scheme: str) -> None:
     """Applies Dark or Light Plugin Manager theme tokens across all widgets.
@@ -1910,12 +2008,10 @@ def show_movie_export_dialog(
   if tmp_existing is not None:
     try:
       tmp_existing.close()
+      tmp_existing.deleteLater()
     except RuntimeError:
       pass
-  tmp_dialog = MovieExportDialog(
-      parent if isinstance(parent, QtWidgets.QWidget) else parent,
-      preselect=preselect,
-  )
+  tmp_dialog = MovieExportDialog(parent, preselect=preselect)
   if parent is not None:
     parent._pymol3_movie_export_dialog = tmp_dialog
   tmp_dialog.show()

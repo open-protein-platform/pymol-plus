@@ -318,6 +318,142 @@ def connect_scheme_changed(
   return True
 
 
+def _build_combo_view_stylesheet(prefix: str, palette: ThemePalette) -> str:
+  """Builds shared QAbstractItemView popup QSS rules under prefix.
+
+  Args:
+    prefix: Selector prefix before QAbstractItemView.
+    palette: Active dark or light ThemePalette.
+
+  Returns:
+    Qt stylesheet fragment styling dropdown lists and items.
+  """
+  return (
+      f"{prefix} QAbstractItemView {{\n"
+      f"  background-color: {palette.surface_menu};\n"
+      f"  color: {palette.text_primary};\n"
+      f"  border: 1px solid {palette.border_strong};\n"
+      f"  border-radius: 8px;\n"
+      f"  padding: 4px;\n"
+      f"  outline: none;\n"
+      f"  selection-background-color: {palette.accent_subtle};\n"
+      f"  selection-color: {palette.text_primary};\n"
+      f"}}\n"
+      f"{prefix} QAbstractItemView::item {{\n"
+      f"  min-height: 26px;\n"
+      f"  padding: 4px 10px;\n"
+      f"  border: none;\n"
+      f"  border-radius: 5px;\n"
+      f"}}\n"
+      f"{prefix} QAbstractItemView::item:hover {{\n"
+      f"  background-color: {palette.surface_card_hover};\n"
+      f"}}\n"
+      f"{prefix} QAbstractItemView::item:selected {{\n"
+      f"  background-color: {palette.accent_subtle};\n"
+      f"  color: {palette.text_primary};\n"
+      f"}}\n"
+  )
+
+
+def _build_scrollbar_stylesheet(
+    scoped_prefix: str,
+    palette: ThemePalette,
+    *,
+    thickness: int = 8,
+    radius: int = 3,
+    min_length: int = 28,
+    horizontal: bool = True,
+    include_pressed: bool = False,
+) -> str:
+  """Builds shared rounded QScrollBar QSS rules for vertical/horizontal bars.
+
+  Args:
+    scoped_prefix: Container CSS selector prepended to QScrollBar rules.
+    palette: Active dark or light ThemePalette.
+    thickness: Track width/height in pixels.
+    radius: Handle corner radius in pixels.
+    min_length: Minimum handle length in pixels.
+    horizontal: Whether to include horizontal scrollbar styling.
+    include_pressed: Whether to style handle pressed state and borders.
+
+  Returns:
+    Scoped Qt stylesheet fragment styling scrollbars cleanly.
+  """
+  tmp_space = "margin: 4px 1px 4px 1px;" if thickness == 8 else (
+      "padding: 2px 1px 2px 1px;\n  margin: 0px;\n  border: none;"
+  )
+  tmp_hspace = "margin: 1px 4px 1px 4px;" if thickness == 8 else (
+      "padding: 1px 2px 1px 2px;\n  margin: 0px;\n  border: none;"
+  )
+  tmp_parts = [
+      f"{scoped_prefix} QScrollBar:vertical {{\n"
+      f"  background-color: transparent;\n"
+      f"  width: {thickness}px;\n"
+      f"  {tmp_space}\n"
+      f"}}\n"
+  ]
+  if horizontal:
+    tmp_parts.append(
+        f"{scoped_prefix} QScrollBar:horizontal {{\n"
+        f"  background-color: transparent;\n"
+        f"  height: {thickness}px;\n"
+        f"  {tmp_hspace}\n"
+        f"}}\n"
+        f"{scoped_prefix} QScrollBar::handle:vertical,\n"
+        f"{scoped_prefix} QScrollBar::handle:horizontal {{\n"
+        f"  background-color: {palette.scrollbar_thumb};\n"
+        f"  border: none;\n"
+        f"  border-radius: {radius}px;\n"
+        f"  min-height: {min_length}px;\n"
+        f"  min-width: {min_length}px;\n"
+        f"}}\n"
+        f"{scoped_prefix} QScrollBar::handle:vertical:hover,\n"
+        f"{scoped_prefix} QScrollBar::handle:horizontal:hover {{\n"
+        f"  background-color: {palette.scrollbar_hover};\n"
+        f"}}\n"
+    )
+    if include_pressed:
+      tmp_parts.append(
+          f"{scoped_prefix} QScrollBar::handle:vertical:pressed,\n"
+          f"{scoped_prefix} QScrollBar::handle:horizontal:pressed {{\n"
+          f"  background-color: {palette.scrollbar_pressed};\n"
+          f"}}\n"
+      )
+  else:
+    tmp_parts.append(
+        f"{scoped_prefix} QScrollBar::handle:vertical {{\n"
+        f"  background-color: {palette.scrollbar_thumb};\n"
+        f"  border-radius: {radius}px;\n"
+        f"  min-height: {min_length}px;\n"
+        f"}}\n"
+        f"{scoped_prefix} QScrollBar::handle:vertical:hover {{\n"
+        f"  background-color: {palette.scrollbar_hover};\n"
+        f"}}\n"
+    )
+  tmp_reset_selectors = (
+      "QScrollBar::add-line",
+      "QScrollBar::sub-line",
+      "QScrollBar::add-page",
+      "QScrollBar::sub-page",
+      "QScrollBar::up-arrow",
+      "QScrollBar::down-arrow",
+      "QScrollBar::left-arrow",
+      "QScrollBar::right-arrow",
+  )
+  tmp_joined = ",\n".join(
+      f"{scoped_prefix} {tmp_sel}" for tmp_sel in tmp_reset_selectors
+  )
+  tmp_parts.append(
+      f"{tmp_joined} {{\n"
+      f"  background: transparent;\n"
+      f"  border: none;\n"
+      f"  width: 0px;\n"
+      f"  height: 0px;\n"
+      f"}}\n"
+  )
+  return "".join(tmp_parts)
+
+
 def build_scenes_panel_stylesheet(palette: ThemePalette) -> str:
   """Builds a strictly scoped QSS stylesheet for #pymol3_panel_scenes.
 
@@ -433,34 +569,15 @@ def build_scenes_panel_stylesheet(palette: ThemePalette) -> str:
       f"  border: none;\n"
       f"  outline: none;\n"
       f"}}\n"
-      f"#pymol3_panel_scenes QListView#scenes_list_view "
-      f"QScrollBar:vertical {{\n"
-      f"  background-color: transparent;\n"
-      f"  width: 8px;\n"
-      f"  margin: 4px 1px 4px 1px;\n"
-      f"}}\n"
-      f"#pymol3_panel_scenes QListView#scenes_list_view "
-      f"QScrollBar::handle:vertical {{\n"
-      f"  background-color: {palette.scrollbar_thumb};\n"
-      f"  border-radius: 3px;\n"
-      f"  min-height: 28px;\n"
-      f"}}\n"
-      f"#pymol3_panel_scenes QListView#scenes_list_view "
-      f"QScrollBar::handle:vertical:hover {{\n"
-      f"  background-color: {palette.scrollbar_hover};\n"
-      f"}}\n"
-      f"#pymol3_panel_scenes QListView#scenes_list_view "
-      f"QScrollBar::add-line:vertical,\n"
-      f"#pymol3_panel_scenes QListView#scenes_list_view "
-      f"QScrollBar::sub-line:vertical,\n"
-      f"#pymol3_panel_scenes QListView#scenes_list_view "
-      f"QScrollBar::add-page:vertical,\n"
-      f"#pymol3_panel_scenes QListView#scenes_list_view "
-      f"QScrollBar::sub-page:vertical {{\n"
-      f"  background: transparent;\n"
-      f"  height: 0px;\n"
-      f"}}\n"
-      f"#pymol3_panel_scenes QLineEdit#scenes_inline_editor {{\n"
+      + _build_scrollbar_stylesheet(
+          "#pymol3_panel_scenes QListView#scenes_list_view",
+          palette,
+          thickness=8,
+          radius=3,
+          min_length=28,
+          horizontal=False,
+      )
+      + f"#pymol3_panel_scenes QLineEdit#scenes_inline_editor {{\n"
       f"  background-color: {palette.surface_input};\n"
       f"  color: {palette.text_primary};\n"
       f"  border: 1px solid {palette.accent_border};\n"
@@ -959,50 +1076,19 @@ def build_plugin_manager_stylesheet(palette: ThemePalette) -> str:
       f"  background-color: transparent;\n"
       f"  border: none;\n"
       f"}}\n"
-      f"{_scoped('QScrollBar:vertical')} {{\n"
-      f"  background-color: transparent;\n"
-      f"  width: 10px;\n"
-      f"  padding: 2px 1px 2px 1px;\n"
-      f"  margin: 0px;\n"
-      f"  border: none;\n"
-      f"}}\n"
-      f"{_scoped('QScrollBar:horizontal')} {{\n"
-      f"  background-color: transparent;\n"
-      f"  height: 10px;\n"
-      f"  padding: 1px 2px 1px 2px;\n"
-      f"  margin: 0px;\n"
-      f"  border: none;\n"
-      f"}}\n"
-      f"{_scoped('QScrollBar::handle:vertical')},\n"
-      f"{_scoped('QScrollBar::handle:horizontal')} {{\n"
-      f"  background-color: {palette.scrollbar_thumb};\n"
-      f"  border: none;\n"
-      f"  border-radius: 4px;\n"
-      f"  min-height: 36px;\n"
-      f"  min-width: 36px;\n"
-      f"}}\n"
-      f"{_scoped('QScrollBar::handle:vertical:hover')},\n"
-      f"{_scoped('QScrollBar::handle:horizontal:hover')} {{\n"
-      f"  background-color: {palette.scrollbar_hover};\n"
-      f"}}\n"
-      f"{_scoped('QScrollBar::handle:vertical:pressed')},\n"
-      f"{_scoped('QScrollBar::handle:horizontal:pressed')} {{\n"
-      f"  background-color: {palette.scrollbar_pressed};\n"
-      f"}}\n"
-      f"{_scoped('QScrollBar::add-line')},\n"
-      f"{_scoped('QScrollBar::sub-line')},\n"
-      f"{_scoped('QScrollBar::add-page')},\n"
-      f"{_scoped('QScrollBar::sub-page')},\n"
-      f"{_scoped('QScrollBar::up-arrow')},\n"
-      f"{_scoped('QScrollBar::down-arrow')},\n"
-      f"{_scoped('QScrollBar::left-arrow')},\n"
-      f"{_scoped('QScrollBar::right-arrow')} {{\n"
-      f"  background: transparent;\n"
-      f"  border: none;\n"
-      f"  height: 0px;\n"
-      f"  width: 0px;\n"
-      f"}}\n"
-      f"QToolTip,\n"
+      + "".join(
+          _build_scrollbar_stylesheet(
+              tmp_root_id,
+              palette,
+              thickness=10,
+              radius=4,
+              min_length=36,
+              horizontal=True,
+              include_pressed=True,
+          )
+          for tmp_root_id in tmp_root_ids
+      )
+      + f"QToolTip,\n"
       f"{_scoped('QToolTip')} {{\n"
       f"  background-color: {palette.tooltip_bg};\n"
       f"  color: {palette.text_primary};\n"
@@ -1045,6 +1131,9 @@ def _build_dialog_base_stylesheet(root_id: str, palette: ThemePalette) -> str:
       f"{root_id} QLabel[role='muted'] {{\n"
       f"  color: {palette.text_secondary};\n"
       f"  font-size: 12px;\n"
+      f"}}\n"
+      f"{root_id} QLabel[role='muted']:disabled {{\n"
+      f"  color: {palette.text_muted};\n"
       f"}}\n"
       f"{root_id} QLabel[role='section'] {{\n"
       f"  color: {palette.text_secondary};\n"
@@ -1279,30 +1368,8 @@ def _build_dialog_base_stylesheet(root_id: str, palette: ThemePalette) -> str:
       f"  border: none;\n"
       f"  padding: 0px;\n"
       f"}}\n"
-      f"{root_id} QComboBox QAbstractItemView {{\n"
-      f"  background-color: {palette.surface_menu};\n"
-      f"  color: {palette.text_primary};\n"
-      f"  border: 1px solid {palette.border_strong};\n"
-      f"  border-radius: 8px;\n"
-      f"  padding: 4px;\n"
-      f"  outline: none;\n"
-      f"  selection-background-color: {palette.accent_subtle};\n"
-      f"  selection-color: {palette.text_primary};\n"
-      f"}}\n"
-      f"{root_id} QComboBox QAbstractItemView::item {{\n"
-      f"  min-height: 26px;\n"
-      f"  padding: 4px 10px;\n"
-      f"  border: none;\n"
-      f"  border-radius: 5px;\n"
-      f"}}\n"
-      f"{root_id} QComboBox QAbstractItemView::item:hover {{\n"
-      f"  background-color: {palette.surface_card_hover};\n"
-      f"}}\n"
-      f"{root_id} QComboBox QAbstractItemView::item:selected {{\n"
-      f"  background-color: {palette.accent_subtle};\n"
-      f"  color: {palette.text_primary};\n"
-      f"}}\n"
-      f"{root_id} QSlider::groove:horizontal {{\n"
+      + _build_combo_view_stylesheet(f"{root_id} QComboBox", palette)
+      + f"{root_id} QSlider::groove:horizontal {{\n"
       f"  background-color: {palette.surface_placeholder};\n"
       f"  height: 4px;\n"
       f"  border-radius: 2px;\n"
@@ -1374,29 +1441,7 @@ def build_combo_popup_stylesheet(palette: ThemePalette) -> str:
       f"  margin: 0px;\n"
       f"  padding: 0px;\n"
       f"}}\n"
-      f"{tmp_root} QAbstractItemView {{\n"
-      f"  background-color: {palette.surface_menu};\n"
-      f"  color: {palette.text_primary};\n"
-      f"  border: 1px solid {palette.border_strong};\n"
-      f"  border-radius: 8px;\n"
-      f"  padding: 4px;\n"
-      f"  outline: none;\n"
-      f"  selection-background-color: {palette.accent_subtle};\n"
-      f"  selection-color: {palette.text_primary};\n"
-      f"}}\n"
-      f"{tmp_root} QAbstractItemView::item {{\n"
-      f"  min-height: 26px;\n"
-      f"  padding: 4px 10px;\n"
-      f"  border: none;\n"
-      f"  border-radius: 5px;\n"
-      f"}}\n"
-      f"{tmp_root} QAbstractItemView::item:hover {{\n"
-      f"  background-color: {palette.surface_card_hover};\n"
-      f"}}\n"
-      f"{tmp_root} QAbstractItemView::item:selected {{\n"
-      f"  background-color: {palette.accent_subtle};\n"
-      f"  color: {palette.text_primary};\n"
-      f"}}\n"
+      + _build_combo_view_stylesheet(tmp_root, palette)
   )
 
 
@@ -1468,42 +1513,14 @@ def build_file_dialog_stylesheet(palette: ThemePalette) -> str:
       f"  background-color: {palette.border_subtle};\n"
       f"  width: 1px;\n"
       f"}}\n"
-      f"{tmp_root} QScrollBar:vertical {{\n"
-      f"  background-color: transparent;\n"
-      f"  width: 8px;\n"
-      f"  margin: 4px 1px 4px 1px;\n"
-      f"}}\n"
-      f"{tmp_root} QScrollBar:horizontal {{\n"
-      f"  background-color: transparent;\n"
-      f"  height: 8px;\n"
-      f"  margin: 1px 4px 1px 4px;\n"
-      f"}}\n"
-      f"{tmp_root} QScrollBar::handle:vertical {{\n"
-      f"  background-color: {palette.scrollbar_thumb};\n"
-      f"  border-radius: 3px;\n"
-      f"  min-height: 28px;\n"
-      f"}}\n"
-      f"{tmp_root} QScrollBar::handle:horizontal {{\n"
-      f"  background-color: {palette.scrollbar_thumb};\n"
-      f"  border-radius: 3px;\n"
-      f"  min-width: 28px;\n"
-      f"}}\n"
-      f"{tmp_root} QScrollBar::handle:vertical:hover,\n"
-      f"{tmp_root} QScrollBar::handle:horizontal:hover {{\n"
-      f"  background-color: {palette.scrollbar_hover};\n"
-      f"}}\n"
-      f"{tmp_root} QScrollBar::add-line:vertical,\n"
-      f"{tmp_root} QScrollBar::sub-line:vertical,\n"
-      f"{tmp_root} QScrollBar::add-page:vertical,\n"
-      f"{tmp_root} QScrollBar::sub-page:vertical,\n"
-      f"{tmp_root} QScrollBar::add-line:horizontal,\n"
-      f"{tmp_root} QScrollBar::sub-line:horizontal,\n"
-      f"{tmp_root} QScrollBar::add-page:horizontal,\n"
-      f"{tmp_root} QScrollBar::sub-page:horizontal {{\n"
-      f"  background: transparent;\n"
-      f"  width: 0px;\n"
-      f"  height: 0px;\n"
-      f"}}\n"
+      + _build_scrollbar_stylesheet(
+          tmp_root,
+          palette,
+          thickness=8,
+          radius=3,
+          min_length=28,
+          horizontal=True,
+      )
   )
 
 
@@ -1517,8 +1534,22 @@ def build_movie_export_stylesheet(palette: ThemePalette) -> str:
     Scoped Qt stylesheet string affecting the Movie Export dialog.
   """
   tmp_root = "#pymol3_movie_export_dialog"
-  return _build_dialog_base_stylesheet(tmp_root, palette) + (
-      f"{tmp_root} QFrame#movie_openh264_card {{\n"
+  return (
+      _build_dialog_base_stylesheet(tmp_root, palette)
+      + f"{tmp_root} QScrollArea,\n"
+      f"{tmp_root} QWidget#movie_scroll_contents {{\n"
+      f"  background-color: transparent;\n"
+      f"  border: none;\n"
+      f"}}\n"
+      + _build_scrollbar_stylesheet(
+          tmp_root,
+          palette,
+          thickness=8,
+          radius=3,
+          min_length=28,
+          horizontal=False,
+      )
+      + f"{tmp_root} QFrame#movie_openh264_card {{\n"
       f"  background-color: {palette.surface_card};\n"
       f"  border: 1px solid {palette.info_border};\n"
       f"  border-radius: 10px;\n"
@@ -1538,13 +1569,6 @@ def build_movie_export_stylesheet(palette: ThemePalette) -> str:
       f"  min-width: 36px;\n"
       f"}}\n"
       f"{tmp_root} QLabel#movie_quality_value:disabled {{\n"
-      f"  color: {palette.text_muted};\n"
-      f"}}\n"
-      f"{tmp_root} QLabel#movie_quality_hint {{\n"
-      f"  color: {palette.text_secondary};\n"
-      f"  font-size: 12px;\n"
-      f"}}\n"
-      f"{tmp_root} QLabel#movie_quality_hint:disabled {{\n"
       f"  color: {palette.text_muted};\n"
       f"}}\n"
       f"{tmp_root} QLabel#movie_download_status[state='error'] {{\n"
