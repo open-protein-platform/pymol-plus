@@ -853,7 +853,9 @@ def test_destination_folder_todo_persistence_and_explorer_launch(
     assert tmp_dialog.open_folder_button.isEnabled()
 
     tmp_dialog.open_folder_button.click()
-    assert tmp_opened_urls == [str(tmp_chosen_dir)]
+    assert [
+        pathlib.Path(tmp_path_str) for tmp_path_str in tmp_opened_urls
+    ] == [tmp_chosen_dir]
 
     tmp_dialog.export_button.click()
     assert tmp_save_dirs == [str(tmp_chosen_dir)]
