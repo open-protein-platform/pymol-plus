@@ -35,15 +35,32 @@ case " ${ID} ${ID_LIKE:-} " in
     export DEBIAN_FRONTEND=noninteractive
     retry apt-get update -qq
     install_packages() { retry apt-get install -y -qq "$@" > /dev/null; }
+    upgrade_package() { install_packages "$@"; }
     TEST_PACKAGES=(xvfb libgl1-mesa-dri shared-mime-info)
     ;;
   *" fedora "*|*" rhel "*)
     # Leave mirrors slower than 100 kB/s (dnf's default limit is 1 kB/s)
     install_packages() { retry dnf install -y -q --setopt=minrate=100k --setopt=timeout=30 "$@"; }
+    # dnf install skips a local RPM with the same version as the installed release
+    upgrade_package() {
+      local NEW_VER OLD_VER
+      if [ -n "$PREVIOUS" ]; then
+        NEW_VER="$(rpm -qp --nosignature --qf '%{NAME}-%{EPOCH}:%{VERSION}-%{RELEASE}' "$1")"
+        OLD_VER="$(rpm -qp --nosignature --qf '%{NAME}-%{EPOCH}:%{VERSION}-%{RELEASE}' "$PREVIOUS")"
+        if [ "$NEW_VER" = "$OLD_VER" ]; then
+          retry dnf reinstall -y -q --setopt=minrate=100k --setopt=timeout=30 "$1"
+          shift
+          install_packages "$@"
+          return
+        fi
+      fi
+      install_packages "$@"
+    }
     TEST_PACKAGES=(xorg-x11-server-Xvfb mesa-dri-drivers shared-mime-info)
     ;;
   *" suse "*|*" opensuse "*)
     install_packages() { retry zypper --non-interactive --quiet install --allow-unsigned-rpm "$@"; }
+    upgrade_package() { install_packages "$@"; }
     TEST_PACKAGES=(xorg-x11-server-Xvfb Mesa-dri shared-mime-info)
     ;;
   *)
@@ -58,7 +75,7 @@ if [ -n "$PREVIOUS" ]; then
   install_packages "$PREVIOUS"
 fi
 # For the GUI test also an X server and the Mesa OpenGL drivers (part of every desktop)
-install_packages "$PACKAGE" "${TEST_PACKAGES[@]}"
+upgrade_package "$PACKAGE" "${TEST_PACKAGES[@]}"
 
 # Only the new version remains: one folder in /opt, the current command
 INSTALL_FOLDERS=(/opt/PyMOL-Open-Source-*)

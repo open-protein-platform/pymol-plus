@@ -1,0 +1,27 @@
+load("@rules_python//python:defs.bzl", "py_test")
+
+exports_files(
+    [
+        "catalog.json",
+        "catalog.schema.json",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+py_test(
+    name = "catalog_test",
+    size = "small",
+    srcs = ["catalog_test.py"],
+    data = [
+        "catalog.json",
+        "catalog.schema.json",
+    ],
+    legacy_create_init = False,
+    python_version = "3.13",
+)
+
+filegroup(
+    name = "python_srcs",
+    srcs = glob(["**/*.py"]),
+    visibility = ["//distribution/checks:__pkg__"],
+)

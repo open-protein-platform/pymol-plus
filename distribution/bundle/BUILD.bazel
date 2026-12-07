@@ -21,6 +21,7 @@ merge_wheel_files(
         "@app_pip//biopython:extracted_whl_files",
         "@app_pip//msgpack:extracted_whl_files",
         "@app_pip//numpy:extracted_whl_files",
+        "@app_pip//pip:extracted_whl_files",
         "@app_pip//pmw:extracted_whl_files",
         "@app_pip//pyside6_essentials:extracted_whl_files",
         "@app_pip//rules:extracted_whl_files",
@@ -107,6 +108,7 @@ app_bundle(
         "PySide6-Essentials",
         "shiboken6",
         "numpy",
+        "pip",
         "biopython",
         "Pmw",
         "msgpack",
@@ -129,6 +131,7 @@ app_bundle(
         "//distribution/edited:pmg_qt/pymol_qt_gui.py": "pmg_qt/pymol_qt_gui.py",
         "//distribution/edited:pymol/movie.py": "pymol/movie.py",
         "//distribution/edited:pymol/startup_wrapper.py": "pymol/startup_wrapper.py",
+        "//distribution/plugin_catalog:catalog.json": "pymol3/_plugins/catalog.json",
         "//distribution:alternative_design/alt_logo.png": "pymol/data/pymol/icons/alt_logo.png",
     } | select({
         "@platforms//os:windows": {"//distribution:os_specific/windows/splash.png": "pymol/data/pymol/splash.png"},

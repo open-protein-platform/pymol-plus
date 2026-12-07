@@ -47,4 +47,4 @@ ban-relative-imports = "all"
 
 [tool.ruff.lint.isort]
 force-single-line = true
-known-first-party = ["pymol", "pymol2", "pymol3", "pmg_qt", "chempy", "tests"]
+known-first-party = ["pymol", "pymol2", "pymol3", "pmg_qt", "pmg_tk", "chempy", "tests"]

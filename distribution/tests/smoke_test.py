@@ -1,3 +1,4 @@
+# Authors: Hannah Kullik, Martin Urban
 """Smoke test for the PyMOL-Open-Source application.
 
 Run it with the app's launcher, use tests/run_smoke_test.sh:
@@ -37,15 +38,23 @@ from pymol import cmd
 
 
 def check_bundled_modules_and_data() -> None:
-  # Modules that must be bundled explicitly or are loaded dynamically
+  """Verifies dynamically loaded Python modules and bundled data files."""
   import ssl  # noqa: F401
   import uuid  # noqa: F401
 
   import Bio  # noqa: F401  (used by pymol.seqalign)
+  import pip
   import pymol.parser
   import pymol.povray
   import pymol.vfont
   import pymol.wizard.mutagenesis  # noqa: F401
+  import pymol3._plugins.catalog
+
+  assert pip.__file__, "bundled pip missing"
+  tmp_catalog_file = pymol3._plugins.catalog.find_bundled_catalog()
+  assert tmp_catalog_file is not None and tmp_catalog_file.is_file(), (
+    "bundled catalog.json missing"
+  )
 
   for tmp_path in ("data/startup", "data/pymol/splash.png", "data/pymol/icons/alt_logo.png"):
     tmp_full_path = os.path.join(os.environ["PYMOL_PATH"], tmp_path)
@@ -77,6 +86,7 @@ def check_licenses() -> None:
                    "LGPL-3.0.txt", "PySide6_Essentials/LGPL-3.0.txt", "Python/LICENSE.txt"):
     tmp_text = tmp_licenses_dir / tmp_name
     assert tmp_text.is_file(), f"license file missing: {tmp_name}"
+  assert (tmp_licenses_dir / "pip").is_dir(), "license folder for pip missing"
   if tmp_app_root:
     tmp_ffmpeg_licenses = [
       "ffmpeg/LICENSE.ffmpeg-LGPLv2.1.txt",
