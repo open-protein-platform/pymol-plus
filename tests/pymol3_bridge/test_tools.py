@@ -239,3 +239,79 @@ def test_unknown_argument_rejected():
   """An argument a tool does not know is an error, not ignored."""
   with pytest.raises(ValueError, match="colour"):
     _call("list_objects", {"colour": "red"})
+
+
+@pytest.mark.parametrize(
+    ("tool", "args", "echo"),
+    [
+        ("run_python", {"code": "x = 1\nx"}, ["PyMOL>/x = 1", "PyMOL>/x"]),
+        (
+            "set_view",
+            {"view": [1.0] * 18},
+            ["PyMOL>set_view (" + ", ".join(["1.0"] * 18) + ")"],
+        ),
+        (
+            "align",
+            {"mobile": "copy", "target": "ala", "method": "align"},
+            ["PyMOL>align copy, ala"],
+        ),
+    ],
+)
+def test_changing_tools_echo_their_command(capsys, tool, args, echo):
+  """Each tool that changes PyMOL shows its command as a typed one would.
+
+  Args:
+    capsys: Captures what the tool prints.
+    tool: The tool.
+    args: Its arguments.
+    echo: The echoed lines expected.
+  """
+  cmd.create("copy", "ala")
+  cmd.translate([1.0, 0.0, 0.0], "copy", camera=0)
+  capsys.readouterr()
+
+  _call(tool, args)
+
+  tmp_lines = capsys.readouterr().out.splitlines()
+  assert [
+      tmp_line for tmp_line in tmp_lines if tmp_line.startswith("PyMOL>")
+  ] == echo
+
+
+def test_load_and_save_echo_their_command(capsys, tmp_path):
+  """load and save show the command with the absolute path.
+
+  Args:
+    capsys: Captures what the tools print.
+    tmp_path: Holds the saved and loaded file.
+  """
+  tmp_file = tmp_path / "ala.pdb"
+
+  _call("save", {"path": str(tmp_file)})
+  _call("load", {"path": str(tmp_file), "name": "copy"})
+
+  tmp_echo = [
+      tmp_line
+      for tmp_line in capsys.readouterr().out.splitlines()
+      if tmp_line.startswith("PyMOL>")
+  ]
+  assert tmp_echo == [
+      f"PyMOL>save {tmp_file}, all",
+      f"PyMOL>load {tmp_file}, copy",
+  ]
+
+
+def test_reading_tools_echo_nothing(capsys):
+  """Tools that only read PyMOL add nothing to the history.
+
+  Args:
+    capsys: Captures what the tools print.
+  """
+  _call("list_objects", {})
+  _call("get_view", {})
+  _call(
+      "measure",
+      {"kind": "distance", "selections": ["ala and name N", "ala and name CA"]},
+  )
+
+  assert "PyMOL>" not in capsys.readouterr().out

@@ -59,6 +59,45 @@ def _arguments(
   return {**defaults, **args}
 
 
+def _echo(cmd: object, line: str) -> None:
+  """Shows a command as typed: ``PyMOL>line`` in the output, and the log.
+
+  In the app the echoed line reaches the output panel and the command
+  history, so the user sees what Claude changed. Tools that only read
+  PyMOL echo nothing.
+
+  Args:
+    cmd: PyMOL's cmd module.
+    line: The command line.
+  """
+  print(f"PyMOL>{line}")
+  cmd.log(line + "\n")
+
+
+def _command(
+    name: str, positional: list, keywords: Mapping[str, object]
+) -> str:
+  """Writes a command line, leaving out empty arguments.
+
+  Args:
+    name: The command.
+    positional: Its leading arguments; empty ones at the end are left out.
+    keywords: Its keyword arguments; empty and zero ones are left out.
+
+  Returns:
+    The line, such as ``load /data/x.pdb, x, format=pdb``.
+  """
+  tmp_parts = [str(tmp_value) for tmp_value in positional]
+  while tmp_parts and not tmp_parts[-1]:
+    tmp_parts.pop()
+  tmp_parts += [
+      f"{tmp_key}={tmp_value}"
+      for tmp_key, tmp_value in keywords.items()
+      if tmp_value
+  ]
+  return f"{name} {', '.join(tmp_parts)}"
+
+
 def run_pymol(cmd: object, args: Mapping[str, object]) -> tuple:
   """Runs PyMOL command-language lines as if they were typed.
 
@@ -81,8 +120,7 @@ def run_pymol(cmd: object, args: Mapping[str, object]) -> tuple:
         tmp_parser.layer[tmp_parser.nest + 1].embed_sentinel is not None
     )
     if not tmp_in_block:
-      print(f"PyMOL>{tmp_line}")
-      cmd.log(tmp_line + "\n")
+      _echo(cmd, tmp_line)
     tmp_parser.parse(tmp_line, 0)
   return None, None
 
@@ -91,6 +129,8 @@ def run_python(cmd: object, args: Mapping[str, object]) -> tuple:
   """Runs Python in PyMOL's own namespace, where ``cmd`` is defined.
 
   Names it defines stay for later calls and for the user's typed Python.
+  Each line of the code is echoed as a ``/`` line, PyMOL's prefix for
+  Python at its prompt.
 
   Args:
     cmd: PyMOL's cmd module.
@@ -101,6 +141,8 @@ def run_python(cmd: object, args: Mapping[str, object]) -> tuple:
     None; and no image.
   """
   tmp_arguments = _arguments(args, {}, ("code",))
+  for tmp_line in str(tmp_arguments["code"]).splitlines():
+    _echo(cmd, f"/{tmp_line}")
   tmp_namespace = getattr(getattr(cmd, "_parser", None), "pymol_names", None)
   if tmp_namespace is None:
     tmp_namespace = {}
@@ -129,6 +171,14 @@ def load(cmd: object, args: Mapping[str, object]) -> tuple:
   tmp_arguments = _arguments(
       args, {"name": "", "state": 0, "format": ""}, ("path",)
   )
+  _echo(
+      cmd,
+      _command(
+          "load",
+          [tmp_arguments["path"], tmp_arguments["name"]],
+          {"state": tmp_arguments["state"], "format": tmp_arguments["format"]},
+      ),
+  )
   cmd.load(
       str(tmp_arguments["path"]),
       str(tmp_arguments["name"]),
@@ -149,6 +199,14 @@ def fetch(cmd: object, args: Mapping[str, object]) -> tuple:
     The names of the objects afterwards, and no image.
   """
   tmp_arguments = _arguments(args, {"name": "", "type": "cif"}, ("code",))
+  _echo(
+      cmd,
+      _command(
+          "fetch",
+          [tmp_arguments["code"], tmp_arguments["name"]],
+          {"type": tmp_arguments["type"]},
+      ),
+  )
   cmd.fetch(
       str(tmp_arguments["code"]),
       str(tmp_arguments["name"]),
@@ -214,7 +272,9 @@ def set_view(cmd: object, args: Mapping[str, object]) -> tuple:
   tmp_view = _arguments(args, {}, ("view",))["view"]
   if not isinstance(tmp_view, (list, tuple)) or len(tmp_view) != 18:
     raise ValueError("view must be the 18 numbers get_view gives")
-  cmd.set_view([float(tmp_number) for tmp_number in tmp_view])
+  tmp_numbers = [float(tmp_number) for tmp_number in tmp_view]
+  _echo(cmd, f"set_view ({', '.join(map(repr, tmp_numbers))})")
+  cmd.set_view(tmp_numbers)
   return None, None
 
 
@@ -313,9 +373,11 @@ def align(cmd: object, args: Mapping[str, object]) -> tuple:
   tmp_mobile = str(tmp_arguments["mobile"])
   tmp_target = str(tmp_arguments["target"])
   if tmp_method in ("align", "super"):
+    _echo(cmd, f"{tmp_method} {tmp_mobile}, {tmp_target}")
     tmp_result = getattr(cmd, tmp_method)(tmp_mobile, tmp_target)
     return {"rmsd": float(tmp_result[0]), "atoms": int(tmp_result[1])}, None
   if tmp_method == "cealign":
+    _echo(cmd, f"cealign {tmp_target}, {tmp_mobile}")
     tmp_result = cmd.cealign(tmp_target, tmp_mobile)
     return {
         "rmsd": float(tmp_result["RMSD"]),
@@ -410,10 +472,13 @@ def save(cmd: object, args: Mapping[str, object]) -> tuple:
     else:
       tmp_kind = "structure"
   if tmp_kind == "session":
+    _echo(cmd, f"save {tmp_path}")
     cmd.save(str(tmp_path), format="pse")
   elif tmp_kind == "image":
+    _echo(cmd, f"png {tmp_path}, ray=1")
     cmd.png(str(tmp_path), ray=1, quiet=1)
   elif tmp_kind == "structure":
+    _echo(cmd, f"save {tmp_path}, {tmp_arguments['selection']}")
     cmd.save(str(tmp_path), str(tmp_arguments["selection"]))
   else:
     raise ValueError(

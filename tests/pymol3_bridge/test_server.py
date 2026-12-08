@@ -158,7 +158,7 @@ def test_request_round_trip_run_python(make_server):
     )
   assert tmp_result["ok"]
   assert tmp_result["value"] == "42"
-  assert tmp_result["output"] == "x\n"
+  assert tmp_result["output"] == "PyMOL>/print('x'); 6 * 7\nx\n"
 
 
 def test_render_image_result_carries_png(make_server):
