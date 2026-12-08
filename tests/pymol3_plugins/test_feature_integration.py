@@ -137,3 +137,58 @@ def test_plugin_manager_menu_takeover_respects_gui_style(
   finally:
     tmp_window.close()
     tmp_window.deleteLater()
+
+
+def test_plugin_manager_action_replaced_again_after_reinitialize(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+) -> None:
+  """Plugin -> Initialize Plugin System gets the PyMOL+ dialog back.
+
+  Initializing the plugin system clears the Plugin menu and adds PyMOL's
+  own Plugin Manager action again; the new GUI replaces it once more.
+
+  Args:
+    monkeypatch: Pytest monkeypatch helper.
+    tmp_path: Pytest temporary directory.
+  """
+  if qt.QtWidgets.QApplication.instance() is None:
+    _APPLICATION.append(qt.QtWidgets.QApplication(["pymol3-feature-tests"]))
+  tmp_store = str(tmp_path / "settings.ini")
+  monkeypatch.setattr(app, "_state", app._State())
+  monkeypatch.setattr(app, "FEATURE_MODULES", ())
+  monkeypatch.setattr(
+      app,
+      "_open_settings",
+      lambda: qt.QtCore.QSettings(
+          tmp_store, qt.QtCore.QSettings.Format.IniFormat
+      ),
+  )
+  monkeypatch.setenv(app.ENVIRONMENT_VARIABLE, app.NEW)
+  app.register(_plugins.FEATURE)
+
+  tmp_window = qt.QtWidgets.QMainWindow()
+  tmp_bar = tmp_window.menuBar()
+  tmp_plugin_qt = tmp_bar.addMenu("Plugin")
+  tmp_plugin_qt.addAction("Plugin Manager")
+  tmp_window.menudict = {
+      "": tmp_bar,
+      "Display": tmp_bar.addMenu("Display"),
+      "PluginQt": tmp_plugin_qt,
+  }
+  monkeypatch.setattr(
+      _plugins, "start", lambda _window: None, raising=True
+  )
+  try:
+    app.start(tmp_window)
+    app.ready(tmp_window)
+    tmp_plugin_qt.clear()
+    tmp_original_action = tmp_plugin_qt.addAction("Plugin Manager")
+    app.plugins_initialized(tmp_window)
+
+    tmp_actions = tmp_plugin_qt.actions()
+    assert tmp_actions[0] is not tmp_original_action
+    assert tmp_actions[0].objectName() == "pymol3_plugin_manager_action"
+  finally:
+    tmp_window.close()
+    tmp_window.deleteLater()
