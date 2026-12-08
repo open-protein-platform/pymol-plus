@@ -331,7 +331,19 @@ class BridgeServer:
       return None
     connection.settimeout(None)
     with self._lock:
-      self._client = connection
+      # A bridge stopped while the user was asked lets nobody in; checked
+      # under the lock that stop's disconnect takes, so either this sees
+      # the stop or the stop sees the client.
+      tmp_stopped = self._listener is None
+      if tmp_stopped:
+        self._slot_taken = False
+      else:
+        self._client = connection
+    if tmp_stopped:
+      self._refuse(
+          connection, "denied", "PyMOL+ switched live mode off."
+      )
+      return None
     try:
       _bridge_protocol.send_frame(
           connection,

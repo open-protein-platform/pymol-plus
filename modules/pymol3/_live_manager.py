@@ -265,7 +265,13 @@ class LiveModeManager(QtCore.QObject):
     self._add_to_history(tmp_request_lines)
 
   def stop(self) -> None:
-    """Stops the bridge, if it runs; the stored choice stays."""
+    """Stops the bridge, if it runs; the stored choice stays.
+
+    Open questions close first, which answers them with Deny, so no
+    client gets in after live mode was switched off.
+    """
+    for tmp_box in list(self._questions):
+      tmp_box.reject()
     tmp_bridge, self._bridge = self._bridge, None
     if tmp_bridge is not None:
       tmp_bridge.stop()

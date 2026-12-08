@@ -349,3 +349,37 @@ def test_stop_returns_quickly(make_server):
   tmp_start = time.monotonic()
   tmp_server.stop()
   assert time.monotonic() - tmp_start < 1.0
+
+
+def test_allow_after_stop_is_refused(make_server):
+  """An Allow that comes after the bridge was stopped lets nobody in.
+
+  Args:
+    make_server: Makes started servers.
+  """
+  tmp_asked = threading.Event()
+  tmp_answer = threading.Event()
+
+  def tmp_confirm(client):
+    """Waits for the test's go, then allows.
+
+    Args:
+      client: The client's name.
+
+    Returns:
+      True, for Allow.
+    """
+    tmp_asked.set()
+    tmp_answer.wait(30)
+    return True
+
+  tmp_server, tmp_instance = make_server({"confirm": tmp_confirm})
+  with _connect(tmp_instance) as tmp_socket:
+    assert tmp_asked.wait(10)
+    tmp_stopper = threading.Thread(target=tmp_server.stop)
+    tmp_stopper.start()
+    time.sleep(0.5)
+    tmp_answer.set()
+    _assert_refused(tmp_socket, "denied")
+    tmp_stopper.join(10)
+  assert tmp_server.state == "stopped"

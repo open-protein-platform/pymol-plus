@@ -308,3 +308,20 @@ def test_stop_stops_bridge(window):
   _live_actions(window)[0].trigger()
   _live_manager.manager_for(window).stop()
   assert not conftest.FakeBridge.made[-1].running
+
+
+def test_switching_off_denies_open_question(window):
+  """Switching live mode off answers an open question with Deny.
+
+  Args:
+    window: The main window.
+  """
+  _start_app(window)
+  _live_actions(window)[0].trigger()
+  tmp_answers = _confirm_in_thread(window, "pymol-mcp")
+  assert _wait_for(lambda: _question_box() is not None)
+
+  _live_actions(window)[0].trigger()
+
+  assert _wait_for(lambda: tmp_answers == [False])
+  assert _wait_for(lambda: _question_box() is None)
