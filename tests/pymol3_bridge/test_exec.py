@@ -8,6 +8,7 @@ import pytest
 
 from pymol import cmd
 from pymol3 import _bridge_exec
+from pymol3 import _bridge_tools
 
 
 class _QueueCmd:
@@ -275,3 +276,77 @@ def test_timeout_interrupts_queue_mode_cmd():
   tmp_outcome = tmp_executor.run(_busy_loop, 0.3)
   assert tmp_outcome.timed_out
   assert tmp_cmd.interrupted
+
+
+class _FakeGuiThread:
+  """Runs handed-over functions on its own thread, as Qt's GUI thread does.
+
+  It stands in for ``MainThreadCaller``, which PyMOL's Qt GUI puts at
+  ``cmd._call_in_gui_thread``: the caller waits until the function ran.
+  """
+
+  def __init__(self) -> None:
+    """Starts the thread, which waits for functions."""
+    self._tasks = []
+    """The functions handed over, with the event that reports each done."""
+
+    self._ready = threading.Condition()
+    """Wakes the thread for a new function."""
+
+    self._thread = threading.Thread(
+        target=self._loop, name="fake-gui", daemon=True
+    )
+    """The thread that runs the functions."""
+    self._thread.start()
+
+  def call(self, function):
+    """Runs a function on the fake GUI thread and waits for it.
+
+    Args:
+      function: What to run there.
+
+    Returns:
+      Its value.
+    """
+    tmp_done = threading.Event()
+    tmp_result = []
+    with self._ready:
+      self._tasks.append((function, tmp_result, tmp_done))
+      self._ready.notify()
+    tmp_done.wait()
+    return tmp_result[0]
+
+  def _loop(self) -> None:
+    """Runs the handed-over functions, one after the other."""
+    while True:
+      with self._ready:
+        self._ready.wait_for(lambda: self._tasks)
+        tmp_function, tmp_result, tmp_done = self._tasks.pop(0)
+      tmp_result.append(tmp_function())
+      tmp_done.set()
+
+
+def test_gui_thread_command_finishes_in_queue_mode(monkeypatch):
+  """A command that hands its work to the GUI thread, as scene and png do in
+  the app, finishes: the request lets go of PyMOL's API lock meanwhile.
+
+  Args:
+    monkeypatch: Wires cmd to a fake GUI thread as PyMOL's Qt GUI does.
+  """
+  cmd.reinitialize()
+  tmp_gui = _FakeGuiThread()
+  monkeypatch.setattr(cmd, "_call_in_gui_thread", tmp_gui.call)
+  monkeypatch.setattr(
+      cmd,
+      "_call_with_opengl_context",
+      lambda function: cmd._call_in_gui_thread(function),
+  )
+  tmp_executor = _bridge_exec.Executor(cmd, "queue")
+
+  tmp_outcome = tmp_executor.run(
+      lambda: _bridge_tools.run_pymol(cmd, {"lines": "scene first, store"}),
+      10,
+  )
+
+  assert tmp_outcome.ok, tmp_outcome.error
+  assert "first" in cmd.get_scene_list()

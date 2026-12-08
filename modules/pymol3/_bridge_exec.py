@@ -86,6 +86,74 @@ class _Request:
     """Set once PyMOL's interrupt flag was raised for this request."""
 
 
+class _GuiCaller:
+  """Hands work to the GUI thread with PyMOL's API lock let go.
+
+  PyMOL's Qt GUI puts a caller at ``cmd._call_in_gui_thread`` that runs a
+  function on the GUI thread and waits for it; ``png`` without ray,
+  ``scene`` and ``draw`` hand their work over that way, and the work takes
+  the API lock. A request worker holds that lock for its whole request,
+  so it lets go of it, every level, while the GUI thread works, and takes
+  it again afterwards. Other threads call through unchanged.
+  """
+
+  def __init__(self, call: Callable, lock: object) -> None:
+    """Wraps the GUI's caller.
+
+    Args:
+      call: The caller PyMOL's GUI installed.
+      lock: PyMOL's API lock, a ``threading.RLock``.
+    """
+    self.call = call
+    """The caller PyMOL's GUI installed."""
+
+    self._lock = lock
+    """PyMOL's API lock."""
+
+    self.workers: set[int] = set()
+    """The idents of the request workers that are running."""
+
+  def __call__(self, function: Callable) -> object:
+    """Runs a function on the GUI thread and waits for it.
+
+    The lock is let go and taken back through the ``RLock`` methods that
+    ``threading.Condition`` uses, which keep the recursion level.
+
+    Args:
+      function: What to run there.
+
+    Returns:
+      Its value.
+    """
+    if (
+        threading.get_ident() not in self.workers
+        or not self._lock._is_owned()
+    ):
+      return self.call(function)
+    tmp_state = self._lock._release_save()
+    try:
+      return self.call(function)
+    finally:
+      self._lock._acquire_restore(tmp_state)
+
+
+def _gui_caller(cmd_module: object) -> _GuiCaller | None:
+  """Puts a ``_GuiCaller`` in front of PyMOL's GUI caller, once.
+
+  Args:
+    cmd_module: PyMOL's cmd module.
+
+  Returns:
+    The caller, or None when this PyMOL has no GUI caller.
+  """
+  tmp_call = getattr(cmd_module, "_call_in_gui_thread", None)
+  if tmp_call is None or isinstance(tmp_call, _GuiCaller):
+    return tmp_call
+  tmp_caller = _GuiCaller(tmp_call, cmd_module.lock_api)
+  cmd_module._call_in_gui_thread = tmp_caller
+  return tmp_caller
+
+
 class Executor:
   """Runs requests in one PyMOL, one at a time.
 
@@ -166,6 +234,27 @@ class Executor:
       self, operation: Callable[[], ToolResult], request: _Request
   ) -> None:
     """Runs on the worker thread: lock, capture, operation, outcome.
+
+    In the app (queue mode) the worker lets go of the API lock while the
+    GUI thread works for it (``_GuiCaller``).
+
+    Args:
+      operation: The tool's work.
+      request: Receives the outcome.
+    """
+    tmp_caller = _gui_caller(self._cmd) if self.feedback == "queue" else None
+    if tmp_caller is not None:
+      tmp_caller.workers.add(threading.get_ident())
+    try:
+      self._work_locked(operation, request)
+    finally:
+      if tmp_caller is not None:
+        tmp_caller.workers.discard(threading.get_ident())
+
+  def _work_locked(
+      self, operation: Callable[[], ToolResult], request: _Request
+  ) -> None:
+    """Runs the operation under the API lock and keeps its outcome.
 
     Args:
       operation: The tool's work.
