@@ -4,7 +4,7 @@ Claude can work in PyMOL for you: load structures, select and colour, measure, a
 
 pymol-mcp works in one of two places:
 
-- **Your open PyMOL+**, when you switch on live mode there. You see every command Claude runs.
+- **Your open PyMOL+**, when you switch on live mode there. You see each command Claude runs that changes your session.
 - **A headless PyMOL** of its own, without a window, when no PyMOL+ is in live mode. It ends with Claude's session.
 
 Every answer Claude gets ends with the PyMOL that answered, for example `[answered by: live PyMOL+ (pid 4242)]` or `[answered by: headless PyMOL]`.
@@ -17,7 +17,7 @@ Live mode needs the new GUI: **Display -> New GUI** (or start with `--new-gui`).
 2. When Claude connects for the first time, PyMOL+ asks: **Claude wants to control PyMOL+.** Choose **Allow** or **Deny**. Allow holds until PyMOL+ closes. Without an answer, the connection is refused after 60 seconds.
 3. While Claude is connected, the status bar shows **Claude connected** with a **Disconnect** button. Disconnect drops the connection; live mode stays on.
 
-Claude's commands appear in the output panel and in the command history, as if you had typed them. Choose **Plugin -> Allow Claude to control PyMOL+** again to switch live mode off.
+Claude's commands, and its Python code as `/` lines, appear in the output panel and in the command history, as if you had typed them. Reading tools (listing objects, reading the view, measuring, rendering a preview image) change nothing and add no command. Choose **Plugin -> Allow Claude to control PyMOL+** again to switch live mode off.
 
 ## Install the pymol-mcp command
 
@@ -90,7 +90,7 @@ Without a PyMOL+ in live mode, pymol-mcp starts a headless PyMOL the first time 
 | `save` | Saves a session, a structure or an image |
 | `connect`, `list_instances` | Choose the PyMOL to work in |
 
-Each tool call has a timeout (120 seconds unless Claude asks for another). A command that runs longer is stopped, and Claude is told.
+Each tool call has a timeout (120 seconds unless Claude asks for another). Python loops, PyMOL commands and ray tracing that run longer are stopped, and Claude is told. A blocking call, such as a long shell command or `time.sleep`, cannot be stopped: it keeps PyMOL busy until it ends, and Claude is told that it is still running.
 
 ## Safety
 

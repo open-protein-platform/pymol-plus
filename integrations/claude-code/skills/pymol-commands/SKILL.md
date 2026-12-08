@@ -21,7 +21,8 @@ description: PyMOL's command language and selection syntax for the pymol-plus MC
 | `connect`, `list_instances` | Choose the user's live PyMOL+ or a headless PyMOL |
 
 Every result ends with `[answered by: ...]`. "live PyMOL+" is the user's own
-window: they see each command, and their session is what you change.
+window: they see each command that changes it, and their session is what
+you change.
 "headless PyMOL" is a private PyMOL of this conversation. Look at the result
 with `render_image` after visual changes, and say which PyMOL you worked in.
 
