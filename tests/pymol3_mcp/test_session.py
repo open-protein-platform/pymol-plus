@@ -1,0 +1,223 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""Tests of how pymol-mcp chooses and keeps the PyMOL it works in."""
+
+import os
+import subprocess
+import sys
+import time
+
+import pytest
+
+from pymol import cmd
+from pymol3 import _bridge_discovery
+from pymol3 import _mcp_session
+from pymol3 import bridge
+
+
+@pytest.fixture
+def live_bridges():
+  """Makes bridges on the test's PyMOL that look like live PyMOL+ apps.
+
+  Each is discoverable under the id of a running process of its own.
+
+  Yields:
+    A function taking the start time to advertise and giving the bridge
+    and the process id it is listed under.
+  """
+  tmp_made = []
+
+  def tmp_make(started: float):
+    """Starts one bridge and lists it as a live PyMOL+.
+
+    Args:
+      started: The start time its discovery file names.
+
+    Returns:
+      The bridge and its process id.
+    """
+    tmp_process = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(120)"]
+    )
+    tmp_server = bridge.BridgeServer(
+        cmd, mode="headless", confirm=None, feedback="fd"
+    )
+    tmp_instance = dict(tmp_server.start())
+    tmp_instance.update(pid=tmp_process.pid, started=started, mode="live")
+    _bridge_discovery.write_instance(tmp_instance)
+    tmp_made.append((tmp_server, tmp_process))
+    return tmp_server, tmp_process.pid
+
+  cmd.reinitialize()
+  yield tmp_make
+  for tmp_server, tmp_process in tmp_made:
+    tmp_server.stop()
+    tmp_process.kill()
+    tmp_process.wait()
+
+
+@pytest.fixture
+def session():
+  """Gives a session; it is closed after the test.
+
+  Yields:
+    The session.
+  """
+  tmp_session = _mcp_session.Session()
+  yield tmp_session
+  tmp_session.close()
+
+
+def _process_gone(pid: int, timeout: float) -> bool:
+  """Waits for a process to end.
+
+  Args:
+    pid: The process id.
+    timeout: The longest wait, in seconds.
+
+  Returns:
+    Whether it ended in time.
+  """
+  tmp_end = time.monotonic() + timeout
+  while time.monotonic() < tmp_end:
+    if not _bridge_discovery._process_alive(pid):
+      return True
+    time.sleep(0.1)
+  return False
+
+
+def test_session_prefers_newest_live_instance(live_bridges, session):
+  """With two live PyMOL+ apps the newest one answers.
+
+  Args:
+    live_bridges: Makes live-looking bridges.
+    session: The session.
+  """
+  live_bridges(1.0)
+  _, tmp_newest_pid = live_bridges(2.0)
+  tmp_outcome, tmp_label = session.call("list_objects", {}, 30.0)
+  assert tmp_outcome.ok
+  assert tmp_label == f"live PyMOL+ (pid {tmp_newest_pid})"
+
+
+def test_session_falls_back_to_headless(session):
+  """Without a live PyMOL+ a headless one answers.
+
+  Args:
+    session: The session.
+  """
+  tmp_outcome, tmp_label = session.call(
+      "run_pymol", {"lines": "fragment ala\ncount_atoms"}, 60.0
+  )
+  assert tmp_outcome.ok, tmp_outcome.error
+  assert tmp_label == "headless PyMOL"
+  assert "count_atoms: 10 atoms" in tmp_outcome.output
+
+
+def test_session_keeps_its_choice(live_bridges, session):
+  """A live PyMOL+ that opens later does not take over the session.
+
+  Args:
+    live_bridges: Makes live-looking bridges.
+    session: The session.
+  """
+  session.call("list_objects", {}, 60.0)
+  live_bridges(5.0)
+  assert session.call("list_objects", {}, 30.0)[1] == "headless PyMOL"
+
+
+def test_session_reports_lost_live_without_fallback(live_bridges, session):
+  """When the live PyMOL+ goes away the session says so, starting nothing.
+
+  Args:
+    live_bridges: Makes live-looking bridges.
+    session: The session.
+  """
+  tmp_server, _ = live_bridges(1.0)
+  session.call("list_objects", {}, 30.0)
+  tmp_server.stop()
+  for _ in range(2):
+    with pytest.raises(_mcp_session.BridgeUnavailable, match="connect"):
+      session.call("list_objects", {}, 30.0)
+  assert session.child_pid() is None
+
+
+def test_live_mode_asked_without_live_instance(session):
+  """Asking for live mode without a live PyMOL+ explains how to get one.
+
+  Args:
+    session: The session.
+  """
+  with pytest.raises(
+      _mcp_session.BridgeUnavailable, match="Allow Claude to control"
+  ):
+    session.connect("live")
+
+
+def test_connect_switches_mode(live_bridges, session):
+  """connect chooses live or headless explicitly.
+
+  Args:
+    live_bridges: Makes live-looking bridges.
+    session: The session.
+  """
+  _, tmp_pid = live_bridges(1.0)
+  assert "headless PyMOL" in session.connect("headless")
+  assert session.call("list_objects", {}, 60.0)[1] == "headless PyMOL"
+  assert f"pid {tmp_pid}" in session.connect("live", tmp_pid)
+  assert session.call("list_objects", {}, 30.0)[1] == (
+      f"live PyMOL+ (pid {tmp_pid})"
+  )
+
+
+def test_connect_unknown_instance(live_bridges, session):
+  """An instance id that is not listed is refused.
+
+  Args:
+    live_bridges: Makes live-looking bridges.
+    session: The session.
+  """
+  live_bridges(1.0)
+  with pytest.raises(_mcp_session.BridgeUnavailable, match="12345678"):
+    session.connect("live", 12345678)
+
+
+def test_instances_hide_tokens(live_bridges, session):
+  """Listed instances never show their token.
+
+  Args:
+    live_bridges: Makes live-looking bridges.
+    session: The session.
+  """
+  live_bridges(1.0)
+  tmp_instances = session.instances()
+  assert len(tmp_instances) == 1
+  assert "token" not in tmp_instances[0]
+
+
+def test_mode_from_environment(monkeypatch, live_bridges):
+  """PYMOL_MCP_MODE=headless skips the live PyMOL+.
+
+  Args:
+    monkeypatch: Sets the environment.
+    live_bridges: Makes live-looking bridges.
+  """
+  live_bridges(1.0)
+  monkeypatch.setenv("PYMOL_MCP_MODE", "headless")
+  tmp_session = _mcp_session.Session()
+  try:
+    assert tmp_session.call("list_objects", {}, 60.0)[1] == "headless PyMOL"
+  finally:
+    tmp_session.close()
+
+
+def test_session_end_stops_child(session):
+  """Closing the session ends the headless child.
+
+  Args:
+    session: The session.
+  """
+  session.call("list_objects", {}, 60.0)
+  tmp_pid = session.child_pid()
+  assert tmp_pid is not None and tmp_pid != os.getpid()
+  session.close()
+  assert _process_gone(tmp_pid, 10)
