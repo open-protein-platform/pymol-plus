@@ -2,7 +2,9 @@
 """Live mode in PyMOL+'s window: the bridge Claude controls PyMOL+ through.
 
 **Plugin → Allow Claude to control PyMOL+** switches live mode on and off;
-the choice is remembered. While it is on, a bridge (``pymol3.bridge``)
+the choice is remembered. **Plugin → Install the pymol-mcp command** puts
+Claude's MCP server on the user's PATH (``pymol3._mcp_install``) and offers
+Claude Desktop's configuration. While it is on, a bridge (``pymol3.bridge``)
 runs in the app and is discoverable by Claude's MCP server. Each new
 client is asked about once, in a question that gives up after
 ``bridge.CONFIRM_TIMEOUT`` seconds; the status bar shows "Claude
@@ -19,11 +21,13 @@ from __future__ import annotations
 
 import functools
 import importlib
+import pathlib
 import threading
 
 import pymol.Qt
 from pymol import colorprinting
 from pymol3 import _live_status_panel
+from pymol3 import _mcp_install
 from pymol3 import app
 from pymol3 import bridge
 
@@ -50,6 +54,18 @@ STATUS_NAME = "pymol3_mcp_status"
 
 QUESTION_NAME = "pymol3_mcp_question"
 """The Allow / Deny question's object name."""
+
+INSTALL_ACTION_TEXT = "Install the pymol-mcp command..."
+"""The Plugin menu's entry that installs Claude's MCP server."""
+
+INSTALL_ACTION_NAME = "pymol3_mcp_install_action"
+"""The install entry's object name."""
+
+INSTALL_RESULT_NAME = "pymol3_mcp_install_result"
+"""The object name of the dialog that reports an install."""
+
+COPY_CONFIG_TEXT = "Copy Claude Desktop configuration"
+"""The result dialog's button that copies Claude Desktop's configuration."""
 
 BRIDGE_FACTORY = bridge.BridgeServer
 """Makes the bridge; the tests put a fake one here."""
@@ -202,7 +218,10 @@ class LiveModeManager(QtCore.QObject):
     self._update_action()
 
   def add_menu_entries(self) -> None:
-    """Adds the live mode toggle to the Plugin menu, once."""
+    """Adds the live mode toggle and the install entry to the Plugin menu.
+
+    Entries an earlier call added are replaced, so each is there once.
+    """
     tmp_menus = getattr(self._window, "menudict", None)
     if not isinstance(tmp_menus, dict):
       return
@@ -210,7 +229,7 @@ class LiveModeManager(QtCore.QObject):
     if tmp_menu is None:
       return
     for tmp_action in tmp_menu.actions():
-      if tmp_action.objectName() == LIVE_ACTION_NAME:
+      if tmp_action.objectName() in (LIVE_ACTION_NAME, INSTALL_ACTION_NAME):
         tmp_menu.removeAction(tmp_action)
     tmp_action = QtGui.QAction(LIVE_ACTION_TEXT, tmp_menu)
     tmp_action.setObjectName(LIVE_ACTION_NAME)
@@ -222,6 +241,13 @@ class LiveModeManager(QtCore.QObject):
     )
     tmp_menu.addAction(tmp_action)
     self._connect_action_signals(tmp_action)
+    tmp_install = QtGui.QAction(INSTALL_ACTION_TEXT, tmp_menu)
+    tmp_install.setObjectName(INSTALL_ACTION_NAME)
+    tmp_install.setToolTip(
+        "Put pymol-mcp, Claude's MCP server for PyMOL+, on your PATH"
+    )
+    tmp_menu.addAction(tmp_install)
+    self._connect_install_signals(tmp_install)
 
   def flush_to_panel(self) -> None:
     """Shows the bridge's lines in the output panel and the history."""
@@ -284,6 +310,31 @@ class LiveModeManager(QtCore.QObject):
       action: The Plugin menu's toggle.
     """
     action.triggered.connect(self.__slot_toggle_live_mode)
+
+  def _connect_install_signals(self, action: QtGui.QAction) -> None:
+    """Connects a newly made install entry.
+
+    Args:
+      action: The Plugin menu's install entry.
+    """
+    action.triggered.connect(self.__slot_install_command)
+
+  def _connect_result_signals(
+      self,
+      box: QtWidgets.QMessageBox,
+      copy: QtWidgets.QAbstractButton,
+      command: pathlib.Path,
+  ) -> None:
+    """Connects a newly made install result to its copy button.
+
+    Args:
+      box: The result dialog.
+      copy: Its button that copies Claude Desktop's configuration.
+      command: The installed command.
+    """
+    box.buttonClicked.connect(
+        functools.partial(self.__slot_copy_desktop_config, copy, command)
+    )
 
   def _connect_panel_signals(
       self, panel: _live_status_panel.LiveStatusPanel
@@ -374,6 +425,49 @@ class LiveModeManager(QtCore.QObject):
       checked: The toggle's new state.
     """
     self.set_enabled(checked)
+
+  def __slot_install_command(self) -> None:
+    """Installs pymol-mcp and shows what was done."""
+    try:
+      tmp_result = _mcp_install.install()
+    except (_mcp_install.InstallError, OSError) as exception:
+      QtWidgets.QMessageBox.warning(
+          self._window,
+          "PyMOL+",
+          f"The pymol-mcp command could not be installed: {exception}",
+      )
+      return
+    tmp_box = QtWidgets.QMessageBox(self._window)
+    tmp_box.setObjectName(INSTALL_RESULT_NAME)
+    tmp_box.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose)
+    tmp_box.setIcon(QtWidgets.QMessageBox.Icon.Information)
+    tmp_box.setWindowTitle("PyMOL+")
+    tmp_box.setText("The pymol-mcp command is installed.")
+    tmp_box.setInformativeText(tmp_result.message)
+    tmp_copy = tmp_box.addButton(
+        COPY_CONFIG_TEXT, QtWidgets.QMessageBox.ButtonRole.ActionRole
+    )
+    tmp_box.addButton(QtWidgets.QMessageBox.StandardButton.Close)
+    self._connect_result_signals(tmp_box, tmp_copy, tmp_result.command)
+    tmp_box.open()
+
+  def __slot_copy_desktop_config(
+      self,
+      copy: QtWidgets.QAbstractButton,
+      command: pathlib.Path,
+      clicked: QtWidgets.QAbstractButton,
+  ) -> None:
+    """Copies Claude Desktop's configuration when its button was clicked.
+
+    Args:
+      copy: The result dialog's copy button.
+      command: The installed command.
+      clicked: The button the user clicked.
+    """
+    if clicked is copy:
+      QtWidgets.QApplication.clipboard().setText(
+          _mcp_install.claude_desktop_config(command)
+      )
 
   # </editor-fold>
 
