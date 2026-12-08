@@ -2,6 +2,7 @@
 """Tests of how pymol-mcp chooses and keeps the PyMOL it works in."""
 
 import os
+import socket
 import subprocess
 import sys
 import time
@@ -221,3 +222,54 @@ def test_session_end_stops_child(session):
   assert tmp_pid is not None and tmp_pid != os.getpid()
   session.close()
   assert _process_gone(tmp_pid, 10)
+
+
+@pytest.fixture
+def stale_instance():
+  """Lists a live PyMOL+ whose bridge is gone, under a running process.
+
+  This is what a crashed PyMOL+ leaves when its process id is reused.
+
+  Yields:
+    The process id it is listed under.
+  """
+  tmp_process = subprocess.Popen(
+      [sys.executable, "-c", "import time; time.sleep(120)"]
+  )
+  with socket.socket() as tmp_probe:
+    tmp_probe.bind(("127.0.0.1", 0))
+    tmp_port = tmp_probe.getsockname()[1]
+  _bridge_discovery.write_instance({
+      "pid": tmp_process.pid,
+      "port": tmp_port,
+      "token": "stale",
+      "mode": "live",
+      "started": time.time(),
+  })
+  yield tmp_process.pid
+  tmp_process.kill()
+  tmp_process.wait()
+
+
+def test_session_skips_unreachable_live_instance(stale_instance, session):
+  """A listed PyMOL+ that nothing answers for leaves auto mode headless.
+
+  Args:
+    stale_instance: The unreachable PyMOL+'s process id.
+    session: The session.
+  """
+  tmp_outcome, tmp_label = session.call("run_python", {"code": "1 + 1"}, 60.0)
+
+  assert tmp_outcome.ok, tmp_outcome.error
+  assert tmp_label == "headless PyMOL"
+
+
+def test_live_mode_reports_unreachable_instance(stale_instance, session):
+  """Asked for live mode, an unreachable PyMOL+ is reported, not skipped.
+
+  Args:
+    stale_instance: The unreachable PyMOL+'s process id.
+    session: The session.
+  """
+  with pytest.raises(_mcp_session.BridgeUnavailable, match="reach"):
+    session.connect("live", stale_instance)

@@ -191,6 +191,9 @@ class Session:
   def _open(self, instance: int | None) -> None:
     """Connects to a PyMOL as the mode says.
 
+    Live PyMOL+ apps are tried newest first; one whose bridge nothing
+    answers for is skipped, and auto mode falls back to a headless PyMOL.
+
     Args:
       instance: The live PyMOL+'s process id, or None for the newest.
 
@@ -210,12 +213,23 @@ class Session:
               f"No live PyMOL+ with process id {instance}; call"
               " list_instances to see the running ones."
           )
-      if tmp_live:
-        tmp_client = _mcp_client.BridgeClient(tmp_live[0])
-        tmp_client.connect()
+      tmp_unreachable = None
+      for tmp_entry in tmp_live:
+        tmp_client = _mcp_client.BridgeClient(tmp_entry)
+        try:
+          tmp_client.connect()
+        except _mcp_client.BridgeUnreachable as exception:
+          # A crashed PyMOL+ leaves its file behind, and its process id
+          # may run another program by now: try the next one.
+          tmp_unreachable = exception
+          continue
         self._client = tmp_client
-        self._label = _live_label(tmp_live[0].get("pid"))
+        self._label = _live_label(tmp_entry.get("pid"))
         return
+      if tmp_unreachable is not None and (
+          self._mode == "live" or instance is not None
+      ):
+        raise tmp_unreachable
       if self._mode == "live":
         raise BridgeUnavailable(NO_LIVE_MESSAGE)
     tmp_client = _mcp_client.BridgeClient(self._start_child())

@@ -38,6 +38,10 @@ class BridgeUnavailable(Exception):
   """The bridge cannot be used; the message says why and what to do."""
 
 
+class BridgeUnreachable(BridgeUnavailable):
+  """Nothing answers at the bridge's address: its PyMOL is gone."""
+
+
 class BridgeClient:
   """One connection to one bridge.
 
@@ -70,15 +74,16 @@ class BridgeClient:
     """Reaches the bridge and passes its handshake.
 
     Raises:
-      BridgeUnavailable: The bridge cannot be reached or turned the client
-        away; the message is the bridge's own when it gave one.
+      BridgeUnreachable: Nothing answers at the bridge's address.
+      BridgeUnavailable: The bridge turned the client away; the message
+        is the bridge's own when it gave one.
     """
     try:
       tmp_socket = socket.create_connection(
           ("127.0.0.1", int(self._info["port"])), CONNECT_TIMEOUT
       )
     except (OSError, KeyError, TypeError, ValueError) as exception:
-      raise BridgeUnavailable(
+      raise BridgeUnreachable(
           f"Cannot reach the PyMOL bridge: {exception}"
       ) from exception
     try:
