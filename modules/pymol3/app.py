@@ -60,7 +60,11 @@ The app's ``startup_wrapper.py`` sets it from ``--new-gui`` and
 ``--classic-gui`` under the same name, before this package can be imported.
 """
 
-FEATURE_MODULES: tuple[str, ...] = ("pymol3.scenes", "pymol3._plugins")
+FEATURE_MODULES: tuple[str, ...] = (
+    "pymol3.scenes",
+    "pymol3._plugins",
+    "pymol3._live",
+)
 """The modules of the PyMOL+ GUI features, imported by ``start``."""
 
 SETTINGS_ORGANIZATION = "PyMOL-Open-Source"
@@ -148,6 +152,18 @@ def _open_settings() -> QtCore.QSettings:
   """
   tmp_qt_core = importlib.import_module("pymol.Qt").QtCore
   return tmp_qt_core.QSettings(SETTINGS_ORGANIZATION, SETTINGS_APPLICATION)
+
+
+def open_settings() -> QtCore.QSettings:
+  """Opens the app's settings store, where features keep their choices.
+
+  Returns:
+    The store.
+
+  Raises:
+    ImportError: No Qt binding loads.
+  """
+  return _open_settings()
 
 
 def _valid_style(value: object, source: str) -> str | None:
