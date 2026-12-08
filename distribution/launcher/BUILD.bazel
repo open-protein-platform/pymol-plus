@@ -48,6 +48,44 @@ cc_binary(
     }),
 )
 
+# pymol-mcp: the same launcher as a console program in <root>/bin that runs
+# the MCP server (pymol3.mcp), which Claude starts over stdio.
+cc_binary(
+    name = "pymol-mcp",
+    srcs = ["launcher.c"],
+    additional_linker_inputs = select({
+        "@platforms//os:windows": [":launcher_resources"],
+        "//conditions:default": [],
+    }),
+    features = ["static_link_msvcrt"],
+    linkopts = select({
+        # A console program: stdio is Claude's pipe to the server.
+        "@platforms//os:windows": [
+            "/SUBSYSTEM:CONSOLE",
+            "/ENTRY:wmainCRTStartup",
+            "$(execpath :launcher_resources)",
+        ],
+        "//conditions:default": [],
+    }),
+    # Bourne shell tokenization keeps the escaped quotes of the C string.
+    local_defines = [
+        "LAUNCHER_MODULE=\\\"pymol3.mcp\\\"",
+        "LAUNCHER_IN_BIN",
+        "LAUNCHER_CONSOLE",
+    ] + select({
+        "@platforms//os:windows": [
+            "UNICODE",
+            "_UNICODE",
+        ],
+        "//conditions:default": [],
+    }),
+    visibility = ["//distribution:__subpackages__"],
+    deps = select({
+        "@platforms//os:macos": ["@rules_python//python/cc:current_py_cc_headers"],
+        "//conditions:default": [],
+    }),
+)
+
 alias(
     name = "launcher",
     actual = ":PyMOL-Open-Source",
@@ -90,10 +128,12 @@ py_test(
     args = [
         "$(rootpath :PyMOL-Open-Source)",
         "$(rootpath :fake_python)",
+        "$(rootpath :pymol-mcp)",
     ],
     data = [
         ":PyMOL-Open-Source",
         ":fake_python",
+        ":pymol-mcp",
     ],
     legacy_create_init = False,
     deps = ["//distribution/windows:pe_imports"],

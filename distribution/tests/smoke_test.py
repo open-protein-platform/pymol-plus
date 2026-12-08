@@ -13,6 +13,7 @@ Prints "SMOKE TEST OK" on success, otherwise exits with status 1.
 import ctypes
 import faulthandler
 import importlib
+import json
 import os
 import pathlib
 import shutil
@@ -230,6 +231,84 @@ def check_commands(a_tmp_dir: str) -> None:
   assert os.path.getsize(tmp_png) > 1000, "ray-traced image is empty"
 
 
+def _mcp_request(
+  process: subprocess.Popen, message: dict[str, object]
+) -> dict[str, object] | None:
+  """Sends one JSON-RPC message to pymol-mcp; reads the answer to a request.
+
+  Args:
+    process: The running pymol-mcp, with pipes for stdin and stdout.
+    message: The message; one without an id is a notification.
+
+  Returns:
+    The answer, or None for a notification.
+  """
+  process.stdin.write(json.dumps(message) + "\n")
+  process.stdin.flush()
+  if "id" not in message:
+    return None
+  return json.loads(process.stdout.readline())
+
+
+def check_mcp_launcher(a_tmp_dir: str) -> None:
+  """The app's pymol-mcp answers MCP and runs a tool in a headless PyMOL.
+
+  Only the Bazel-built app has it, in bin/ under the folder its launcher
+  sets as PYMOL_APP_ROOT. The tool call starts the headless child through
+  the runtime's own Python, which the launcher gives pymol-mcp.
+
+  Args:
+    a_tmp_dir: A folder for pymol-mcp's discovery files.
+  """
+  tmp_app_root = os.environ.get("PYMOL_APP_ROOT")
+  if not tmp_app_root:
+    return
+  tmp_name = "pymol-mcp.exe" if sys.platform == "win32" else "pymol-mcp"
+  tmp_launcher = pathlib.Path(tmp_app_root, "bin", tmp_name)
+  assert tmp_launcher.is_file(), f"missing {tmp_launcher}"
+  tmp_environment = dict(
+    os.environ,
+    PYMOL_MCP_MODE="headless",
+    PYMOL_MCP_DISCOVERY_DIR=a_tmp_dir,
+  )
+  tmp_process = subprocess.Popen(
+    [str(tmp_launcher)],
+    stdin=subprocess.PIPE,
+    stdout=subprocess.PIPE,
+    env=tmp_environment,
+    text=True,
+    encoding="utf-8",
+  )
+  try:
+    tmp_welcome = _mcp_request(tmp_process, {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "initialize",
+      "params": {
+        "protocolVersion": "2025-06-18",
+        "capabilities": {},
+        "clientInfo": {"name": "smoke-test", "version": "1"},
+      },
+    })
+    tmp_server = tmp_welcome["result"]["serverInfo"]["name"]
+    assert tmp_server == "pymol-plus", tmp_welcome
+    _mcp_request(
+      tmp_process, {"jsonrpc": "2.0", "method": "notifications/initialized"}
+    )
+    tmp_answer = _mcp_request(tmp_process, {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "method": "tools/call",
+      "params": {"name": "run_python", "arguments": {"code": "6 * 7"}},
+    })
+    tmp_text = tmp_answer["result"]["content"][0]["text"]
+    assert "42" in tmp_text, tmp_answer
+    assert tmp_text.endswith("[answered by: headless PyMOL]"), tmp_answer
+  finally:
+    tmp_process.stdin.close()
+    tmp_process.wait(timeout=60)
+
+
 def _run_bundled_ffmpeg(
   a_ffmpeg_bin: str,
   a_frame_pattern: str,
@@ -390,6 +469,7 @@ try:
   with tempfile.TemporaryDirectory() as tmp_dir:
     check_commands(tmp_dir)
     check_movie_export(tmp_dir)
+    check_mcp_launcher(tmp_dir)
     tmp_mode = check_gui(tmp_dir)
     if check_online(tmp_dir):
       tmp_mode += ", online"

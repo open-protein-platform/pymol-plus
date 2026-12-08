@@ -42,6 +42,32 @@ def test_command_runs_module():
   assert tmp_command[-2:] == ["-m", "pymol3._bridge_headless"]
 
 
+def test_command_keeps_bytecode_cache(monkeypatch):
+  """The child writes bytecode where this process does, not into the app.
+
+  Args:
+    monkeypatch: Sets this process's bytecode cache.
+  """
+  monkeypatch.setattr(sys, "pycache_prefix", "/cache/pycache")
+
+  tmp_command = _bridge_headless.command()
+
+  tmp_index = tmp_command.index("-X")
+  assert tmp_command[tmp_index + 1] == "pycache_prefix=/cache/pycache"
+  assert tmp_command[-2:] == ["-m", _bridge_headless.MODULE]
+
+
+def test_command_without_bytecode_cache(monkeypatch):
+  """Without a cache folder of its own, the child gets no -X option.
+
+  Args:
+    monkeypatch: Clears this process's bytecode cache.
+  """
+  monkeypatch.setattr(sys, "pycache_prefix", None)
+
+  assert "-X" not in _bridge_headless.command()
+
+
 def test_headless_child_serves_requests(child):
   """The child reports its bridge and runs requests there.
 

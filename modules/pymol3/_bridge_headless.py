@@ -29,7 +29,9 @@ def command() -> list[str]:
   """Gives the command line that starts a headless child.
 
   The child runs on this Python and is isolated (``-I``) when this
-  process is, as the app's launcher makes it.
+  process is, as the app's launcher makes it. It writes bytecode where
+  this process does: the app's launchers move it out of the app, which
+  users may not write (Linux) and whose signature it would break (macOS).
 
   Returns:
     The command line.
@@ -37,6 +39,8 @@ def command() -> list[str]:
   tmp_command = [sys.executable]
   if sys.flags.isolated:
     tmp_command.append("-I")
+  if sys.pycache_prefix:
+    tmp_command += ["-X", f"pycache_prefix={sys.pycache_prefix}"]
   return tmp_command + ["-m", MODULE]
 
 

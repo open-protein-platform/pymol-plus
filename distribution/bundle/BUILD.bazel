@@ -133,6 +133,10 @@ app_bundle(
         ":macos_arm64": ffmpeg_bundle_files("@ffmpeg_macos_arm64", "macos-arm64"),
         "@platforms//os:macos": ffmpeg_bundle_files("@ffmpeg_macos_x86_64", "macos-x86_64"),
         "//conditions:default": {},
+    }) | select({
+        # The MCP server's console launcher, which Claude starts.
+        "@platforms//os:windows": {"//distribution/launcher:pymol-mcp": "bin/pymol-mcp.exe"},
+        "//conditions:default": {"//distribution/launcher:pymol-mcp": "bin/pymol-mcp"},
     }),
     distributions = [
         "pymol-open-source-whl",
