@@ -25,9 +25,18 @@ exports_files(
         "os_specific/windows/inno_setup/setup.iss",
         "os_specific/windows/logo.ico",
         "os_specific/windows/splash.png",
-        "pyproject.toml",
     ],
     visibility = ["//distribution:__subpackages__"],
+)
+
+# The app's version, which the Claude Code plugin shares
+# (//integrations/claude-code:plugin_test).
+exports_files(
+    ["pyproject.toml"],
+    visibility = [
+        "//distribution:__subpackages__",
+        "//integrations/claude-code:__pkg__",
+    ],
 )
 
 filegroup(
