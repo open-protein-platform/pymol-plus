@@ -1,0 +1,337 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""How the bridge runs one request in PyMOL: lock, output and timeout.
+
+A request runs on its own worker thread while that thread holds PyMOL's
+API lock, as PyMOL's own threads and plugins do, so the thread that waits
+for it (and in the app, the GUI) stays free. Its output is collected in
+one of two ways:
+
+- ``"queue"``: in the app, PyMOL queues all its output, Python's
+  included (``sys.stdout`` is PyMOL's ``pcatch`` there), for the GUI's
+  output panel. The worker takes the queue's lines itself while it holds
+  the lock: those queued before the request belong to the user and are
+  kept for the panel; those queued during it are the request's. The lock
+  keeps the user's typed commands out in between.
+- ``"fd"``: in a headless PyMOL nothing is queued and PyMOL's C layer
+  prints to file descriptor 1. The worker points descriptors 1 and 2, and
+  ``sys.stdout`` and ``sys.stderr``, at one temporary file for the
+  request, so all output keeps its order. Only the worker may print then,
+  which holds in the headless child.
+
+A request that outlives its timeout is stopped in steps: PyMOL's C
+interrupt flag ends ray tracing and other C work, then an exception raised
+in the worker thread ends Python code. A blocking call that neither
+reaches, such as a shell command or a single long ``time.sleep``, keeps
+running; it is reported as still running and holds the lock until it ends.
+"""
+
+from __future__ import annotations
+
+import ctypes
+import dataclasses
+import io
+import os
+import sys
+import tempfile
+import threading
+import traceback
+from collections.abc import Callable
+from typing import Literal
+
+FeedbackMode = Literal["queue", "fd"]
+"""How a PyMOL hands out its output; see the module's description."""
+
+ToolResult = tuple[object, "bytes | None"]
+"""What an operation returns: a value for JSON, and a PNG image or None."""
+
+INTERRUPT_GRACE = 2.0
+"""Seconds a timed-out request gets to end after PyMOL's interrupt."""
+
+EXCEPTION_GRACE = 5.0
+"""Seconds it then gets to end after the exception raised in its thread."""
+
+
+@dataclasses.dataclass
+class Outcome:
+  """What one request gave.
+
+  Attributes:
+    ok: Whether it ran to the end without an error.
+    output: Everything it printed, PyMOL's output included.
+    value: The operation's value, or None.
+    image_png: The operation's PNG image, or None.
+    error: The error's type and message, or None.
+    timed_out: Whether it outlived its timeout.
+    still_running: Whether it still runs after being stopped.
+  """
+
+  ok: bool
+  output: str = ""
+  value: object = None
+  image_png: bytes | None = None
+  error: str | None = None
+  timed_out: bool = False
+  still_running: bool = False
+
+
+class _Request:
+  """One request's state, shared by the worker and the waiting thread."""
+
+  def __init__(self) -> None:
+    """Starts with no outcome and not stopped."""
+    self.outcome: Outcome | None = None
+    """The worker's outcome, once it has ended."""
+
+    self.stopped = threading.Event()
+    """Set once PyMOL's interrupt flag was raised for this request."""
+
+
+class Executor:
+  """Runs requests in one PyMOL, one at a time.
+
+  Attributes:
+    feedback: How this PyMOL hands out its output.
+  """
+
+  def __init__(self, cmd_module: object, feedback: FeedbackMode) -> None:
+    """Keeps the PyMOL to run requests in.
+
+    Args:
+      cmd_module: PyMOL's ``cmd`` module or an object with its
+        ``lock_api``, ``_get_feedback`` and ``interrupt``.
+      feedback: How this PyMOL hands out its output.
+    """
+    self._cmd = cmd_module
+    """The PyMOL requests run in."""
+
+    self.feedback = feedback
+
+    self._lines_lock = threading.Lock()
+    """Guards the two lists of lines below."""
+
+    self._panel_lines: list[str] = []
+    """Lines queued before a request, which belong to the user."""
+
+    self._request_lines: list[str] = []
+    """The requests' own lines, not yet shown in the output panel."""
+
+  def run(
+      self, operation: Callable[[], ToolResult], timeout: float
+  ) -> Outcome:
+    """Runs one operation on a worker thread under PyMOL's API lock.
+
+    Args:
+      operation: The tool's work; it returns a value and an image.
+      timeout: Seconds before the request is stopped.
+
+    Returns:
+      What the request gave.
+    """
+    tmp_request = _Request()
+    tmp_thread = threading.Thread(
+        target=self._work,
+        args=(operation, tmp_request),
+        name="pymol3-bridge-request",
+        daemon=True,
+    )
+    tmp_thread.start()
+    tmp_thread.join(timeout)
+    if not tmp_thread.is_alive() and tmp_request.outcome is not None:
+      return tmp_request.outcome
+    return self._stop(tmp_thread, tmp_request, timeout)
+
+  def pending_panel_lines(self) -> list[str]:
+    """Takes the lines that belong to the user, for the output panel.
+
+    Returns:
+      The lines, oldest first; each is handed out once.
+    """
+    with self._lines_lock:
+      tmp_lines = self._panel_lines
+      self._panel_lines = []
+    return tmp_lines
+
+  def request_lines(self) -> list[str]:
+    """Takes the requests' own lines, for the output panel.
+
+    Returns:
+      The lines, oldest first; each is handed out once.
+    """
+    with self._lines_lock:
+      tmp_lines = self._request_lines
+      self._request_lines = []
+    return tmp_lines
+
+  def _work(
+      self, operation: Callable[[], ToolResult], request: _Request
+  ) -> None:
+    """Runs on the worker thread: lock, capture, operation, outcome.
+
+    Args:
+      operation: The tool's work.
+      request: Receives the outcome.
+    """
+    tmp_outcome = Outcome(ok=False)
+    tmp_output = ""
+    with self._cmd.lock_api:
+      tmp_capture = None
+      try:
+        if self.feedback == "queue":
+          tmp_earlier = self._drain()
+          with self._lines_lock:
+            self._panel_lines.extend(tmp_earlier)
+        else:
+          tmp_capture = _FdCapture()
+        tmp_value, tmp_image = operation()
+        tmp_outcome = Outcome(ok=True, value=tmp_value, image_png=tmp_image)
+      # A tool may fail in any way, and a timeout ends it with the exception
+      # raised in this thread; each becomes the request's error.
+      except (Exception, SystemExit) as exception:
+        tmp_outcome = Outcome(
+            ok=False,
+            error="".join(
+                traceback.format_exception_only(type(exception), exception)
+            ).strip(),
+        )
+      finally:
+        if tmp_capture is not None:
+          tmp_output = tmp_capture.stop()
+        if self.feedback == "queue":
+          tmp_lines = self._drain()
+          with self._lines_lock:
+            self._request_lines.extend(tmp_lines)
+          tmp_output = "".join(f"{tmp_line}\n" for tmp_line in tmp_lines)
+        if request.stopped.is_set():
+          self._clear_interrupt()
+    tmp_outcome.output = tmp_output
+    request.outcome = tmp_outcome
+
+  def _drain(self) -> list[str]:
+    """Takes every line PyMOL has queued; the caller holds the lock.
+
+    Returns:
+      The lines, oldest first.
+    """
+    tmp_lines = []
+    for tmp_text in self._cmd._get_feedback() or ():
+      tmp_lines.extend(str(tmp_text).splitlines())
+    return tmp_lines
+
+  def _stop(
+      self, thread: threading.Thread, request: _Request, timeout: float
+  ) -> Outcome:
+    """Stops a request that outlived its timeout, in steps.
+
+    Args:
+      thread: The request's worker thread.
+      request: The request.
+      timeout: The timeout it outlived, for the message.
+
+    Returns:
+      The timed-out outcome, with the output collected if it ended.
+    """
+    request.stopped.set()
+    self._cmd.interrupt()
+    thread.join(INTERRUPT_GRACE)
+    if thread.is_alive():
+      _raise_in_thread(thread, TimeoutError)
+      thread.join(EXCEPTION_GRACE)
+    tmp_alive = thread.is_alive()
+    tmp_message = f"timed out after {timeout:g} s"
+    if tmp_alive:
+      tmp_message += (
+          "; it is still running (a blocking call such as a shell command"
+          " cannot be stopped) and holds PyMOL until it ends"
+      )
+    tmp_output = request.outcome.output if request.outcome else ""
+    return Outcome(
+        ok=False,
+        output=tmp_output,
+        error=tmp_message,
+        timed_out=True,
+        still_running=tmp_alive,
+    )
+
+  def _clear_interrupt(self) -> None:
+    """Lowers PyMOL's C interrupt flag, which stays up once raised."""
+    tmp_extension = getattr(self._cmd, "_cmd", None)
+    if tmp_extension is not None:
+      tmp_extension.interrupt(self._cmd._COb, 0)
+
+
+def _raise_in_thread(thread: threading.Thread, error: type) -> None:
+  """Raises an exception in another thread at its next Python step.
+
+  It is the only way to end Python code that runs in another thread, such
+  as an endless loop; a blocking call in C notices it only once it returns.
+
+  Args:
+    thread: The thread.
+    error: The exception class to raise there.
+  """
+  if thread.ident is None:
+    return
+  ctypes.pythonapi.PyThreadState_SetAsyncExc(
+      ctypes.c_ulong(thread.ident), ctypes.py_object(error)
+  )
+
+
+def _flush_c_streams() -> None:
+  """Writes out the C library's buffered output, PyMOL's included."""
+  try:
+    if sys.platform == "win32":
+      tmp_library = ctypes.CDLL("ucrtbase")
+    else:
+      tmp_library = ctypes.CDLL(None)
+    tmp_library.fflush(None)
+  except (OSError, AttributeError):
+    return
+
+
+class _FdCapture:
+  """Points file descriptors 1 and 2 and Python's streams at one file."""
+
+  def __init__(self) -> None:
+    """Starts capturing; ``stop`` ends it and gives the text."""
+    sys.stdout.flush()
+    sys.stderr.flush()
+    _flush_c_streams()
+    self._file = tempfile.TemporaryFile()
+    """The file all output goes to."""
+
+    self._saved = (os.dup(1), os.dup(2))
+    """Duplicates of the descriptors 1 and 2 as they were."""
+
+    self._streams = (sys.stdout, sys.stderr)
+    """Python's streams as they were."""
+
+    os.dup2(self._file.fileno(), 1)
+    os.dup2(self._file.fileno(), 2)
+    self._text = io.TextIOWrapper(
+        os.fdopen(os.dup(1), "wb"),
+        encoding="utf-8",
+        errors="replace",
+        write_through=True,
+    )
+    """Python's streams for the request; they share the file's offset."""
+
+    sys.stdout = sys.stderr = self._text
+
+  def stop(self) -> str:
+    """Ends capturing and restores everything.
+
+    Returns:
+      The output, in the order it was written.
+    """
+    self._text.flush()
+    _flush_c_streams()
+    sys.stdout, sys.stderr = self._streams
+    os.dup2(self._saved[0], 1)
+    os.dup2(self._saved[1], 2)
+    os.close(self._saved[0])
+    os.close(self._saved[1])
+    self._text.close()
+    self._file.seek(0)
+    tmp_data = self._file.read()
+    self._file.close()
+    return tmp_data.decode("utf-8", errors="replace")
