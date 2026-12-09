@@ -32,22 +32,14 @@ class FakeExecutor:
     self.requests = []
     """The requests' own lines."""
 
-  def pending_panel_lines(self) -> list:
-    """Takes the user's lines.
+  def take_lines(self) -> tuple:
+    """Takes the user's lines and the requests' lines.
 
     Returns:
-      The lines.
+      Both lists.
     """
-    tmp_lines, self.panel = self.panel, []
-    return tmp_lines
-
-  def request_lines(self) -> list:
-    """Takes the requests' lines.
-
-    Returns:
-      The lines.
-    """
-    tmp_lines, self.requests = self.requests, []
+    tmp_lines = (self.panel, self.requests)
+    self.panel, self.requests = [], []
     return tmp_lines
 
 

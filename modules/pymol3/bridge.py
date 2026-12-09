@@ -16,7 +16,6 @@ standard library and loads no Qt binding.
 
 from __future__ import annotations
 
-import base64
 import contextlib
 import os
 import socket
@@ -49,9 +48,6 @@ _ACCEPT_POLL = 0.1
 Closing a listening socket does not wake a thread blocked in ``accept``
 on every system, so the loop waits in short steps instead.
 """
-
-DEFAULT_TIMEOUT = 120.0
-"""Seconds a request may run when it names no timeout."""
 
 BUSY_MESSAGE = "Another Claude session is already connected to this PyMOL+."
 """The refusal a second client gets."""
@@ -350,7 +346,7 @@ class BridgeServer:
           {
               "type": "welcome",
               "protocol": _bridge_protocol.PROTOCOL_VERSION,
-              "instance": self._public_info(),
+              "instance": _bridge_protocol.without_token(self._info),
           },
       )
     except OSError:
@@ -384,18 +380,6 @@ class BridgeServer:
           f" {CONFIRM_TIMEOUT:g} seconds.",
       )
     return ("denied", f"The user denied {client} control of PyMOL+.")
-
-  def _public_info(self) -> dict[str, object]:
-    """Gives the instance information without the token.
-
-    Returns:
-      The information.
-    """
-    return {
-        tmp_key: tmp_value
-        for tmp_key, tmp_value in self._info.items()
-        if tmp_key != "token"
-    }
 
   @staticmethod
   def _refuse(connection: socket.socket, code: str, message: str) -> None:
@@ -453,24 +437,12 @@ class BridgeServer:
       )
     else:
       try:
-        tmp_timeout = float(message.get("timeout") or DEFAULT_TIMEOUT)
+        tmp_timeout = float(
+            message.get("timeout") or _bridge_protocol.DEFAULT_TIMEOUT
+        )
       except (TypeError, ValueError):
-        tmp_timeout = DEFAULT_TIMEOUT
+        tmp_timeout = _bridge_protocol.DEFAULT_TIMEOUT
       tmp_outcome = self.executor.run(
           lambda: tmp_tool(self._cmd, tmp_arguments), tmp_timeout
       )
-    return {
-        "type": "result",
-        "id": message.get("id"),
-        "ok": tmp_outcome.ok,
-        "output": tmp_outcome.output,
-        "value": tmp_outcome.value,
-        "image_png_base64": (
-            base64.b64encode(tmp_outcome.image_png).decode("ascii")
-            if tmp_outcome.image_png
-            else None
-        ),
-        "error": tmp_outcome.error,
-        "timed_out": tmp_outcome.timed_out,
-        "still_running": tmp_outcome.still_running,
-    }
+    return tmp_outcome.to_message(message.get("id"))

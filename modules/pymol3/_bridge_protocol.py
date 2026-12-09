@@ -23,6 +23,9 @@ from collections.abc import Mapping
 PROTOCOL_VERSION = 1
 """The version this side speaks; both sides must speak the same one."""
 
+DEFAULT_TIMEOUT = 120.0
+"""Seconds a request may run when it names no timeout."""
+
 MAX_FRAME = 64 * 1024 * 1024
 """The longest frame accepted, in bytes; a longer one ends the connection."""
 
@@ -168,6 +171,45 @@ def check_hello(message: Mapping[str, object], token: str) -> None:
         f"PyMOL+ speaks bridge protocol {PROTOCOL_VERSION}, pymol-mcp"
         f" speaks {tmp_version}; update the older one",
     )
+
+
+def request(
+    request_id: int, tool: str, args: Mapping[str, object], timeout: float
+) -> dict[str, object]:
+  """Makes a request for one tool.
+
+  Args:
+    request_id: The id its result repeats.
+    tool: The tool's name.
+    args: Its arguments.
+    timeout: Seconds it may run.
+
+  Returns:
+    The message.
+  """
+  return {
+      "type": "request",
+      "id": request_id,
+      "tool": tool,
+      "args": dict(args),
+      "timeout": timeout,
+  }
+
+
+def without_token(info: Mapping[str, object]) -> dict[str, object]:
+  """Gives a bridge's instance information without its secret token.
+
+  Args:
+    info: The information, as a discovery file holds it.
+
+  Returns:
+    A copy without the token, safe to show.
+  """
+  return {
+      tmp_key: tmp_value
+      for tmp_key, tmp_value in info.items()
+      if tmp_key != "token"
+  }
 
 
 def error(code: str, message: str) -> dict[str, object]:

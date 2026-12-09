@@ -22,6 +22,7 @@ from typing import Literal
 from pymol3 import _bridge_discovery
 from pymol3 import _bridge_exec
 from pymol3 import _bridge_headless
+from pymol3 import _bridge_protocol
 from pymol3 import _mcp_client
 
 Mode = Literal["auto", "live", "headless"]
@@ -138,11 +139,7 @@ class Session:
       Each one's instance information.
     """
     return [
-        {
-            tmp_key: tmp_value
-            for tmp_key, tmp_value in tmp_instance.items()
-            if tmp_key != "token"
-        }
+        _bridge_protocol.without_token(tmp_instance)
         for tmp_instance in _bridge_discovery.list_instances()
     ]
 

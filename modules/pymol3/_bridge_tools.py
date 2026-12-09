@@ -59,6 +59,9 @@ def _arguments(
   return {**defaults, **args}
 
 
+ECHO_PREFIX = "PyMOL>"
+"""How an echoed command line starts, as PyMOL echoes typed ones."""
+
 def _echo(cmd: object, line: str) -> None:
   """Shows a command as typed: ``PyMOL>line`` in the output, and the log.
 
@@ -70,7 +73,7 @@ def _echo(cmd: object, line: str) -> None:
     cmd: PyMOL's cmd module.
     line: The command line.
   """
-  print(f"PyMOL>{line}")
+  print(f"{ECHO_PREFIX}{line}")
   cmd.log(line + "\n")
 
 

@@ -159,16 +159,16 @@ def test_capture_excludes_lines_queued_before_request():
   tmp_executor = _queue_executor([["user line"], ["request line"]])
   tmp_outcome = tmp_executor.run(lambda: (None, None), 10.0)
   assert tmp_outcome.output == "request line\n"
-  assert tmp_executor.pending_panel_lines() == ["user line"]
-  assert tmp_executor.pending_panel_lines() == []
+  assert tmp_executor.take_lines() == (["user line"], ["request line"])
+  assert tmp_executor.take_lines() == ([], [])
 
 
 def test_request_lines_handed_to_panel_once():
   """The request's own lines are handed to the output panel once."""
   tmp_executor = _queue_executor([[], ["PyMOL>color red", "done"]])
   tmp_executor.run(lambda: (None, None), 10.0)
-  assert tmp_executor.request_lines() == ["PyMOL>color red", "done"]
-  assert tmp_executor.request_lines() == []
+  assert tmp_executor.take_lines() == ([], ["PyMOL>color red", "done"])
+  assert tmp_executor.take_lines() == ([], [])
 
 
 def test_run_holds_api_lock():

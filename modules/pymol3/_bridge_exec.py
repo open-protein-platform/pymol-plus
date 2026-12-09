@@ -27,6 +27,7 @@ running; it is reported as still running and holds the lock until it ends.
 
 from __future__ import annotations
 
+import base64
 import ctypes
 import dataclasses
 import io
@@ -36,6 +37,7 @@ import tempfile
 import threading
 import traceback
 from collections.abc import Callable
+from collections.abc import Mapping
 from typing import Literal
 
 FeedbackMode = Literal["queue", "fd"]
@@ -72,6 +74,43 @@ class Outcome:
   error: str | None = None
   timed_out: bool = False
   still_running: bool = False
+
+  def to_message(self, request_id: object) -> dict[str, object]:
+    """Makes the result message that carries this outcome to the client.
+
+    Args:
+      request_id: The id of the request it answers.
+
+    Returns:
+      The message; the image travels as base64 text.
+    """
+    tmp_message = dataclasses.asdict(self)
+    tmp_image = tmp_message.pop("image_png")
+    tmp_message["image_png_base64"] = (
+        base64.b64encode(tmp_image).decode("ascii") if tmp_image else None
+    )
+    return {"type": "result", "id": request_id, **tmp_message}
+
+  @classmethod
+  def from_message(cls, message: Mapping[str, object]) -> Outcome:
+    """Reads an outcome from its result message.
+
+    Args:
+      message: The result message.
+
+    Returns:
+      The outcome.
+    """
+    tmp_image = message.get("image_png_base64")
+    return cls(
+        ok=bool(message.get("ok")),
+        output=str(message.get("output") or ""),
+        value=message.get("value"),
+        image_png=base64.b64decode(tmp_image) if tmp_image else None,
+        error=message.get("error"),
+        timed_out=bool(message.get("timed_out")),
+        still_running=bool(message.get("still_running")),
+    )
 
 
 class _Request:
@@ -208,25 +247,16 @@ class Executor:
       return tmp_request.outcome
     return self._stop(tmp_thread, tmp_request, timeout)
 
-  def pending_panel_lines(self) -> list[str]:
-    """Takes the lines that belong to the user, for the output panel.
+  def take_lines(self) -> tuple[list[str], list[str]]:
+    """Takes the lines for the output panel; each is handed out once.
 
     Returns:
-      The lines, oldest first; each is handed out once.
+      The lines that belong to the user, then the requests' own lines,
+      each oldest first.
     """
     with self._lines_lock:
-      tmp_lines = self._panel_lines
+      tmp_lines = (self._panel_lines, self._request_lines)
       self._panel_lines = []
-    return tmp_lines
-
-  def request_lines(self) -> list[str]:
-    """Takes the requests' own lines, for the output panel.
-
-    Returns:
-      The lines, oldest first; each is handed out once.
-    """
-    with self._lines_lock:
-      tmp_lines = self._request_lines
       self._request_lines = []
     return tmp_lines
 

@@ -9,7 +9,6 @@ whose message Claude reads.
 
 from __future__ import annotations
 
-import base64
 import contextlib
 import itertools
 import socket
@@ -59,11 +58,7 @@ class BridgeClient:
     self._info = dict(info)
     """The bridge's instance information."""
 
-    self.instance = {
-        tmp_key: tmp_value
-        for tmp_key, tmp_value in self._info.items()
-        if tmp_key != "token"
-    }
+    self.instance = _bridge_protocol.without_token(self._info)
     self._socket: socket.socket | None = None
     """The connection, once made."""
 
@@ -127,13 +122,7 @@ class BridgeClient:
       self._socket.settimeout(timeout + RESULT_MARGIN)
       _bridge_protocol.send_frame(
           self._socket,
-          {
-              "type": "request",
-              "id": next(self._ids),
-              "tool": tool,
-              "args": dict(args),
-              "timeout": timeout,
-          },
+          _bridge_protocol.request(next(self._ids), tool, args, timeout),
       )
       tmp_result = _bridge_protocol.recv_frame(self._socket)
     except (OSError, _bridge_protocol.ProtocolError) as exception:
@@ -141,16 +130,7 @@ class BridgeClient:
       raise BridgeUnavailable(
           f"The connection to PyMOL ended: {exception}"
       ) from exception
-    tmp_image = tmp_result.get("image_png_base64")
-    return _bridge_exec.Outcome(
-        ok=bool(tmp_result.get("ok")),
-        output=str(tmp_result.get("output") or ""),
-        value=tmp_result.get("value"),
-        image_png=base64.b64decode(tmp_image) if tmp_image else None,
-        error=tmp_result.get("error"),
-        timed_out=bool(tmp_result.get("timed_out")),
-        still_running=bool(tmp_result.get("still_running")),
-    )
+    return _bridge_exec.Outcome.from_message(tmp_result)
 
   def close(self) -> None:
     """Closes the connection, if it is open."""

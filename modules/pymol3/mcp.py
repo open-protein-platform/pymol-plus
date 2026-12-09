@@ -23,12 +23,14 @@ from collections.abc import Sequence
 from typing import Literal
 
 from pymol3 import _bridge_exec
+from pymol3 import _bridge_protocol
+from pymol3 import _mcp_install
 from pymol3 import _mcp_session
 
-SERVER_NAME = "pymol-plus"
+SERVER_NAME = _mcp_install.SERVER_NAME
 """The server's name, as Claude's MCP configuration lists it."""
 
-DEFAULT_TIMEOUT = 120.0
+DEFAULT_TIMEOUT = _bridge_protocol.DEFAULT_TIMEOUT
 """Seconds a tool call may run unless it names another timeout."""
 
 INSTRUCTIONS = (

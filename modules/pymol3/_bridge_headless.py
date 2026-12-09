@@ -17,7 +17,6 @@ import importlib
 import json
 import os
 import sys
-from collections.abc import Sequence
 
 from pymol3 import bridge
 
@@ -55,16 +54,12 @@ def _load_bundled_openmp() -> None:
     ctypes.CDLL(tmp_library, mode=ctypes.RTLD_GLOBAL)
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def main() -> int:
   """Runs the child until its standard input closes.
-
-  Args:
-    argv: Unused; the child takes no arguments.
 
   Returns:
     The exit code, 0.
   """
-  del argv
   _load_bundled_openmp()
   # Importing PyMOL starts it in library mode, without a window; it must
   # come after the OpenMP load.

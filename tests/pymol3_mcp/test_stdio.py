@@ -7,6 +7,8 @@ import sys
 
 from mcp.client import client as mcp_client
 from mcp.client import stdio
+from pymol3 import _bridge_discovery
+from pymol3 import _mcp_session
 
 _EXPECTED_TOOLS = {
     "run_pymol",
@@ -37,8 +39,10 @@ def _server() -> stdio.StdioServerParameters:
       args=["-m", "pymol3.mcp"],
       env={
           "PYTHONPATH": os.environ["PYTHONPATH"],
-          "PYMOL_MCP_DISCOVERY_DIR": os.environ["PYMOL_MCP_DISCOVERY_DIR"],
-          "PYMOL_MCP_MODE": "headless",
+          _bridge_discovery.ENVIRONMENT_VARIABLE: os.environ[
+              _bridge_discovery.ENVIRONMENT_VARIABLE
+          ],
+          _mcp_session.MODE_VARIABLE: "headless",
       },
   )
 

@@ -29,6 +29,7 @@ import threading
 
 import pymol.Qt
 from pymol import colorprinting
+from pymol3 import _bridge_tools
 from pymol3 import _live_dialogs
 from pymol3 import _live_status_panel
 from pymol3 import _mcp_install
@@ -81,8 +82,6 @@ _ATTRIBUTE = "_pymol3_live_manager"
 _HISTORY_LIMIT = 255
 """The command history's length, as PyMOL's command line keeps it."""
 
-_ECHO = "PyMOL>"
-"""How an echoed command line starts."""
 
 
 def stored_enabled() -> bool:
@@ -258,8 +257,7 @@ class LiveModeManager(QtCore.QObject):
     if self._bridge is None:
       return
     tmp_executor = self._bridge.executor
-    tmp_user_lines = tmp_executor.pending_panel_lines()
-    tmp_request_lines = tmp_executor.request_lines()
+    tmp_user_lines, tmp_request_lines = tmp_executor.take_lines()
     tmp_lines = tmp_user_lines + tmp_request_lines
     tmp_browser = getattr(self._window, "browser", None)
     if tmp_lines and tmp_browser is not None:
@@ -456,9 +454,9 @@ class LiveModeManager(QtCore.QObject):
     if not isinstance(tmp_history, list) or not tmp_history:
       return
     for tmp_line in lines:
-      if not tmp_line.startswith(_ECHO):
+      if not tmp_line.startswith(_bridge_tools.ECHO_PREFIX):
         continue
-      tmp_command = tmp_line[len(_ECHO):]
+      tmp_command = tmp_line[len(_bridge_tools.ECHO_PREFIX):]
       if len(tmp_history) > 1 and tmp_history[1] == tmp_command:
         continue
       tmp_history.insert(1, tmp_command)

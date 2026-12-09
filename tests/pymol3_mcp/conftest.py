@@ -15,6 +15,7 @@ import sys
 import pytest
 
 from pymol3 import _bridge_discovery
+from pymol3 import _mcp_session
 
 
 def _add_pywin32_folders() -> None:
@@ -41,4 +42,4 @@ def private_environment(monkeypatch, tmp_path):
       _bridge_discovery.ENVIRONMENT_VARIABLE, str(tmp_path / "discovery")
   )
   monkeypatch.setenv("PYTHONPATH", os.pathsep.join(sys.path))
-  monkeypatch.delenv("PYMOL_MCP_MODE", raising=False)
+  monkeypatch.delenv(_mcp_session.MODE_VARIABLE, raising=False)

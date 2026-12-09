@@ -203,7 +203,7 @@ def test_mode_from_environment(monkeypatch, live_bridges):
     live_bridges: Makes live-looking bridges.
   """
   live_bridges(1.0)
-  monkeypatch.setenv("PYMOL_MCP_MODE", "headless")
+  monkeypatch.setenv(_mcp_session.MODE_VARIABLE, "headless")
   tmp_session = _mcp_session.Session()
   try:
     assert tmp_session.call("list_objects", {}, 60.0)[1] == "headless PyMOL"
