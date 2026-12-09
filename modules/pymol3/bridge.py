@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import select
 import socket
 import threading
 import time
@@ -41,13 +42,6 @@ CONFIRM_TIMEOUT = 60.0
 
 HELLO_TIMEOUT = 10.0
 """Seconds a new connection has to send its hello."""
-
-_ACCEPT_POLL = 0.1
-"""Seconds between the accept loop's checks whether the bridge stopped.
-
-Closing a listening socket does not wake a thread blocked in ``accept``
-on every system, so the loop waits in short steps instead.
-"""
 
 BUSY_MESSAGE = "Another Claude session is already connected to this PyMOL+."
 """The refusal a second client gets."""
@@ -105,6 +99,11 @@ class BridgeServer:
     self._listener: socket.socket | None = None
     """The listening socket, while started."""
 
+    self._wake: tuple[socket.socket, socket.socket] | None = None
+    """A connected socket pair; a byte on its second socket wakes the
+    accept loop when the bridge stops, since closing a listening socket
+    does not wake a thread waiting on it on every system."""
+
     self._info: dict[str, object] = {}
     """The instance information, once started."""
 
@@ -155,7 +154,8 @@ class BridgeServer:
     tmp_listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     tmp_listener.bind(("127.0.0.1", 0))
     tmp_listener.listen(4)
-    tmp_listener.settimeout(_ACCEPT_POLL)
+    tmp_listener.setblocking(False)
+    self._wake = socket.socketpair()
     self._listener = tmp_listener
     self._info = {
         "pid": os.getpid(),
@@ -182,6 +182,9 @@ class BridgeServer:
       return
     if self.mode == "live":
       _bridge_discovery.remove_instance(os.getpid())
+    tmp_wake, self._wake = self._wake, None
+    with contextlib.suppress(OSError):
+      tmp_wake[1].send(b"\0")
     with contextlib.suppress(OSError):
       tmp_listener.close()
     self.disconnect()
@@ -189,6 +192,8 @@ class BridgeServer:
       if tmp_thread is not threading.current_thread():
         tmp_thread.join(5.0)
     self._threads.clear()
+    for tmp_socket in tmp_wake:
+      tmp_socket.close()
     self._set_state("stopped")
 
   def disconnect(self) -> None:
@@ -257,14 +262,20 @@ class BridgeServer:
       self._on_change(state)
 
   def _accept_loop(self) -> None:
-    """Accepts connections until the listener closes."""
+    """Accepts connections until the bridge stops; it waits, never polls."""
+    tmp_listener, tmp_wake = self._listener, self._wake
+    if tmp_listener is None or tmp_wake is None:
+      return
     while True:
-      tmp_listener = self._listener
-      if tmp_listener is None:
+      try:
+        tmp_ready, _, _ = select.select([tmp_listener, tmp_wake[0]], [], [])
+      except (OSError, ValueError):
+        return
+      if tmp_wake[0] in tmp_ready or self._listener is None:
         return
       try:
         tmp_connection, _ = tmp_listener.accept()
-      except socket.timeout:
+      except BlockingIOError:
         continue
       except OSError:
         return
@@ -278,27 +289,30 @@ class BridgeServer:
       connection: The accepted connection.
     """
     with connection:
-      tmp_client = self._handshake(connection)
-      if tmp_client is None:
+      if not self._handshake(connection):
         return
       try:
         self._serve(connection)
       finally:
-        with self._lock:
-          self._client = None
-          self._slot_taken = False
+        self._release_slot()
         if self._listener is not None:
           self._set_state("listening")
 
-  def _handshake(self, connection: socket.socket) -> str | None:
+  def _release_slot(self) -> None:
+    """Frees the client slot for the next client."""
+    with self._lock:
+      self._client = None
+      self._slot_taken = False
+
+  def _handshake(self, connection: socket.socket) -> bool:
     """Runs the hello, the slot check and the user's question.
 
     Args:
       connection: The accepted connection.
 
     Returns:
-      The client's name once welcomed and holding the slot, else None
-      after the refusal was sent.
+      True once the client is welcomed and holds the slot; False after
+      the refusal was sent.
     """
     connection.settimeout(HELLO_TIMEOUT)
     try:
@@ -306,25 +320,21 @@ class BridgeServer:
       _bridge_protocol.check_hello(tmp_hello, self._token)
     except _bridge_protocol.ProtocolError as exception:
       self._refuse(connection, exception.code, str(exception))
-      return None
+      return False
     except OSError:
-      return None
+      return False
     tmp_client = str(tmp_hello.get("client") or "an MCP client")
     with self._lock:
-      if self._slot_taken:
-        tmp_busy = True
-      else:
-        tmp_busy = False
-        self._slot_taken = True
+      tmp_busy = self._slot_taken
+      self._slot_taken = True
     if tmp_busy:
       self._refuse(connection, "busy", BUSY_MESSAGE)
-      return None
+      return False
     tmp_refusal = self._ask(tmp_client)
     if tmp_refusal is not None:
-      with self._lock:
-        self._slot_taken = False
+      self._release_slot()
       self._refuse(connection, *tmp_refusal)
-      return None
+      return False
     connection.settimeout(None)
     with self._lock:
       # A bridge stopped while the user was asked lets nobody in; checked
@@ -339,7 +349,7 @@ class BridgeServer:
       self._refuse(
           connection, "denied", "PyMOL+ switched live mode off."
       )
-      return None
+      return False
     try:
       _bridge_protocol.send_frame(
           connection,
@@ -350,12 +360,10 @@ class BridgeServer:
           },
       )
     except OSError:
-      with self._lock:
-        self._client = None
-        self._slot_taken = False
-      return None
+      self._release_slot()
+      return False
     self._set_state("connected")
-    return tmp_client
+    return True
 
   def _ask(self, client: str) -> tuple[str, str] | None:
     """Asks the user to allow a client, once per client and run.

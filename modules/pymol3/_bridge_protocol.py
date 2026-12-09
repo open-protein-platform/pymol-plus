@@ -71,7 +71,7 @@ def send_frame(sock: socket.socket, message: Mapping[str, object]) -> None:
   sock.sendall(_HEADER.pack(len(tmp_payload)) + tmp_payload)
 
 
-def _recv_exactly(sock: socket.socket, size: int) -> bytes:
+def _recv_exactly(sock: socket.socket, size: int) -> bytearray:
   """Reads exactly ``size`` bytes, however the network splits them.
 
   Args:
@@ -84,15 +84,15 @@ def _recv_exactly(sock: socket.socket, size: int) -> bytes:
   Raises:
     ProtocolError: The connection closed first (code ``closed``).
   """
-  tmp_chunks = []
-  tmp_left = size
-  while tmp_left:
-    tmp_chunk = sock.recv(min(tmp_left, 1024 * 1024))
-    if not tmp_chunk:
+  tmp_buffer = bytearray(size)
+  tmp_view = memoryview(tmp_buffer)
+  tmp_offset = 0
+  while tmp_offset < size:
+    tmp_count = sock.recv_into(tmp_view[tmp_offset:])
+    if not tmp_count:
       raise ProtocolError("closed", "the connection was closed")
-    tmp_chunks.append(tmp_chunk)
-    tmp_left -= len(tmp_chunk)
-  return b"".join(tmp_chunks)
+    tmp_offset += tmp_count
+  return tmp_buffer
 
 
 def recv_frame(sock: socket.socket) -> dict[str, object]:
