@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Tests of how the bridge runs one request: lock, output and timeout."""
 
+import os
 import threading
 import time
 
@@ -89,6 +90,26 @@ def test_run_returns_value_and_python_output(executor):
   assert tmp_outcome.output == "hi\n"
   assert tmp_outcome.value == 42
   assert tmp_outcome.image_png is None
+
+
+def test_run_gives_output_with_plain_line_ends(executor):
+  """Windows' CRLF line ends, from C or Python, come back as plain LF.
+
+  Args:
+    executor: The executor on headless PyMOL.
+  """
+
+  def tmp_operation():
+    """Writes CRLF lines below Python, as the Windows C runtime does.
+
+    Returns:
+      No value and no image.
+    """
+    os.write(1, b"from C\r\n")
+    return None, None
+
+  tmp_outcome = executor.run(tmp_operation, 10.0)
+  assert tmp_outcome.output == "from C\n"
 
 
 def test_run_reports_exception_text(executor):

@@ -400,6 +400,7 @@ class _FdCapture:
         os.fdopen(os.dup(1), "wb"),
         encoding="utf-8",
         errors="replace",
+        newline="\n",
         write_through=True,
     )
     """Python's streams for the request; they share the file's offset."""
@@ -410,7 +411,8 @@ class _FdCapture:
     """Ends capturing and restores everything.
 
     Returns:
-      The output, in the order it was written.
+      The output, in the order it was written, with plain LF line ends:
+      on Windows the C runtime writes CRLF to the descriptors.
     """
     self._text.flush()
     _flush_c_streams()
@@ -423,4 +425,4 @@ class _FdCapture:
     self._file.seek(0)
     tmp_data = self._file.read()
     self._file.close()
-    return tmp_data.decode("utf-8", errors="replace")
+    return tmp_data.decode("utf-8", errors="replace").replace("\r\n", "\n")
