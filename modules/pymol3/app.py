@@ -3,8 +3,10 @@
 """The switch between PyMOL+'s new GUI and PyMOL's classic GUI.
 
 The PyMOL+ GUI features register here; the app's Qt GUI calls ``start``
-before its main window is shown and ``ready`` once its plugins are loaded.
-Both run the registered features only while the GUI style is ``new``; in
+before its main window is shown, ``ready`` once its plugins are loaded and
+``plugins_initialized`` whenever Plugin → Initialize Plugin System has
+cleared the Plugin menu again. They run the registered features only while
+the GUI style is ``new``; in
 the classic style PyMOL starts exactly as it would without them. A
 feature lives in a module listed in ``FEATURE_MODULES`` and registers when
 ``start`` imports it, in both styles, so the classic GUI too can offer the
@@ -58,7 +60,11 @@ The app's ``startup_wrapper.py`` sets it from ``--new-gui`` and
 ``--classic-gui`` under the same name, before this package can be imported.
 """
 
-FEATURE_MODULES: tuple[str, ...] = ("pymol3.scenes", "pymol3._plugins")
+FEATURE_MODULES: tuple[str, ...] = (
+    "pymol3.scenes",
+    "pymol3._plugins",
+    "pymol3._live",
+)
 """The modules of the PyMOL+ GUI features, imported by ``start``."""
 
 SETTINGS_ORGANIZATION = "PyMOL-Open-Source"
@@ -92,12 +98,16 @@ class Feature:
     start: Runs before the main window is shown, or None.
     ready: Runs once the plugins are loaded, or None.
     tick: Runs on PyMOL's feedback tick with feedback lines, or None.
+    menus: Adds the feature's menu entries, or None. Runs right after
+      every ready, and again whenever the plugin system is initialized
+      later, which clears the Plugin menu; it must not add an entry twice.
   """
 
   name: str
   start: Callback | None = None
   ready: Callback | None = None
   tick: TickCallback | None = None
+  menus: Callback | None = None
 
 
 class _State:
@@ -123,6 +133,9 @@ class _State:
     self.imported = False
     """Whether the feature modules were imported."""
 
+    self.ready_done = False
+    """Whether ``ready`` has run, so the start-up menus are in place."""
+
 
 _state = _State()
 """The module's state for the run."""
@@ -139,6 +152,18 @@ def _open_settings() -> QtCore.QSettings:
   """
   tmp_qt_core = importlib.import_module("pymol.Qt").QtCore
   return tmp_qt_core.QSettings(SETTINGS_ORGANIZATION, SETTINGS_APPLICATION)
+
+
+def open_settings() -> QtCore.QSettings:
+  """Opens the app's settings store, where features keep their choices.
+
+  Returns:
+    The store.
+
+  Raises:
+    ImportError: No Qt binding loads.
+  """
+  return _open_settings()
 
 
 def _valid_style(value: object, source: str) -> str | None:
@@ -266,7 +291,9 @@ def _import_features() -> None:
 
 
 def ready(window: QtWidgets.QMainWindow) -> None:
-  """Runs every feature's ready in the new style, then adds the menu entry.
+  """Runs every feature's ready, then every menus, in the new style.
+
+  Afterwards it adds the Display menu's New GUI entry.
 
   The Display menu's New GUI entry appears whenever a feature is
   registered, in both styles, so the classic GUI can switch to the new one.
@@ -277,8 +304,24 @@ def ready(window: QtWidgets.QMainWindow) -> None:
   _import_features()
   if style() == NEW:
     _run_all("ready", window)
+    _run_all("menus", window)
+  _state.ready_done = True
   if _state.features:
     _add_menu_entry(window)
+
+
+def plugins_initialized(window: QtWidgets.QMainWindow) -> None:
+  """Runs every feature's menus again in the new style.
+
+  The app calls it at the end of every plugin initialization, which clears
+  the Plugin menu. The first one runs before ``ready``, which adds the
+  entries itself, so until ``ready`` has run this does nothing.
+
+  Args:
+    window: PyMOL's main window, with its Plugin menu filled again.
+  """
+  if _state.ready_done and style() == NEW:
+    _run_all("menus", window)
 
 
 def tick(
@@ -307,7 +350,7 @@ def _run_all(
   others still run.
 
   Args:
-    phase: ``"start"``, ``"ready"`` or ``"tick"``.
+    phase: ``"start"``, ``"ready"``, ``"menus"`` or ``"tick"``.
     window: PyMOL's main window.
     extra: Extra positional arguments passed after ``window``.
   """

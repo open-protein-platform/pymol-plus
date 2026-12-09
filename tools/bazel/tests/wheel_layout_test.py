@@ -71,6 +71,22 @@ class WheelLayoutTest(unittest.TestCase):
       with self.subTest(member=member):
         self.assertIn(member, self.members)
 
+  def test_mcp_extra_and_console_script(self) -> None:
+    """pip install "...[mcp]" brings the MCP SDK and pymol-mcp."""
+    self.assertIn("mcp", self.metadata.get_all("Provides-Extra"))
+    self.assertIn(
+        "mcp==2.3.0; extra == 'mcp'", self.metadata.get_all("Requires-Dist")
+    )
+    with zipfile.ZipFile(_WHEEL) as tmp_wheel:
+      tmp_entry_points_name = next(
+          tmp_member
+          for tmp_member in self.members
+          if tmp_member.endswith(".dist-info/entry_points.txt")
+      )
+      tmp_entry_points = tmp_wheel.read(tmp_entry_points_name).decode("utf-8")
+    self.assertIn("[console_scripts]", tmp_entry_points)
+    self.assertIn("pymol-mcp = pymol3.mcp:main", tmp_entry_points)
+
   def test_nothing_is_at_a_source_path(self) -> None:
     for prefix in ("modules/", "tools/", "data/", "contrib/", "bazel-out/"):
       with self.subTest(prefix=prefix):
@@ -79,10 +95,14 @@ class WheelLayoutTest(unittest.TestCase):
         )
 
   def test_metadata_matches_pyproject(self) -> None:
+    """The wheel's METADATA carries the root pyproject.toml's values."""
     self.assertEqual(self.metadata["Name"], "pymol-open-source-whl")
     self.assertEqual(self.metadata["Version"], _VERSION)
     self.assertEqual(self.metadata["Requires-Python"], ">=3.10")
-    self.assertEqual(self.metadata.get_all("Requires-Dist"), ["numpy>=2.2"])
+    self.assertEqual(
+        self.metadata.get_all("Requires-Dist"),
+        ["numpy>=2.2", "mcp==2.3.0; extra == 'mcp'"],
+    )
 
 
 if __name__ == "__main__":

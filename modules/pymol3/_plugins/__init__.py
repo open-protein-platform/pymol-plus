@@ -33,8 +33,11 @@ def start(_window: pymol.Qt.QtWidgets.QMainWindow) -> None:
   tmp_tracker_mod.get_default_tracker().install_hooks()
 
 
-def ready(window: pymol.Qt.QtWidgets.QMainWindow) -> None:
+def menus(window: pymol.Qt.QtWidgets.QMainWindow) -> None:
   """Replaces PyMOL's Plugin → Plugin Manager action with the PyMOL+ dialog.
+
+  Runs at ready and again after every later plugin initialization, which
+  adds PyMOL's own action back.
 
   Args:
     window: PyMOL's main window after initializePlugins has run.
@@ -77,7 +80,7 @@ def open_manager(window: pymol.Qt.QtWidgets.QMainWindow | None = None) -> None:
 FEATURE = app.Feature(
     name=FEATURE_NAME,
     start=start,
-    ready=ready,
+    menus=menus,
 )
 """Feature definition registered with pymol3.app."""
 

@@ -43,6 +43,27 @@ class PyprojectMetadataTest(unittest.TestCase):
         self.metadata["DEPENDENCIES"], self.project["dependencies"]
     )
 
+  def test_optional_dependencies(self) -> None:
+    """The extras come from [project.optional-dependencies]."""
+    self.assertEqual(self.metadata["EXTRAS"], {"mcp": ["mcp==2.3.0"]})
+    self.assertEqual(
+        self.metadata["EXTRAS"], self.project["optional-dependencies"]
+    )
+
+  def test_scripts_become_console_scripts(self) -> None:
+    """Each [project.scripts] entry becomes a console_scripts entry point."""
+    self.assertEqual(
+        self.metadata["ENTRY_POINTS"],
+        {"console_scripts": ["pymol-mcp = pymol3.mcp:main"]},
+    )
+    self.assertEqual(
+        self.metadata["ENTRY_POINTS"]["console_scripts"],
+        [
+            f"{tmp_name} = {tmp_target}"
+            for tmp_name, tmp_target in self.project["scripts"].items()
+        ],
+    )
+
 
 if __name__ == "__main__":
   unittest.main(argv=sys.argv[:1])

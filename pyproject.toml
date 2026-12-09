@@ -29,6 +29,13 @@ dependencies = [
   "numpy>=2.2",
 ]
 
+# Claude's MCP server (pymol-mcp): pip install "pymol-open-source-whl[mcp]"
+[project.optional-dependencies]
+mcp = ["mcp==2.3.0"]
+
+[project.scripts]
+pymol-mcp = "pymol3.mcp:main"
+
 [project.urls]
 # Homepage = "https://pymol.org"
 Documentation = "https://pymolwiki.org/index.php/Main_Page"

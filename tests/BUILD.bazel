@@ -60,6 +60,8 @@ py_test(
         "//modules/pymol",
         "//modules/pymol2",
         "//modules/pymol3",
+        # Claude's MCP server (pymol3.mcp) and its stdio tests.
+        "@pymol_pip//mcp",
         "@pymol_pip//numpy",
         "@pymol_pip//pytest",
     ],

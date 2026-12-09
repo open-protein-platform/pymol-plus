@@ -8,3 +8,14 @@ numpy==2.3.3; python_version >= "3.14"
 pytest==8.3.5
 # The pymol3 GUI tests need a Qt binding; pinned as the app's PySide6.
 PySide6-Essentials==6.9.3
+# The MCP SDK the pymol3.mcp server and its tests use; as the wheel's
+# [mcp] extra pins it (pyproject.toml).
+mcp==2.3.0
+# mcp's dependencies whose newest release was under 14 days old when mcp
+# was added (2026-12-08): their newest releases from before 2026-11-24
+cryptography==50.0.2
+httpcore2==2.16.2; python_version >= "3.11"
+httpx2==2.16.2; python_version >= "3.11"
+idna==3.20
+opentelemetry-api==1.45.2
+uvicorn==0.54.0

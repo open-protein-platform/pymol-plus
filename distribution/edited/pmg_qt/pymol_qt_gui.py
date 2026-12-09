@@ -1041,6 +1041,14 @@ PyMOL> color ye<TAB>    (will autocomplete "yellow")
         plugins.HAVE_QT = True
         plugins.initialize(app)
 
+        # BEGIN EDITED CODE SEGMENT
+        # :author Hannah Kullik
+        # PyMOL+ GUI features add their Plugin menu entries again, since this
+        # method clears the Plugin menu, in the new GUI only
+        import pymol3.app
+        pymol3.app.plugins_initialized(self)
+        # END EDITED CODE SEGMENT
+
     def createlegacypmgapp(self):
         from . import mimic_pmg_tk as mimic
         pmgapp = mimic.PMGApp()

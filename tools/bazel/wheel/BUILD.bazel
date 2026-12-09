@@ -1,5 +1,5 @@
-# The pymol-open-source-whl wheel. Name, version, requires-python and
-# dependencies come from pyproject.toml (//tools/bazel:pyproject_repo.bzl);
+# The pymol-open-source-whl wheel. Name, version, requires-python,
+# dependencies, extras and console scripts come from pyproject.toml (//tools/bazel:pyproject_repo.bzl);
 # the Python tag follows the invocation's
 # --@rules_python//python/config_settings:python_version.
 #
@@ -17,7 +17,7 @@
 # libgomp) and the Windows wheel with delvewheel (which bundles the MSVC C++ and
 # OpenMP runtimes), as cibuildwheel did.
 
-load("@pymol_project_metadata//:metadata.bzl", "DEPENDENCIES", "DESCRIPTION", "NAME", "REQUIRES_PYTHON", "VERSION")
+load("@pymol_project_metadata//:metadata.bzl", "DEPENDENCIES", "DESCRIPTION", "ENTRY_POINTS", "EXTRAS", "NAME", "REQUIRES_PYTHON", "VERSION")
 load("@rules_python//python:packaging.bzl", "py_package", "py_wheel")
 load("//tools/bazel:py_tags.bzl", "python_tag")
 
@@ -86,6 +86,8 @@ py_wheel(
     python_requires = REQUIRES_PYTHON,
     python_tag = python_tag(),
     requires = DEPENDENCIES,
+    extra_requires = EXTRAS,
+    entry_points = ENTRY_POINTS,
     strip_path_prefixes = _STRIP_PATH_PREFIXES,
     summary = DESCRIPTION,
     # Only :wheel picks one for the host; see the note at the top.
@@ -112,6 +114,8 @@ py_wheel(
     python_requires = REQUIRES_PYTHON,
     python_tag = python_tag(),
     requires = DEPENDENCIES,
+    extra_requires = EXTRAS,
+    entry_points = ENTRY_POINTS,
     strip_path_prefixes = _STRIP_PATH_PREFIXES,
     summary = DESCRIPTION,
     # Only :wheel picks one for the host; see the note at the top.
@@ -135,6 +139,8 @@ py_wheel(
     python_requires = REQUIRES_PYTHON,
     python_tag = python_tag(),
     requires = DEPENDENCIES,
+    extra_requires = EXTRAS,
+    entry_points = ENTRY_POINTS,
     strip_path_prefixes = _STRIP_PATH_PREFIXES,
     summary = DESCRIPTION,
     # Only :wheel picks one for the host; see the note at the top.

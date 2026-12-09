@@ -5,6 +5,7 @@ in-repo PyMOL in its site-packages, beside a native launcher:
 
   PyMOL-Open-Source/
     PyMOL-Open-Source[.exe]   the launcher (//distribution/launcher)
+    bin/pymol-mcp[.exe]       the MCP server's console launcher
     runtime/                  CPython; site-packages in runtime/Lib (Windows)
                               or runtime/lib/python3.X (Linux, macOS)
     licenses/                 README.txt index and one folder per package
