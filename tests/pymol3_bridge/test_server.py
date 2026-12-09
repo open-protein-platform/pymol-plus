@@ -26,6 +26,25 @@ def private_discovery(monkeypatch, tmp_path):
   )
 
 
+def _wait_until_closed(server: bridge.BridgeServer) -> bool:
+  """Waits until a stopping bridge has closed its listener.
+
+  Args:
+    server: The bridge.
+
+  Returns:
+    Whether it closed within 10 seconds.
+  """
+  tmp_end = time.monotonic() + 10
+  while time.monotonic() < tmp_end:
+    try:
+      server.address
+    except RuntimeError:
+      return True
+    time.sleep(0.005)
+  return False
+
+
 @pytest.fixture
 def make_server():
   """Makes started bridge servers on the test's PyMOL; stops them after.
@@ -378,7 +397,7 @@ def test_allow_after_stop_is_refused(make_server):
     assert tmp_asked.wait(10)
     tmp_stopper = threading.Thread(target=tmp_server.stop)
     tmp_stopper.start()
-    time.sleep(0.5)
+    assert _wait_until_closed(tmp_server)
     tmp_answer.set()
     _assert_refused(tmp_socket, "denied")
     tmp_stopper.join(10)

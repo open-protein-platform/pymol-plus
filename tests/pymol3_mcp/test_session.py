@@ -57,6 +57,42 @@ def live_bridges():
 
 
 @pytest.fixture
+def fast_headless(monkeypatch):
+  """Gives sessions an in-process headless bridge instead of a child.
+
+  For tests about which PyMOL a session chooses, not about the child
+  itself; starting a child PyMOL takes a second or two each time.
+
+  Args:
+    monkeypatch: Replaces the session's child start.
+
+  Yields:
+    None; the bridges stop after the test.
+  """
+  tmp_made = []
+
+  def tmp_start_child(_session) -> dict:
+    """Starts a headless bridge on the test's PyMOL.
+
+    Args:
+      _session: The session asking.
+
+    Returns:
+      The bridge's instance information.
+    """
+    tmp_server = bridge.BridgeServer(
+        cmd, mode="headless", confirm=None, feedback="fd"
+    )
+    tmp_made.append(tmp_server)
+    return tmp_server.start()
+
+  monkeypatch.setattr(_mcp_session.Session, "_start_child", tmp_start_child)
+  yield
+  for tmp_server in tmp_made:
+    tmp_server.stop()
+
+
+@pytest.fixture
 def session():
   """Gives a session; it is closed after the test.
 
@@ -114,11 +150,12 @@ def test_session_falls_back_to_headless(session):
   assert "count_atoms: 10 atoms" in tmp_outcome.output
 
 
-def test_session_keeps_its_choice(live_bridges, session):
+def test_session_keeps_its_choice(live_bridges, fast_headless, session):
   """A live PyMOL+ that opens later does not take over the session.
 
   Args:
     live_bridges: Makes live-looking bridges.
+    fast_headless: Starts the headless PyMOL in-process.
     session: The session.
   """
   session.call("list_objects", {}, 60.0)
@@ -154,11 +191,12 @@ def test_live_mode_asked_without_live_instance(session):
     session.connect("live")
 
 
-def test_connect_switches_mode(live_bridges, session):
+def test_connect_switches_mode(live_bridges, fast_headless, session):
   """connect chooses live or headless explicitly.
 
   Args:
     live_bridges: Makes live-looking bridges.
+    fast_headless: Starts the headless PyMOL in-process.
     session: The session.
   """
   _, tmp_pid = live_bridges(1.0)
@@ -195,12 +233,13 @@ def test_instances_hide_tokens(live_bridges, session):
   assert "token" not in tmp_instances[0]
 
 
-def test_mode_from_environment(monkeypatch, live_bridges):
+def test_mode_from_environment(monkeypatch, live_bridges, fast_headless):
   """PYMOL_MCP_MODE=headless skips the live PyMOL+.
 
   Args:
     monkeypatch: Sets the environment.
     live_bridges: Makes live-looking bridges.
+    fast_headless: Starts the headless PyMOL in-process.
   """
   live_bridges(1.0)
   monkeypatch.setenv(_mcp_session.MODE_VARIABLE, "headless")
@@ -251,11 +290,14 @@ def stale_instance():
   tmp_process.wait()
 
 
-def test_session_skips_unreachable_live_instance(stale_instance, session):
+def test_session_skips_unreachable_live_instance(
+    stale_instance, fast_headless, session
+):
   """A listed PyMOL+ that nothing answers for leaves auto mode headless.
 
   Args:
     stale_instance: The unreachable PyMOL+'s process id.
+    fast_headless: Starts the headless PyMOL in-process.
     session: The session.
   """
   tmp_outcome, tmp_label = session.call("run_python", {"code": "1 + 1"}, 60.0)

@@ -208,12 +208,15 @@ def _busy_loop():
     pass
 
 
-def test_timeout_python_loop(executor):
+def test_timeout_python_loop(executor, monkeypatch):
   """An endless Python loop ends at the timeout; the next request runs.
 
   Args:
     executor: The executor on headless PyMOL.
+    monkeypatch: Shortens the wait after PyMOL's interrupt, which a
+      Python loop ignores.
   """
+  monkeypatch.setattr(_bridge_exec, "INTERRUPT_GRACE", 0.1)
   tmp_outcome = executor.run(_busy_loop, 0.5)
   assert tmp_outcome.timed_out
   assert not tmp_outcome.still_running
@@ -221,12 +224,15 @@ def test_timeout_python_loop(executor):
   assert executor.run(lambda: (1, None), 10.0).value == 1
 
 
-def test_timeout_sleep_loop(executor):
+def test_timeout_sleep_loop(executor, monkeypatch):
   """A script that sleeps in steps ends at the timeout.
 
   Args:
     executor: The executor on headless PyMOL.
+    monkeypatch: Shortens the wait after PyMOL's interrupt, which a
+      Python loop ignores.
   """
+  monkeypatch.setattr(_bridge_exec, "INTERRUPT_GRACE", 0.1)
 
   def tmp_operation():
     """Waits in short sleeps, as polling scripts do.
@@ -254,11 +260,14 @@ def test_timeout_blocking_call_reported_still_running(executor, monkeypatch):
   """
   monkeypatch.setattr(_bridge_exec, "INTERRUPT_GRACE", 0.1)
   monkeypatch.setattr(_bridge_exec, "EXCEPTION_GRACE", 0.1)
-  tmp_outcome = executor.run(lambda: (time.sleep(3), None), 0.2)
+  # One wait in C, which neither the interrupt nor the exception ends.
+  tmp_release = threading.Event()
+  tmp_outcome = executor.run(lambda: (tmp_release.wait(30), None), 0.2)
   assert tmp_outcome.timed_out
   assert tmp_outcome.still_running
   assert "still running" in tmp_outcome.error
-  # The sleep holds PyMOL's lock until it ends; wait for it.
+  # The wait holds PyMOL's lock until it ends; end it and wait for that.
+  tmp_release.set()
   assert cmd.lock_api.acquire(timeout=15)
   cmd.lock_api.release()
 
@@ -290,8 +299,13 @@ def test_timeout_ray_interrupts(executor):
   assert executor.run(tmp_small_ray, 60.0).value > 0.05
 
 
-def test_timeout_interrupts_queue_mode_cmd():
-  """A timed-out request interrupts PyMOL's C work first."""
+def test_timeout_interrupts_queue_mode_cmd(monkeypatch):
+  """A timed-out request interrupts PyMOL's C work first.
+
+  Args:
+    monkeypatch: Shortens the wait after the interrupt.
+  """
+  monkeypatch.setattr(_bridge_exec, "INTERRUPT_GRACE", 0.1)
   tmp_cmd = _QueueCmd([])
   tmp_executor = _bridge_exec.Executor(tmp_cmd, "queue")
   tmp_outcome = tmp_executor.run(_busy_loop, 0.3)
