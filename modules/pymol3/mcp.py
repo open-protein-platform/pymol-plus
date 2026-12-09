@@ -7,6 +7,22 @@ headless PyMOL it starts as its child and ends with the session (see
 ``pymol3._mcp_session``). Every result ends by naming the PyMOL that
 answered.
 
+How the pieces connect, from Claude to PyMOL:
+
+- ``pymol3.mcp``: the MCP tools; each one is a bridge request.
+- ``pymol3._mcp_session``: chooses the PyMOL, a live PyMOL+ found
+  through ``pymol3._bridge_discovery`` or a headless child that
+  ``pymol3._bridge_headless`` runs, and keeps it for the session.
+- ``pymol3._mcp_client``: one connection to a bridge.
+- ``pymol3._bridge_protocol``: the frames both sides send.
+- ``pymol3.bridge``: the bridge inside PyMOL; it admits one client and
+  runs each request through ``pymol3._bridge_exec`` (lock, output,
+  timeout) and ``pymol3._bridge_tools`` (the operations).
+
+To watch a session, run ``pymol-mcp --debug`` (or set
+``PYMOL_MCP_DEBUG=1``): every module logs to standard error, which
+Claude Code keeps in its MCP log. ``pymol-mcp --help`` lists the options.
+
 The MCP SDK comes with the wheel's ``mcp`` extra and with the app; this
 module imports it only in ``main``, so a missing extra gives a clear
 message instead of a traceback.
@@ -14,8 +30,10 @@ message instead of a traceback.
 
 from __future__ import annotations
 
+import argparse
 import importlib
 import json
+import os
 import sys
 from collections.abc import Callable
 from collections.abc import Mapping
@@ -25,6 +43,7 @@ from typing import Literal
 from pymol3 import _bridge_exec
 from pymol3 import _bridge_protocol
 from pymol3 import _mcp_install
+from pymol3 import _mcp_log
 from pymol3 import _mcp_session
 
 SERVER_NAME = _mcp_install.SERVER_NAME
@@ -435,12 +454,60 @@ def build_server() -> object:
   return tmp_server
 
 
-def main() -> int:
+def _parse_arguments(argv: Sequence[str]) -> argparse.Namespace:
+  """Reads the command line's options.
+
+  Args:
+    argv: The arguments after the program's name.
+
+  Returns:
+    The options.
+  """
+  tmp_parser = argparse.ArgumentParser(
+      prog="pymol-mcp",
+      description=(
+          "Claude's MCP server for PyMOL, over stdio. Claude starts it;"
+          " run by hand it waits for MCP messages on standard input."
+      ),
+  )
+  tmp_parser.add_argument(
+      "--mode",
+      choices=("auto", "live", "headless"),
+      help=(
+          "which PyMOL to work in: auto (a live PyMOL+ if one is found,"
+          " else headless), live or headless; the same as"
+          f" {_mcp_session.MODE_VARIABLE}"
+      ),
+  )
+  tmp_parser.add_argument(
+      "--debug",
+      action="store_true",
+      help=(
+          "log every step to standard error; the same as"
+          f" {_mcp_log.DEBUG_VARIABLE}=1"
+      ),
+  )
+  return tmp_parser.parse_args(argv)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
   """Serves MCP over stdio until Claude ends the session.
+
+  Args:
+    argv: The arguments after the program's name; the command line's
+      when None.
 
   Returns:
     The exit code: 0, or 1 without the MCP SDK.
   """
+  tmp_options = _parse_arguments(sys.argv[1:] if argv is None else argv)
+  if tmp_options.mode:
+    # The headless child and later sessions read the same variable.
+    os.environ[_mcp_session.MODE_VARIABLE] = tmp_options.mode
+  if tmp_options.debug or _mcp_log.debug_requested():
+    # The headless child turns on its own log from the same variable.
+    os.environ[_mcp_log.DEBUG_VARIABLE] = "1"
+    _mcp_log.start_debug_log("pymol-mcp")
   try:
     tmp_server = build_server()
   except ImportError:

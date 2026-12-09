@@ -11,10 +11,13 @@ carrying on in a fresh headless PyMOL that lacks the user's work.
 
 from __future__ import annotations
 
+import collections
 import contextlib
 import json
+import logging
 import os
 import subprocess
+import sys
 import threading
 from collections.abc import Mapping
 from typing import Literal
@@ -24,6 +27,9 @@ from pymol3 import _bridge_exec
 from pymol3 import _bridge_headless
 from pymol3 import _bridge_protocol
 from pymol3 import _mcp_client
+
+_LOGGER = logging.getLogger(__name__)
+"""This module's log; ``pymol-mcp --debug`` shows it."""
 
 Mode = Literal["auto", "live", "headless"]
 """How the PyMOL is chosen."""
@@ -36,6 +42,9 @@ CHILD_START_TIMEOUT = 120.0
 
 CHILD_STOP_TIMEOUT = 5.0
 """Seconds a headless child has to end before it is killed."""
+
+CHILD_ERROR_LINES = 20
+"""How many of a headless child's last error lines a failure reports."""
 
 HEADLESS_LABEL = "headless PyMOL"
 """How results name a headless PyMOL."""
@@ -61,6 +70,23 @@ def _live_label(pid: object) -> str:
     The name.
   """
   return f"live PyMOL+ (pid {pid})"
+
+
+def _relay_errors(stream: object, last: collections.deque) -> None:
+  """Passes a child's error output on to this process's, keeping its end.
+
+  The child's lines still reach Claude's MCP log, and a failed start can
+  report the last of them.
+
+  Args:
+    stream: The child's standard error, as bytes.
+    last: Receives the lines; it keeps only the newest.
+  """
+  with contextlib.suppress(OSError, ValueError):
+    for tmp_line in iter(stream.readline, b""):
+      last.append(tmp_line)
+      sys.stderr.write(tmp_line.decode("utf-8", "replace"))
+      sys.stderr.flush()
 
 
 class Session:
@@ -218,10 +244,12 @@ class Session:
         except _mcp_client.BridgeUnreachable as exception:
           # A crashed PyMOL+ leaves its file behind, and its process id
           # may run another program by now: try the next one.
+          _LOGGER.debug("skipped %s: %s", tmp_entry.get("pid"), exception)
           tmp_unreachable = exception
           continue
         self._client = tmp_client
         self._label = _live_label(tmp_entry.get("pid"))
+        _LOGGER.debug("using %s", self._label)
         return
       if tmp_unreachable is not None and (
           self._mode == "live" or instance is not None
@@ -233,6 +261,7 @@ class Session:
     tmp_client.connect()
     self._client = tmp_client
     self._label = HEADLESS_LABEL
+    _LOGGER.debug("using a headless PyMOL, pid %s", self.child_pid())
 
   def _start_child(self) -> dict[str, object]:
     """Starts a fresh headless child, ending an earlier one first.
@@ -249,12 +278,23 @@ class Session:
           _bridge_headless.command(),
           stdin=subprocess.PIPE,
           stdout=subprocess.PIPE,
+          stderr=subprocess.PIPE,
       )
     except OSError as exception:
       raise BridgeUnavailable(
           f"Cannot start a headless PyMOL: {exception}"
       ) from exception
     self._child = tmp_child
+    tmp_errors: collections.deque[bytes] = collections.deque(
+        maxlen=CHILD_ERROR_LINES
+    )
+    tmp_relay = threading.Thread(
+        target=_relay_errors,
+        args=(tmp_child.stderr, tmp_errors),
+        name="pymol3-headless-stderr",
+        daemon=True,
+    )
+    tmp_relay.start()
     tmp_lines: list[bytes] = []
     tmp_reader = threading.Thread(
         target=lambda: tmp_lines.append(tmp_child.stdout.readline()),
@@ -265,9 +305,19 @@ class Session:
     try:
       return json.loads(tmp_lines[0])
     except (IndexError, ValueError) as exception:
+      tmp_timed_out = not tmp_lines
       self._stop_child()
+      tmp_relay.join(1.0)
+      tmp_reason = (
+          f"did not report its bridge within {CHILD_START_TIMEOUT:g}"
+          " seconds"
+          if tmp_timed_out
+          else "did not start"
+      )
+      tmp_text = b"".join(tmp_errors).decode("utf-8", "replace").strip()
       raise BridgeUnavailable(
-          "The headless PyMOL did not start; its error output says why."
+          f"The headless PyMOL {tmp_reason}."
+          + (f" Its last error output:\n{tmp_text}" if tmp_text else "")
       ) from exception
 
   def _lose(self, reason: str) -> None:
@@ -276,6 +326,7 @@ class Session:
     Args:
       reason: What happened to the connection.
     """
+    _LOGGER.debug("lost %s: %s", self._label, reason)
     tmp_was_live = self._label != HEADLESS_LABEL
     self._drop_client()
     if tmp_was_live:
@@ -301,7 +352,7 @@ class Session:
     tmp_child, self._child = self._child, None
     if tmp_child is None:
       return
-    for tmp_stream in (tmp_child.stdin, tmp_child.stdout):
+    for tmp_stream in (tmp_child.stdin, tmp_child.stdout, tmp_child.stderr):
       with contextlib.suppress(OSError):
         tmp_stream.close()
     try:

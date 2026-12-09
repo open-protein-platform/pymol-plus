@@ -11,6 +11,7 @@ import pytest
 
 from pymol import cmd
 from pymol3 import _bridge_discovery
+from pymol3 import _bridge_headless
 from pymol3 import _mcp_session
 from pymol3 import bridge
 
@@ -315,3 +316,27 @@ def test_live_mode_reports_unreachable_instance(stale_instance, session):
   """
   with pytest.raises(_mcp_session.BridgeUnavailable, match="reach"):
     session.connect("live", stale_instance)
+
+
+def test_failed_child_start_shows_its_error(monkeypatch, session):
+  """A headless PyMOL that fails to start is reported with its error.
+
+  Args:
+    monkeypatch: Makes the child fail as a broken runtime does.
+    session: The session.
+  """
+  monkeypatch.setattr(
+      _bridge_headless,
+      "command",
+      lambda: [
+          sys.executable,
+          "-c",
+          "import sys; sys.stderr.write('ImportError: no libgomp\\n');"
+          " sys.exit(3)",
+      ],
+  )
+
+  with pytest.raises(_mcp_session.BridgeUnavailable) as tmp_error:
+    session.connect("headless")
+
+  assert "ImportError: no libgomp" in str(tmp_error.value)

@@ -73,7 +73,7 @@ Without a PyMOL+ in live mode, pymol-mcp starts a headless PyMOL the first time 
 
 - Claude can switch with its `connect` tool: `live` for your open PyMOL+, `headless` for a fresh headless PyMOL, `auto` for live when one is found. `list_instances` lists the PyMOL+ windows in live mode.
 - If a live PyMOL+ goes away during a session, pymol-mcp says so instead of continuing silently elsewhere.
-- The environment variable `PYMOL_MCP_MODE` (`auto`, `live` or `headless`) sets where a session starts.
+- The environment variable `PYMOL_MCP_MODE` (`auto`, `live` or `headless`), or the option `pymol-mcp --mode`, sets where a session starts.
 
 ## The tools
 
@@ -98,3 +98,9 @@ Each tool call has a timeout (120 seconds unless Claude asks for another). Pytho
 - Every connection needs a random token that PyMOL+ writes into a file only your user account can read.
 - Live mode is off until you switch it on, and each new client is asked about first.
 - Once allowed, Claude can run anything you could type at PyMOL's prompt, Python and shell commands included. Allow only clients you trust, and use **Disconnect** or switch live mode off to stop them.
+
+## Troubleshooting
+
+- `pymol-mcp --help` lists the options. Started by hand, pymol-mcp waits for Claude's messages and shows nothing.
+- `pymol-mcp --debug`, or the environment variable `PYMOL_MCP_DEBUG=1`, logs every step to the error output: which PyMOL was chosen, every request and its result, and the headless PyMOL's own log. Claude Code keeps it in its MCP log (`claude --debug`); Claude Desktop in its MCP log files.
+- When the headless PyMOL cannot start, Claude is told its last error lines.

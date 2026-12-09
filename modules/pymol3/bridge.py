@@ -17,6 +17,7 @@ standard library and loads no Qt binding.
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
 import select
 import socket
@@ -30,6 +31,9 @@ from pymol3 import _bridge_discovery
 from pymol3 import _bridge_exec
 from pymol3 import _bridge_protocol
 from pymol3 import _bridge_tools
+
+_LOGGER = logging.getLogger(__name__)
+"""This module's log; ``pymol-mcp --debug`` shows it."""
 
 Mode = Literal["live", "headless"]
 """Whether the bridge runs in the app on screen or in a headless child."""
@@ -363,6 +367,7 @@ class BridgeServer:
       self._release_slot()
       return False
     self._set_state("connected")
+    _LOGGER.debug("admitted %s", tmp_client)
     return True
 
   def _ask(self, client: str) -> tuple[str, str] | None:
@@ -398,6 +403,7 @@ class BridgeServer:
       code: The machine-readable reason.
       message: The explanation for a person.
     """
+    _LOGGER.debug("refused a client: %s", code)
     with contextlib.suppress(OSError, _bridge_protocol.ProtocolError):
       _bridge_protocol.send_frame(
           connection, _bridge_protocol.error(code, message)
@@ -450,7 +456,9 @@ class BridgeServer:
         )
       except (TypeError, ValueError):
         tmp_timeout = _bridge_protocol.DEFAULT_TIMEOUT
+      _LOGGER.debug("running %s", tmp_tool_name)
       tmp_outcome = self.executor.run(
           lambda: tmp_tool(self._cmd, tmp_arguments), tmp_timeout
       )
+      _LOGGER.debug("%s ended: ok=%s", tmp_tool_name, tmp_outcome.ok)
     return tmp_outcome.to_message(message.get("id"))

@@ -18,6 +18,7 @@ import json
 import os
 import sys
 
+from pymol3 import _mcp_log
 from pymol3 import bridge
 
 MODULE = "pymol3._bridge_headless"
@@ -60,6 +61,8 @@ def main() -> int:
   Returns:
     The exit code, 0.
   """
+  if _mcp_log.debug_requested():
+    _mcp_log.start_debug_log("pymol-mcp headless")
   _load_bundled_openmp()
   # Importing PyMOL starts it in library mode, without a window; it must
   # come after the OpenMP load.

@@ -11,11 +11,15 @@ from __future__ import annotations
 
 import contextlib
 import itertools
+import logging
 import socket
 from collections.abc import Mapping
 
 from pymol3 import _bridge_exec
 from pymol3 import _bridge_protocol
+
+_LOGGER = logging.getLogger(__name__)
+"""This module's log; ``pymol-mcp --debug`` shows it."""
 
 CLIENT_NAME = "Claude (pymol-mcp)"
 """The name PyMOL+'s question shows for this client."""
@@ -94,11 +98,13 @@ class BridgeClient:
           f"The PyMOL bridge closed the connection: {exception}"
       ) from exception
     if tmp_reply.get("type") != "welcome":
+      _LOGGER.debug("refused: %s", tmp_reply.get("message"))
       tmp_socket.close()
       raise BridgeUnavailable(
           str(tmp_reply.get("message") or "The PyMOL bridge refused.")
       )
     self._socket = tmp_socket
+    _LOGGER.debug("connected to port %s", self._info.get("port"))
 
   def call(
       self, tool: str, args: Mapping[str, object], timeout: float
@@ -118,6 +124,7 @@ class BridgeClient:
     """
     if self._socket is None:
       raise BridgeUnavailable("Not connected to a PyMOL bridge.")
+    _LOGGER.debug("request %s, timeout %gs", tool, timeout)
     try:
       self._socket.settimeout(timeout + RESULT_MARGIN)
       _bridge_protocol.send_frame(
@@ -130,7 +137,14 @@ class BridgeClient:
       raise BridgeUnavailable(
           f"The connection to PyMOL ended: {exception}"
       ) from exception
-    return _bridge_exec.Outcome.from_message(tmp_result)
+    tmp_outcome = _bridge_exec.Outcome.from_message(tmp_result)
+    _LOGGER.debug(
+        "result %s: ok=%s timed_out=%s",
+        tool,
+        tmp_outcome.ok,
+        tmp_outcome.timed_out,
+    )
+    return tmp_outcome
 
   def close(self) -> None:
     """Closes the connection, if it is open."""
