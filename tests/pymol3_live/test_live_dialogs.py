@@ -152,3 +152,37 @@ def test_dialog_opens_as_tall_as_its_text_needs():
   assert tmp_dialog.height() <= tmp_needed
   tmp_dialog.close()
   tmp_dialog.deleteLater()
+
+
+def test_enter_on_focused_copy_button_copies():
+  """Tab to the copy button and Enter copies instead of closing."""
+  tmp_dialog = _live_dialogs.InstallResultDialog("Linked.")
+  tmp_requests = []
+  tmp_dialog.copy_requested.connect(lambda: tmp_requests.append(True))
+  tmp_dialog.show()
+  tmp_dialog.activateWindow()
+  _wait(50)
+  tmp_dialog.btn_copy.setFocus(qt.QtCore.Qt.FocusReason.TabFocusReason)
+  tmp_event = qt.QtGui.QKeyEvent(
+      qt.QtCore.QEvent.Type.KeyPress,
+      qt.QtCore.Qt.Key.Key_Return,
+      qt.QtCore.Qt.KeyboardModifier.NoModifier,
+  )
+  qt.QtWidgets.QApplication.sendEvent(tmp_dialog.btn_copy, tmp_event)
+  assert tmp_requests == [True]
+  assert tmp_dialog.isVisible()
+  tmp_dialog.close()
+  tmp_dialog.deleteLater()
+
+
+def test_spontaneous_show_keeps_size():
+  """Restoring a minimised dialog keeps the size the user gave it."""
+  tmp_dialog = _live_dialogs.InstallResultDialog("Linked.")
+  tmp_dialog.show()
+  _wait(20)
+  tmp_dialog.resize(tmp_dialog.width(), tmp_dialog.height() + 120)
+  tmp_height = tmp_dialog.height()
+  tmp_dialog.showEvent(qt.QtGui.QShowEvent())
+  assert tmp_dialog.height() == tmp_height
+  tmp_dialog.close()
+  tmp_dialog.deleteLater()

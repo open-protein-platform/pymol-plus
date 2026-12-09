@@ -400,3 +400,39 @@ def test_failed_start_shows_message(window, monkeypatch):
   assert "Address already in use" in tmp_dialog.lbl_message.text()
   assert not _live_actions(window)[0].isChecked()
   tmp_dialog.btn_close.click()
+
+
+def _press(widget, key) -> None:
+  """Sends one key press to a widget.
+
+  Args:
+    widget: The widget.
+    key: The Qt key.
+  """
+  tmp_event = qt.QtGui.QKeyEvent(
+      qt.QtCore.QEvent.Type.KeyPress,
+      key,
+      qt.QtCore.Qt.KeyboardModifier.NoModifier,
+  )
+  qt.QtWidgets.QApplication.sendEvent(widget, tmp_event)
+
+
+def test_escape_close_and_enter_deny(window):
+  """Escape, closing the window and Enter all refuse the client.
+
+  Args:
+    window: The main window.
+  """
+  _start_app(window)
+  _live_actions(window)[0].trigger()
+  tmp_ways = (
+      lambda tmp_box: _press(tmp_box, qt.QtCore.Qt.Key.Key_Escape),
+      lambda tmp_box: tmp_box.close(),
+      lambda tmp_box: _press(tmp_box, qt.QtCore.Qt.Key.Key_Return),
+  )
+  for tmp_way in tmp_ways:
+    tmp_answers = _confirm_in_thread(window, "pymol-mcp")
+    assert _wait_for(lambda: _question_box() is not None)
+    tmp_way(_question_box())
+    assert _wait_for(lambda: tmp_answers == [False])
+    assert _wait_for(lambda: _question_box() is None)

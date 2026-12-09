@@ -84,6 +84,9 @@ class LiveDialog(QtWidgets.QDialog):
     self._icon = icon
     """The heading icon's drawer and the token that colours it."""
 
+    self._fitted = False
+    """Whether the first show has fitted the dialog to its text."""
+
     self.lbl_icon = QtWidgets.QLabel(self)
     """The heading's icon."""
 
@@ -144,11 +147,17 @@ class LiveDialog(QtWidgets.QDialog):
     leaves empty space below it; the dialog takes the height its layout
     needs at its own width instead. Qt would focus the first button and
     draw its focus ring; with the focus on the dialog no ring shows
-    until Tab, and Enter still presses the default button.
+    until Tab, and Enter still presses the default button. A dialog shown
+    again, such as one restored from minimised, keeps its size and
+    focus: only the first show fits and focuses.
 
     Args:
       event: The show event.
     """
+    if self._fitted:
+      super().showEvent(event)
+      return
+    self._fitted = True
     tmp_width = max(self.width(), DIALOG_WIDTH)
     tmp_height = self.layout().heightForWidth(tmp_width)
     if tmp_height > 0:
@@ -351,9 +360,10 @@ class InstallResultDialog(LiveDialog):
 
   # <editor-fold desc="Private methods">
   def _initialize_buttons(self) -> None:
-    """Makes Close the default and explains the copy button."""
+    """Makes Close the default; Enter copies while Copy has the focus."""
     self.btn_close.setDefault(True)
     self.btn_close.setAutoDefault(True)
+    self.btn_copy.setAutoDefault(True)
     self.btn_copy.setToolTip(
         "Copy the mcpServers entry for claude_desktop_config.json"
     )
