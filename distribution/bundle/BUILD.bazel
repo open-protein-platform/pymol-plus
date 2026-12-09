@@ -192,7 +192,6 @@ app_bundle(
     lock = "//distribution:requirements_lock.txt",
     overlays = {
         "//distribution/edited:pmg_qt/file_dialogs.py": "pmg_qt/file_dialogs.py",
-        "//distribution/edited:pmg_qt/forms/movieexport.ui": "pmg_qt/forms/movieexport.ui",
         "//distribution/edited:pmg_qt/pymol_gl_widget.py": "pmg_qt/pymol_gl_widget.py",
         "//distribution/edited:pmg_qt/pymol_qt_gui.py": "pmg_qt/pymol_qt_gui.py",
         "//distribution/edited:pymol/movie.py": "pymol/movie.py",

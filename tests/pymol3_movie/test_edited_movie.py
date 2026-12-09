@@ -3,17 +3,13 @@
 
 from __future__ import annotations
 
-import bz2
-import hashlib
 import importlib
 import importlib.util
-import io
 import pathlib
 import struct
 import subprocess
 import sys
 import types
-import urllib.error
 
 import pytest
 
@@ -32,17 +28,17 @@ def _qt():
   """Imports the Qt binding lazily for GUI tests only.
 
   Returns:
-    The ``pymol.Qt`` module.
+    The pymol.Qt module.
   """
   return qt_binding.import_qt()
 
 
 def _load_edited(module_name: str, relative_path: str):
-  """Loads one overlay module from ``distribution/edited/`` by file path.
+  """Loads one overlay module from distribution/edited/ by file path.
 
   Args:
     module_name: Target Python module name (supports package relative imports).
-    relative_path: Path relative to ``distribution/edited/``.
+    relative_path: Path relative to distribution/edited/.
 
   Returns:
     Loaded module object.
@@ -65,45 +61,36 @@ def _load_edited(module_name: str, relative_path: str):
   return tmp_module
 
 
-def _load_edited_movieexport_form(parent=None):
-  """Loads ``distribution/edited/pmg_qt/forms/movieexport.ui`` via Qt.
-
-  Args:
-    parent: Optional parent widget for the created dialog.
-
-  Returns:
-    The loaded ``QDialog`` form instance.
-  """
-  tmp_ui = _EDITED_ROOT / "pmg_qt" / "forms" / "movieexport.ui"
-  if not tmp_ui.is_file():
-    raise FileNotFoundError(tmp_ui)
-  tmp_qt = _qt()
-  tmp_dialog = tmp_qt.QtWidgets.QDialog(parent)
-  tmp_qt_utils = importlib.import_module("pymol.Qt.utils")
-  tmp_form = tmp_qt_utils.loadUi(str(tmp_ui), tmp_dialog)
-  tmp_form._dialog = tmp_dialog
-  return tmp_form
-
-
-def test_edited_movieexport_ui_has_webm_and_openh264_checkbox(
-  qt_app,
+def test_edited_file_dialogs_delegates_to_movie_export_dialog(
+  monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-  """The edited movieexport.ui loads WebM radio and OpenH264 checkbox.
+  """file_save_mpeg delegates directly to pymol3._movie_dialog.
 
   Args:
-    qt_app: Session QApplication fixture.
+    monkeypatch: Pytest fixture for patching.
   """
-  del qt_app
-  tmp_qt = _qt()
-  tmp_form = _load_edited_movieexport_form()
-  assert isinstance(tmp_form.format_webm, tmp_qt.QtWidgets.QRadioButton)
-  assert tmp_form.format_webm.text() == "Web&M (VP9)"
-  assert tmp_form.format_webm in tmp_form.input_format.buttons()
-  assert isinstance(tmp_form.input_openh264, tmp_qt.QtWidgets.QCheckBox)
-  assert (
-    tmp_form.input_openh264.text() == "Use Cisco's OpenH264 (downloaded)"
+  tmp_movie_dialog = importlib.import_module("pymol3._movie_dialog")
+
+  tmp_dialogs = _load_edited(
+    "pmg_qt._test_file_dialogs", "pmg_qt/file_dialogs.py"
   )
-  tmp_form._dialog.close()
+  tmp_calls: list[tuple[object, str | None]] = []
+  monkeypatch.setattr(
+    tmp_movie_dialog,
+    "show_movie_export_dialog",
+    lambda parent, preselect=None: (
+      tmp_calls.append((parent, preselect)) or "dialog"
+    ),
+  )
+  tmp_parent = object()
+  assert tmp_dialogs.file_save_mpeg(tmp_parent) == "dialog"
+  assert tmp_dialogs.file_save_mpeg(tmp_parent, "mov") == "dialog"
+  assert tmp_dialogs.file_save_mpeg(tmp_parent, "png") == "dialog"
+  assert tmp_calls == [
+      (tmp_parent, None),
+      (tmp_parent, "mov"),
+      (tmp_parent, "png"),
+  ]
 
 
 def test_edited_movie_produce_headless_errors_without_asking(
@@ -201,7 +188,7 @@ def test_edited_movie_encode_uses_h264_args_and_formats_error(
       """Returns canned libopenh264 failure stderr without blocking.
 
       Returns:
-        A ``(None, stderr_bytes)`` tuple matching ``Popen.communicate``.
+        A (None, stderr_bytes) tuple matching Popen.communicate.
       """
       return (None, b"[libopenh264] encoder init failed\n")
 
@@ -238,324 +225,6 @@ def test_edited_movie_encode_uses_h264_args_and_formats_error(
   tmp_captured = capsys.readouterr().out
   assert "libopenh264" in tmp_captured
   assert "encoder init failed" in tmp_captured
-
-
-def test_edited_file_dialogs_openh264_prompt_download_and_fallback(
-  qt_app,
-  monkeypatch: pytest.MonkeyPatch,
-  tmp_path: pathlib.Path,
-) -> None:
-  """Movie Export dialog prompts once, downloads or falls back to WebM.
-
-  Args:
-    qt_app: Session QApplication fixture.
-    monkeypatch: Pytest fixture for patching.
-    tmp_path: Per-test temporary directory.
-  """
-  del qt_app
-  tmp_qt = _qt()
-  tmp_dialogs = _load_edited(
-    "pmg_qt._test_file_dialogs", "pmg_qt/file_dialogs.py"
-  )
-  monkeypatch.setattr(
-    pymol3_movie, "bundled_ffmpeg_path", lambda: "/app/ffmpeg/ffmpeg"
-  )
-  monkeypatch.setattr(
-    pymol3_movie,
-    "list_ffmpeg_encoders",
-    lambda path: {"libopenh264", "libvpx-vp9"},
-  )
-  monkeypatch.setattr(pymol3_movie.sys, "platform", "linux")
-  monkeypatch.setattr(
-    pymol.movie,
-    "find_exe",
-    lambda exe: "/app/ffmpeg/ffmpeg" if exe == "ffmpeg" else None,
-  )
-
-  tmp_produced: list[tuple[str, str]] = []
-  tmp_parent = tmp_qt.QtWidgets.QWidget()
-  tmp_parent.initialdir = str(tmp_path)
-  tmp_parent.load_form = lambda name: _load_edited_movieexport_form(tmp_parent)
-  tmp_parent.cmd = types.SimpleNamespace(
-    get_viewport=lambda: (640, 480),
-    get_setting_int=lambda name: 0 if name == "ray_trace_frames" else 90,
-    movie=types.SimpleNamespace(
-      produce=lambda fname, **kw: tmp_produced.append((fname, kw["encoder"]))
-    ),
-  )
-
-  monkeypatch.setattr(
-    tmp_dialogs,
-    "getSaveFileNameWithExt",
-    lambda parent, title, directory, filter="": str(
-      tmp_path / ("movie.webm" if "webm" in filter else "movie.mp4")
-    ),
-  )
-
-  # Case 1: first MP4 export -> Not now -> choose WebM fallback.
-  tmp_prompts: list[str] = []
-
-  def _not_now_then_webm(parent, title, text, choices, icon=None):
-    """Records dialog prompt text and answers Not now or WebM fallback.
-
-    Args:
-      parent: Parent widget supplied by the caller.
-      title: Dialog title.
-      text: Prompt message text.
-      choices: Available fallback choices.
-      icon: Optional QMessageBox icon.
-
-    Returns:
-      ``"not_now"`` for the OpenH264 prompt or ``"webm"`` for fallback.
-    """
-    del parent, title, choices, icon
-    tmp_prompts.append(text)
-    if pymol3_movie.OPENH264_PROMPT_TEXT in text:
-      return "not_now"
-    return "webm"
-
-  monkeypatch.setattr(tmp_dialogs, "_ask_message_choice", _not_now_then_webm)
-  tmp_dialogs.file_save_mpeg(tmp_parent)
-  tmp_form = tmp_parent.findChild(tmp_qt.QtWidgets.QDialog)
-  assert tmp_form is not None
-  tmp_checkbox = tmp_form.findChild(
-    tmp_qt.QtWidgets.QCheckBox, "input_openh264"
-  )
-  assert not tmp_checkbox.isHidden()
-  tmp_form.findChild(tmp_qt.QtWidgets.QCommandLinkButton, "button_ok").click()
-  assert pymol3_movie.openh264_preference() is False
-  assert tmp_produced == [(str(tmp_path / "movie.webm"), "ffmpeg")]
-  assert len(tmp_prompts) == 2
-
-  # Case 2: second MP4 export while preference is False never re-asks download.
-  tmp_prompts.clear()
-  tmp_produced.clear()
-  tmp_form.findChild(
-    tmp_qt.QtWidgets.QRadioButton, "format_mp4"
-  ).setChecked(True)
-  tmp_form.findChild(tmp_qt.QtWidgets.QCommandLinkButton, "button_ok").click()
-  assert not any(
-    pymol3_movie.OPENH264_PROMPT_TEXT in tmp_message
-    for tmp_message in tmp_prompts
-  )
-  assert tmp_produced == [(str(tmp_path / "movie.webm"), "ffmpeg")]
-
-  # Case 3: enable checkbox, prompt Download, and export MP4.
-  tmp_parent2 = tmp_qt.QtWidgets.QWidget()
-  tmp_parent2.initialdir = str(tmp_path)
-  tmp_parent2.load_form = lambda name: _load_edited_movieexport_form(
-    tmp_parent2
-  )
-  tmp_parent2.cmd = tmp_parent.cmd
-  pymol3_movie._open_settings().remove(pymol3_movie.SETTINGS_KEY_OPENH264)
-  tmp_fake_lib = tmp_path / "openh264_cache" / "libopenh264-2.6.0-linux64.8.so"
-  tmp_fake_lib.parent.mkdir(parents=True, exist_ok=True)
-  tmp_fake_lib.write_bytes(b"ok")
-  monkeypatch.setattr(
-    pymol3_movie, "enable_openh264", lambda progress_callback=None: tmp_fake_lib
-  )
-  monkeypatch.setattr(
-    pymol3_movie,
-    "select_h264_encoder",
-    lambda first, bundled=None, platform=None: (
-      pymol3_movie.H264Selection("/app/ffmpeg/ffmpeg", "libopenh264", {})
-      if pymol3_movie.openh264_preference() is True
-      else None
-    ),
-  )
-  monkeypatch.setattr(
-    tmp_dialogs,
-    "_ask_message_choice",
-    lambda parent, title, text, choices, icon=None: "download",
-  )
-  monkeypatch.setattr(
-    tmp_dialogs,
-    "_download_openh264_with_progress",
-    lambda parent, ok_button=None: (
-      pymol3_movie.set_openh264_preference(True) or True
-    ),
-  )
-  tmp_produced.clear()
-  tmp_dialogs.file_save_mpeg(tmp_parent2)
-  tmp_form2 = tmp_parent2.findChild(tmp_qt.QtWidgets.QDialog)
-  tmp_form2.findChild(tmp_qt.QtWidgets.QCommandLinkButton, "button_ok").click()
-  assert tmp_produced == [(str(tmp_path / "movie.mp4"), "ffmpeg")]
-  tmp_form.close()
-  tmp_form2.close()
-  tmp_parent.close()
-  tmp_parent2.close()
-
-
-def test_edited_file_dialogs_window_close_and_checkbox_and_progress(
-  qt_app,
-  monkeypatch: pytest.MonkeyPatch,
-  tmp_path: pathlib.Path,
-) -> None:
-  """Closing prompt via X keeps pref None; progress handles cancel/error.
-
-  Args:
-    qt_app: Session QApplication fixture.
-    monkeypatch: Pytest fixture for patching.
-    tmp_path: Per-test temporary directory.
-  """
-  del qt_app
-  tmp_qt = _qt()
-  tmp_dialogs = _load_edited(
-    "pmg_qt._test_file_dialogs_extra", "pmg_qt/file_dialogs.py"
-  )
-  monkeypatch.setattr(
-    pymol3_movie, "bundled_ffmpeg_path", lambda: "/app/ffmpeg/ffmpeg"
-  )
-  monkeypatch.setattr(
-    pymol3_movie,
-    "list_ffmpeg_encoders",
-    lambda path: {"libopenh264", "libvpx-vp9"},
-  )
-  monkeypatch.setattr(pymol3_movie.sys, "platform", "linux")
-  monkeypatch.setattr(
-    pymol.movie,
-    "find_exe",
-    lambda exe: "/app/ffmpeg/ffmpeg" if exe == "ffmpeg" else None,
-  )
-
-  tmp_produced: list[tuple[str, str]] = []
-  tmp_parent = tmp_qt.QtWidgets.QWidget()
-  tmp_parent.initialdir = str(tmp_path)
-  tmp_parent.load_form = lambda name: _load_edited_movieexport_form(tmp_parent)
-  tmp_parent.cmd = types.SimpleNamespace(
-    get_viewport=lambda: (640, 480),
-    get_setting_int=lambda name: 0 if name == "ray_trace_frames" else 90,
-    movie=types.SimpleNamespace(
-      produce=lambda fname, **kw: tmp_produced.append((fname, kw["encoder"]))
-    ),
-  )
-
-  tmp_fallbacks: list[str] = []
-  monkeypatch.setattr(
-    tmp_dialogs,
-    "_ask_message_choice",
-    lambda parent, title, text, choices, icon=None: (
-      tmp_fallbacks.append(title) or "cancel"
-      if title != "MP4 Export"
-      else None
-    ),
-  )
-  tmp_dialogs.file_save_mpeg(tmp_parent)
-  tmp_form = tmp_parent.findChild(tmp_qt.QtWidgets.QDialog)
-  tmp_form.findChild(
-    tmp_qt.QtWidgets.QCommandLinkButton, "button_ok"
-  ).click()
-  assert tmp_fallbacks == []
-  assert pymol3_movie.openh264_preference() is None
-  assert tmp_produced == []
-
-  # Toggling checkbox persists True in QSettings.
-  tmp_checkbox = tmp_form.findChild(
-    tmp_qt.QtWidgets.QCheckBox, "input_openh264"
-  )
-  tmp_checkbox.setChecked(True)
-  assert pymol3_movie.openh264_preference() is True
-  tmp_form.close()
-
-  # Progress helper: network error -> critical popup, returns False.
-  tmp_criticals: list[str] = []
-  monkeypatch.setattr(
-    tmp_dialogs.QtWidgets.QMessageBox,
-    "critical",
-    staticmethod(lambda p, title, text: tmp_criticals.append(text)),
-  )
-  monkeypatch.setattr(
-    pymol3_movie.urllib.request,
-    "urlopen",
-    lambda req, timeout=60.0: (_ for _ in ()).throw(
-      urllib.error.URLError("offline")
-    ),
-  )
-  assert tmp_dialogs._download_openh264_with_progress(tmp_parent) is False
-  assert tmp_criticals and "offline" in tmp_criticals[0]
-
-  # Progress helper: valid download caches binary, sets True, returns True.
-  tmp_raw = b"valid-openh264-progress-payload"
-  monkeypatch.setitem(
-    pymol3_movie.OPENH264_ASSETS,
-    "linux",
-    pymol3_movie.OpenH264Asset(
-      "https://example.invalid/openh264.bz2",
-      "libopenh264-2.6.0-linux64.8.so",
-      hashlib.sha256(tmp_raw).hexdigest(),
-    ),
-  )
-  tmp_compressed = bz2.compress(tmp_raw)
-
-  class _ValidResponse(io.BytesIO):
-    """Fake HTTP stream carrying Content-Length for valid payload."""
-
-    def __init__(self, payload: bytes) -> None:
-      """Initializes payload stream and Content-Length header.
-
-      Args:
-        payload: Raw compressed HTTP body bytes.
-      """
-      super().__init__(payload)
-      self.headers = {"Content-Length": str(len(payload))}
-      """Declared HTTP Content-Length header."""
-
-  monkeypatch.setattr(
-    pymol3_movie.urllib.request,
-    "urlopen",
-    lambda req, timeout=60.0: _ValidResponse(tmp_compressed),
-  )
-  assert tmp_dialogs._download_openh264_with_progress(tmp_parent) is True
-  assert pymol3_movie.openh264_preference() is True
-  assert pymol3_movie.cached_openh264_path("linux") is not None
-
-  # Progress helper: cancelling stops worker before writing cache or QSettings.
-  (tmp_dialogs_cache := pymol3_movie.cached_openh264_path("linux")).unlink()
-  pymol3_movie._open_settings().remove(pymol3_movie.SETTINGS_KEY_OPENH264)
-
-  class _SlowResponse(io.BytesIO):
-    """Streaming response that triggers cancellation after first chunk."""
-
-    def __init__(self) -> None:
-      """Initializes fake HTTP headers."""
-      super().__init__(b"BZh9" + b"\x00" * 100)
-      self.headers = {"Content-Length": "2048"}
-      """Declared HTTP Content-Length."""
-      self._calls = 0
-      """Read chunk counter."""
-
-    def read(self, size: int = -1) -> bytes:
-      """Delivers chunks slowly so Qt event loop sees cancellation.
-
-      Args:
-        size: Maximum bytes requested per chunk read.
-
-      Returns:
-        Chunk bytes for chunk 1, or empty bytes after short sleep.
-      """
-      del size
-      self._calls += 1
-      if self._calls == 1:
-        return b"BZh9"
-      if self._calls == 2:
-        raise AssertionError("worker kept downloading after cancel")
-      return b""
-
-  monkeypatch.setattr(
-    pymol3_movie.urllib.request,
-    "urlopen",
-    lambda req, timeout=60.0: _SlowResponse(),
-  )
-  monkeypatch.setattr(
-    tmp_dialogs.QtWidgets.QProgressDialog,
-    "wasCanceled",
-    lambda self: True,
-  )
-  assert tmp_dialogs._download_openh264_with_progress(tmp_parent) is False
-  assert not tmp_dialogs_cache.exists()
-  assert list((tmp_path / "openh264_cache").glob("*")) == []
-  assert pymol3_movie.openh264_preference() is None
-  tmp_parent.close()
 
 
 def test_edited_movie_markers_odd_clamping_png_and_gui_error(
@@ -705,7 +374,7 @@ def test_edited_movie_encode_webm_falls_back_to_bundled_ffmpeg(
       """Returns empty stderr matching Popen.communicate.
 
       Returns:
-        ``(None, b"")`` tuple.
+        (None, b"") tuple.
       """
       return (None, b"")
 

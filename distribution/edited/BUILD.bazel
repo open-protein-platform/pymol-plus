@@ -6,10 +6,7 @@ load("@rules_python//python:defs.bzl", "py_test")
 
 exports_files(
     glob(
-        [
-            "**/*.py",
-            "**/*.ui",
-        ],
+        ["**/*.py"],
         exclude = ["*_test.py"],
     ),
     visibility = ["//distribution:__subpackages__"],
@@ -18,10 +15,7 @@ exports_files(
 filegroup(
     name = "overlays",
     srcs = glob(
-        [
-            "**/*.py",
-            "**/*.ui",
-        ],
+        ["**/*.py"],
         exclude = ["*_test.py"],
     ),
     visibility = [

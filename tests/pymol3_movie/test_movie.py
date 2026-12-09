@@ -59,6 +59,21 @@ def test_openh264_preference_roundtrip() -> None:
   assert movie.openh264_preference() is False
 
 
+def test_destination_dir_preference_roundtrip(tmp_path: pathlib.Path) -> None:
+  """Destination folder preference stores normalized paths and clears cleanly.
+
+  Args:
+    tmp_path: Per-test temporary directory.
+  """
+  assert movie.destination_dir_preference() is None
+  tmp_target = tmp_path / "exports"
+  tmp_target.mkdir()
+  movie.set_destination_dir_preference(f"{tmp_target}/.")
+  assert movie.destination_dir_preference() == str(tmp_target)
+  movie.set_destination_dir_preference("")
+  assert movie.destination_dir_preference() is None
+
+
 def test_select_h264_encoder_prefers_user_libx264(
   monkeypatch: pytest.MonkeyPatch,
 ) -> None:
