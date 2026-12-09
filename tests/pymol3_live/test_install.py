@@ -9,6 +9,7 @@ import types
 
 import pytest
 
+from pymol3 import _live_dialogs
 from pymol3 import _live_manager
 from pymol3 import _mcp_install
 from tests.pymol3_ui import qt_binding
@@ -297,19 +298,52 @@ def test_install_action_shows_result(window, tmp_path, monkeypatch):
 
   tmp_action.trigger()
 
-  tmp_box = window.findChild(
-      tmp_qt.QtWidgets.QMessageBox, _live_manager.INSTALL_RESULT_NAME
+  tmp_dialog = window.findChild(
+      _live_dialogs.InstallResultDialog, _live_manager.INSTALL_RESULT_NAME
   )
   tmp_link = tmp_path / "home" / ".local" / "bin" / "pymol-mcp"
   assert tmp_link.is_symlink()
-  assert str(tmp_link) in tmp_box.text() + tmp_box.informativeText()
-  tmp_copy = next(
-      tmp_button
-      for tmp_button in tmp_box.buttons()
-      if tmp_button.text() == _live_manager.COPY_CONFIG_TEXT
-  )
-  tmp_copy.click()
+  assert str(tmp_link) in tmp_dialog.lbl_message.text()
+  tmp_dialog.btn_copy.click()
   tmp_clipboard = tmp_qt.QtWidgets.QApplication.clipboard().text()
   assert json.loads(tmp_clipboard)["mcpServers"]["pymol-plus"]["command"] == (
       str(tmp_link)
   )
+  assert tmp_dialog.btn_copy.text() == "Copied"
+  tmp_dialog.btn_close.click()
+
+
+def test_install_failure_shows_message(window, monkeypatch):
+  """A failed install is reported in the modern message dialog.
+
+  Args:
+    window: PyMOL's main window.
+    monkeypatch: Makes the install fail.
+  """
+
+  def _fail():
+    """Fails as an app without its launcher does.
+
+    Raises:
+      InstallError: Always.
+    """
+    raise _mcp_install.InstallError("no pymol-mcp launcher")
+
+  monkeypatch.setattr(_mcp_install, "install", _fail)
+  tmp_manager = _live_manager.install(window)
+  tmp_manager.add_menu_entries()
+  tmp_qt = qt_binding.import_qt()
+  tmp_action = window.findChild(
+      tmp_qt.QtGui.QAction, _live_manager.INSTALL_ACTION_NAME
+  )
+
+  tmp_action.trigger()
+
+  tmp_dialog = window.findChild(
+      _live_dialogs.LiveMessageDialog, _live_dialogs.MESSAGE_NAME
+  )
+  assert tmp_dialog.lbl_heading.text() == (
+      "The pymol-mcp command could not be installed."
+  )
+  assert "no pymol-mcp launcher" in tmp_dialog.lbl_message.text()
+  tmp_dialog.btn_close.click()

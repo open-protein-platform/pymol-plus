@@ -3,9 +3,12 @@
 
 import threading
 import time
+from typing import NoReturn
 
 from pymol3 import _live
+from pymol3 import _live_dialogs
 from pymol3 import _live_manager
+from pymol3 import _theme
 from pymol3 import app
 from pymol3 import bridge
 from tests.pymol3_live import conftest
@@ -97,11 +100,11 @@ def _question_box():
   """Finds the open Allow / Deny question.
 
   Returns:
-    The message box, or None.
+    The question, or None.
   """
   for tmp_widget in qt.QtWidgets.QApplication.topLevelWidgets():
     if (
-        isinstance(tmp_widget, qt.QtWidgets.QMessageBox)
+        isinstance(tmp_widget, _live_dialogs.LiveQuestionDialog)
         and tmp_widget.objectName() == _live_manager.QUESTION_NAME
         and tmp_widget.isVisible()
     ):
@@ -225,8 +228,8 @@ def test_confirm_allow(window):
   tmp_answers = _confirm_in_thread(window, "pymol-mcp")
   assert _wait_for(lambda: _question_box() is not None)
   tmp_box = _question_box()
-  assert "Claude wants to control PyMOL+" in tmp_box.text()
-  tmp_box.button(qt.QtWidgets.QMessageBox.StandardButton.Yes).click()
+  assert "Claude wants to control PyMOL+" in tmp_box.lbl_heading.text()
+  tmp_box.btn_allow.click()
   assert _wait_for(lambda: tmp_answers == [True])
 
 
@@ -240,7 +243,7 @@ def test_confirm_deny(window):
   _live_actions(window)[0].trigger()
   tmp_answers = _confirm_in_thread(window, "pymol-mcp")
   assert _wait_for(lambda: _question_box() is not None)
-  _question_box().button(qt.QtWidgets.QMessageBox.StandardButton.No).click()
+  _question_box().btn_deny.click()
   assert _wait_for(lambda: tmp_answers == [False])
 
 
@@ -325,3 +328,75 @@ def test_switching_off_denies_open_question(window):
 
   assert _wait_for(lambda: tmp_answers == [False])
   assert _wait_for(lambda: _question_box() is None)
+
+
+def _live_dialog(kind):
+  """Finds an open live mode dialog of one kind.
+
+  Args:
+    kind: The dialog's class.
+
+  Returns:
+    The dialog, or None.
+  """
+  for tmp_widget in qt.QtWidgets.QApplication.topLevelWidgets():
+    if isinstance(tmp_widget, kind) and tmp_widget.isVisible():
+      return tmp_widget
+  return None
+
+
+def test_scheme_change_restyles_status_and_question(window):
+  """A new colour scheme restyles the status panel and an open question.
+
+  Args:
+    window: The main window.
+  """
+  _start_app(window)
+  _live_actions(window)[0].trigger()
+  tmp_manager = _live_manager.manager_for(window)
+  tmp_manager.apply_theme(_theme.DARK)
+  conftest.FakeBridge.made[-1].report("connected")
+  _confirm_in_thread(window, "pymol-mcp")
+  assert _wait_for(lambda: _question_box() is not None)
+  tmp_dark = _theme.DARK_PALETTE.surface_panel
+  assert tmp_dark in _question_box().styleSheet()
+
+  tmp_manager.apply_theme(_theme.LIGHT)
+
+  tmp_light = _theme.LIGHT_PALETTE.surface_panel
+  assert tmp_light in _question_box().styleSheet()
+  tmp_accent = _theme.LIGHT_PALETTE.accent_subtle
+  assert tmp_accent in _status(window).styleSheet()
+  _question_box().btn_deny.click()
+
+
+def test_failed_start_shows_message(window, monkeypatch):
+  """A bridge that cannot open is reported in the modern message dialog.
+
+  Args:
+    window: The main window.
+    monkeypatch: Makes the fake bridge fail to start.
+  """
+
+  def _fail(_bridge) -> NoReturn:
+    """Fails as a port already in use does.
+
+    Args:
+      _bridge: The fake bridge.
+
+    Raises:
+      OSError: Always.
+    """
+    raise OSError("Address already in use")
+
+  monkeypatch.setattr(conftest.FakeBridge, "start", _fail)
+  _start_app(window)
+  _live_actions(window)[0].trigger()
+  assert _wait_for(
+      lambda: _live_dialog(_live_dialogs.LiveMessageDialog) is not None
+  )
+  tmp_dialog = _live_dialog(_live_dialogs.LiveMessageDialog)
+  assert tmp_dialog.lbl_heading.text() == "Live mode could not start."
+  assert "Address already in use" in tmp_dialog.lbl_message.text()
+  assert not _live_actions(window)[0].isChecked()
+  tmp_dialog.btn_close.click()

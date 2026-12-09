@@ -1017,3 +1017,140 @@ def build_plugin_manager_stylesheet(palette: ThemePalette) -> str:
       f"  outline: none;\n"
       f"}}\n"
   )
+
+
+LIVE_DIALOG_ROOTS = (
+    "#pymol3_mcp_question",
+    "#pymol3_mcp_install_result",
+    "#pymol3_mcp_message",
+)
+"""The object names of live mode's dialogs."""
+
+LIVE_STATUS_ROOT = "#pymol3_mcp_status"
+"""The object name of live mode's status bar panel."""
+
+
+def _live_rule(
+    roots: tuple[str, ...], selector: str, declarations: dict[str, str]
+) -> str:
+  """Builds one style sheet rule, scoped to each of live mode's roots.
+
+  Args:
+    roots: The object-name selectors the rule applies under.
+    selector: What it styles below each root; empty for the root itself.
+    declarations: The properties and their values.
+
+  Returns:
+    The rule, its selectors joined by commas.
+  """
+  tmp_selectors = ",\n".join(
+      f"{tmp_root} {selector}".rstrip() for tmp_root in roots
+  )
+  tmp_body = "".join(
+      f"  {tmp_name}: {tmp_value};\n"
+      for tmp_name, tmp_value in declarations.items()
+  )
+  return f"{tmp_selectors} {{\n{tmp_body}}}\n"
+
+
+def build_live_mode_stylesheet(palette: ThemePalette) -> str:
+  """Builds the style sheet of live mode's dialogs and status panel.
+
+  The dialogs look like the Plugin Manager's: a panel surface, a bold
+  heading beside an icon, muted text, details in a card and rounded
+  buttons, the primary one in the accent. The status panel is an accent
+  badge with a compact Disconnect button. Every selector is scoped to
+  one of live mode's object names, so nothing else in PyMOL+ changes.
+
+  Args:
+    palette: Active dark or light ThemePalette.
+
+  Returns:
+    Qt style sheet for #pymol3_mcp_question, #pymol3_mcp_install_result,
+    #pymol3_mcp_message and #pymol3_mcp_status.
+  """
+  tmp_dialogs = LIVE_DIALOG_ROOTS
+  tmp_status = (LIVE_STATUS_ROOT,)
+  tmp_button = {
+      "background-color": palette.surface_card,
+      "color": palette.text_primary,
+      "border": f"1px solid {palette.border_strong}",
+      "border-radius": "6px",
+      "padding": "5px 12px",
+      "min-height": "20px",
+      "font-size": "12px",
+      "font-weight": "600",
+      "outline": "none",
+  }
+  tmp_rules = [
+      _live_rule(tmp_dialogs, "", {
+          "background-color": palette.surface_panel,
+          "color": palette.text_primary,
+      }),
+      _live_rule(tmp_dialogs, "QLabel", {
+          "color": palette.text_primary,
+          "background-color": "transparent",
+      }),
+      _live_rule(tmp_dialogs, "QLabel[role='heading']", {
+          "font-size": "14px",
+          "font-weight": "700",
+      }),
+      _live_rule(tmp_dialogs, "QLabel[role='muted']", {
+          "color": palette.text_secondary,
+          "font-size": "12px",
+      }),
+      _live_rule(tmp_dialogs, "QFrame#live_message_card", {
+          "background-color": palette.surface_card,
+          "border": f"1px solid {palette.border_subtle}",
+          "border-radius": "8px",
+      }),
+      _live_rule(tmp_dialogs, "QPushButton", tmp_button),
+      _live_rule(tmp_dialogs, "QPushButton:hover", {
+          "background-color": palette.surface_card_hover,
+      }),
+      _live_rule(tmp_dialogs, "QPushButton:focus", {
+          "border": f"1px solid {palette.accent}",
+      }),
+      _live_rule(tmp_dialogs, "QPushButton[variant='primary']", {
+          "background-color": palette.accent,
+          "color": palette.text_on_accent,
+          "border": f"1px solid {palette.accent}",
+      }),
+      _live_rule(tmp_dialogs, "QPushButton[variant='primary']:hover", {
+          "background-color": palette.accent_hover,
+          "border-color": palette.accent_hover,
+      }),
+      _live_rule(tmp_dialogs, "QPushButton[variant='primary']:pressed", {
+          "background-color": palette.accent_pressed,
+          "border-color": palette.accent_pressed,
+      }),
+      _live_rule(tmp_status, "", {"background-color": "transparent"}),
+      _live_rule(tmp_status, "QFrame#live_status_badge", {
+          "background-color": palette.accent_subtle,
+          "border": f"1px solid {palette.accent_border}",
+          "border-radius": "10px",
+      }),
+      _live_rule(tmp_status, "QLabel#live_status_dot", {
+          "background-color": palette.accent_text,
+          "border-radius": "3px",
+      }),
+      _live_rule(tmp_status, "QLabel#live_status_label", {
+          "color": palette.accent_text,
+          "background-color": "transparent",
+          "font-size": "11px",
+          "font-weight": "600",
+      }),
+      _live_rule(tmp_status, "QPushButton", {
+          **tmp_button,
+          "padding": "1px 10px",
+          "min-height": "16px",
+          "font-size": "11px",
+      }),
+      _live_rule(tmp_status, "QPushButton:hover", {
+          "background-color": palette.surface_card_hover,
+      }),
+      _live_rule(tmp_status, "QPushButton:focus", {
+          "border": f"1px solid {palette.accent}",
+      }),
+  ]
+  return "".join(tmp_rules)

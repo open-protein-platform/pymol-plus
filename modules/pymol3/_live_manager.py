@@ -8,9 +8,12 @@ Claude Desktop's configuration. While it is on, a bridge (``pymol3.bridge``)
 runs in the app and is discoverable by Claude's MCP server. Each new
 client is asked about once, in a question that gives up after
 ``bridge.CONFIRM_TIMEOUT`` seconds; the status bar shows "Claude
-connected" with a Disconnect button while a client is in. On every
-feedback tick the output of Claude's requests goes to the output panel,
-and Claude's commands into the command history, as typed ones do.
+connected" with a Disconnect button while a client is in. The question,
+the install's report, the failures and the status panel are drawn in
+PyMOL+'s modern style (``pymol3._live_dialogs``) and follow the system's
+dark or light scheme while they are open. On every feedback tick the
+output of Claude's requests goes to the output panel, and Claude's
+commands into the command history, as typed ones do.
 
 The bridge calls back on its own threads; this module hands those calls to
 the GUI thread through queued signals, and only the GUI thread touches a
@@ -26,8 +29,10 @@ import threading
 
 import pymol.Qt
 from pymol import colorprinting
+from pymol3 import _live_dialogs
 from pymol3 import _live_status_panel
 from pymol3 import _mcp_install
+from pymol3 import _theme
 from pymol3 import app
 from pymol3 import bridge
 
@@ -49,10 +54,10 @@ LIVE_ACTION_TEXT = "Allow Claude to control PyMOL+"
 LIVE_ACTION_NAME = "pymol3_mcp_live_action"
 """The toggle's object name, which finds it again."""
 
-STATUS_NAME = "pymol3_mcp_status"
+STATUS_NAME = _live_status_panel.STATUS_NAME
 """The status panel's object name."""
 
-QUESTION_NAME = "pymol3_mcp_question"
+QUESTION_NAME = _live_dialogs.QUESTION_NAME
 """The Allow / Deny question's object name."""
 
 INSTALL_ACTION_TEXT = "Install the pymol-mcp command..."
@@ -61,10 +66,10 @@ INSTALL_ACTION_TEXT = "Install the pymol-mcp command..."
 INSTALL_ACTION_NAME = "pymol3_mcp_install_action"
 """The install entry's object name."""
 
-INSTALL_RESULT_NAME = "pymol3_mcp_install_result"
+INSTALL_RESULT_NAME = _live_dialogs.INSTALL_RESULT_NAME
 """The object name of the dialog that reports an install."""
 
-COPY_CONFIG_TEXT = "Copy Claude Desktop configuration"
+COPY_CONFIG_TEXT = _live_dialogs.COPY_CONFIG_TEXT
 """The result dialog's button that copies Claude Desktop's configuration."""
 
 BRIDGE_FACTORY = bridge.BridgeServer
@@ -171,8 +176,11 @@ class LiveModeManager(QtCore.QObject):
     self._status_panel: _live_status_panel.LiveStatusPanel | None = None
     """The status bar's panel, once made."""
 
-    self._questions: list[QtWidgets.QMessageBox] = []
-    """The open questions, kept from deletion while shown."""
+    self._dialogs: list[_live_dialogs.LiveDialog] = []
+    """The open dialogs, kept from deletion and restyled while shown."""
+
+    self._scheme = _theme.detect_color_scheme()
+    """The colour scheme the panel and the dialogs are drawn in."""
     # </editor-fold>
     self._connect_all_signals()
 
@@ -204,11 +212,7 @@ class LiveModeManager(QtCore.QObject):
       try:
         tmp_bridge.start()
       except OSError as exception:
-        QtWidgets.QMessageBox.warning(
-            self._window,
-            "PyMOL+",
-            f"Live mode could not start: {exception}",
-        )
+        self._show_message("Live mode could not start.", str(exception))
         enabled = False
       else:
         self._bridge = tmp_bridge
@@ -270,8 +274,9 @@ class LiveModeManager(QtCore.QObject):
     Open questions close first, which answers them with Deny, so no
     client gets in after live mode was switched off.
     """
-    for tmp_box in list(self._questions):
-      tmp_box.reject()
+    for tmp_dialog in list(self._dialogs):
+      if isinstance(tmp_dialog, _live_dialogs.LiveQuestionDialog):
+        tmp_dialog.reject()
     tmp_bridge, self._bridge = self._bridge, None
     if tmp_bridge is not None:
       tmp_bridge.stop()
@@ -294,11 +299,23 @@ class LiveModeManager(QtCore.QObject):
     tmp_answer.done.wait(bridge.CONFIRM_TIMEOUT + 1.0)
     return tmp_answer.value
 
+  def apply_theme(self, scheme: str) -> None:
+    """Draws the status panel and the open dialogs in a colour scheme.
+
+    Args:
+      scheme: _theme.DARK or _theme.LIGHT.
+    """
+    self._scheme = scheme
+    if self._status_panel is not None:
+      self._status_panel.apply_theme(scheme)
+    for tmp_dialog in self._dialogs:
+      tmp_dialog.apply_theme(scheme)
+
   # </editor-fold>
 
   # <editor-fold desc="Private methods">
   def _connect_all_signals(self) -> None:
-    """Connects the bridge's hand-overs and the app's quit."""
+    """Connects the bridge's hand-overs, the colour scheme and the quit."""
     # <editor-fold desc="Bridge">
     self._state_reported.connect(self.__slot_show_state)
     self._question_requested.connect(self.__slot_ask_user)
@@ -307,6 +324,7 @@ class LiveModeManager(QtCore.QObject):
     tmp_application = QtWidgets.QApplication.instance()
     if tmp_application is not None:
       tmp_application.aboutToQuit.connect(self.__slot_stop_live_mode)
+    _theme.connect_scheme_changed(self.apply_theme, owner=self)
     # </editor-fold>
 
   def _connect_action_signals(self, action: QtGui.QAction) -> None:
@@ -325,21 +343,25 @@ class LiveModeManager(QtCore.QObject):
     """
     action.triggered.connect(self.__slot_install_command)
 
+  def _connect_dialog_signals(self, dialog: _live_dialogs.LiveDialog) -> None:
+    """Connects a newly made dialog, so it is forgotten once it closes.
+
+    Args:
+      dialog: The dialog.
+    """
+    dialog.finished.connect(functools.partial(self.__slot_forget, dialog))
+
   def _connect_result_signals(
-      self,
-      box: QtWidgets.QMessageBox,
-      copy: QtWidgets.QAbstractButton,
-      command: pathlib.Path,
+      self, dialog: _live_dialogs.InstallResultDialog, command: pathlib.Path
   ) -> None:
     """Connects a newly made install result to its copy button.
 
     Args:
-      box: The result dialog.
-      copy: Its button that copies Claude Desktop's configuration.
+      dialog: The result dialog.
       command: The installed command.
     """
-    box.buttonClicked.connect(
-        functools.partial(self.__slot_copy_desktop_config, copy, command)
+    dialog.copy_requested.connect(
+        functools.partial(self.__slot_copy_desktop_config, dialog, command)
     )
 
   def _connect_panel_signals(
@@ -353,19 +375,16 @@ class LiveModeManager(QtCore.QObject):
     panel.disconnect_requested.connect(self.__slot_disconnect_client)
 
   def _connect_question_signals(
-      self, box: QtWidgets.QMessageBox, answer: _Answer
+      self, dialog: _live_dialogs.LiveQuestionDialog, answer: _Answer
   ) -> None:
     """Connects a newly made question to its answer.
 
     Args:
-      box: The question.
+      dialog: The question.
       answer: Receives the user's answer.
     """
-    box.buttonClicked.connect(
-        functools.partial(self.__slot_answer_question, box, answer)
-    )
-    box.finished.connect(
-        functools.partial(self.__slot_close_question, box, answer)
+    dialog.finished.connect(
+        functools.partial(self.__slot_close_question, answer)
     )
 
   def _report_state(self, state: str) -> None:
@@ -384,6 +403,30 @@ class LiveModeManager(QtCore.QObject):
         if tmp_action.objectName() == LIVE_ACTION_NAME:
           tmp_action.setChecked(self.is_enabled())
 
+  def _open_dialog(self, dialog: _live_dialogs.LiveDialog) -> None:
+    """Keeps a dialog while it is open, deletes it once closed, opens it.
+
+    Args:
+      dialog: The dialog, made with the window as its parent.
+    """
+    dialog.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose)
+    self._dialogs.append(dialog)
+    self._connect_dialog_signals(dialog)
+    dialog.open()
+
+  def _show_message(self, heading: str, message: str) -> None:
+    """Reports a failure in a dialog.
+
+    Args:
+      heading: What failed.
+      message: Why it failed.
+    """
+    self._open_dialog(
+        _live_dialogs.LiveMessageDialog(
+            heading, message, self._window, self._scheme
+        )
+    )
+
   def _show_connected(self, connected: bool) -> None:
     """Shows or hides the status bar's panel.
 
@@ -393,8 +436,9 @@ class LiveModeManager(QtCore.QObject):
     if self._status_panel is None:
       if not connected:
         return
-      self._status_panel = _live_status_panel.LiveStatusPanel()
-      self._status_panel.setObjectName(STATUS_NAME)
+      self._status_panel = _live_status_panel.LiveStatusPanel(
+          scheme=self._scheme
+      )
       self._window.statusBar().addPermanentWidget(self._status_panel)
       self._connect_panel_signals(self._status_panel)
     self._status_panel.setVisible(connected)
@@ -437,43 +481,31 @@ class LiveModeManager(QtCore.QObject):
     try:
       tmp_result = _mcp_install.install()
     except (_mcp_install.InstallError, OSError) as exception:
-      QtWidgets.QMessageBox.warning(
-          self._window,
-          "PyMOL+",
-          f"The pymol-mcp command could not be installed: {exception}",
+      self._show_message(
+          "The pymol-mcp command could not be installed.", str(exception)
       )
       return
-    tmp_box = QtWidgets.QMessageBox(self._window)
-    tmp_box.setObjectName(INSTALL_RESULT_NAME)
-    tmp_box.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose)
-    tmp_box.setIcon(QtWidgets.QMessageBox.Icon.Information)
-    tmp_box.setWindowTitle("PyMOL+")
-    tmp_box.setText("The pymol-mcp command is installed.")
-    tmp_box.setInformativeText(tmp_result.message)
-    tmp_copy = tmp_box.addButton(
-        COPY_CONFIG_TEXT, QtWidgets.QMessageBox.ButtonRole.ActionRole
+    tmp_dialog = _live_dialogs.InstallResultDialog(
+        tmp_result.message, self._window, self._scheme
     )
-    tmp_box.addButton(QtWidgets.QMessageBox.StandardButton.Close)
-    self._connect_result_signals(tmp_box, tmp_copy, tmp_result.command)
-    tmp_box.open()
+    self._connect_result_signals(tmp_dialog, tmp_result.command)
+    self._open_dialog(tmp_dialog)
 
   def __slot_copy_desktop_config(
       self,
-      copy: QtWidgets.QAbstractButton,
+      dialog: _live_dialogs.InstallResultDialog,
       command: pathlib.Path,
-      clicked: QtWidgets.QAbstractButton,
   ) -> None:
-    """Copies Claude Desktop's configuration when its button was clicked.
+    """Copies Claude Desktop's configuration and says so on the button.
 
     Args:
-      copy: The result dialog's copy button.
+      dialog: The result dialog.
       command: The installed command.
-      clicked: The button the user clicked.
     """
-    if clicked is copy:
-      QtWidgets.QApplication.clipboard().setText(
-          _mcp_install.claude_desktop_config(command)
-      )
+    QtWidgets.QApplication.clipboard().setText(
+        _mcp_install.claude_desktop_config(command)
+    )
+    dialog.show_copied()
 
   # </editor-fold>
 
@@ -501,83 +533,55 @@ class LiveModeManager(QtCore.QObject):
       client: The client's name.
       answer: Receives the user's answer.
     """
-    tmp_box = QtWidgets.QMessageBox(self._window)
-    tmp_box.setObjectName(QUESTION_NAME)
-    tmp_box.setIcon(QtWidgets.QMessageBox.Icon.Question)
-    tmp_box.setWindowTitle("PyMOL+")
-    tmp_box.setText("Claude wants to control PyMOL+.")
-    tmp_box.setInformativeText(
-        f"{client} asks to run commands in this PyMOL+, Python and shell"
-        " commands included. Your answer holds until PyMOL+ closes;"
-        f" without one the connection is refused after"
-        f" {bridge.CONFIRM_TIMEOUT:g} seconds."
+    tmp_dialog = _live_dialogs.LiveQuestionDialog(
+        client, bridge.CONFIRM_TIMEOUT, self._window, self._scheme
     )
-    tmp_buttons = QtWidgets.QMessageBox.StandardButton
-    tmp_box.setStandardButtons(tmp_buttons.Yes | tmp_buttons.No)
-    tmp_box.button(tmp_buttons.Yes).setText("Allow")
-    tmp_box.button(tmp_buttons.No).setText("Deny")
-    tmp_box.setDefaultButton(tmp_buttons.No)
-    self._questions.append(tmp_box)
-    self._connect_question_signals(tmp_box, answer)
+    self._connect_question_signals(tmp_dialog, answer)
     QtCore.QTimer.singleShot(
         int(bridge.CONFIRM_TIMEOUT * 1000),
-        tmp_box,
-        functools.partial(self.__slot_give_up_question, tmp_box, answer),
+        tmp_dialog,
+        functools.partial(self.__slot_give_up_question, tmp_dialog, answer),
     )
-    tmp_box.open()
+    self._open_dialog(tmp_dialog)
 
-  def __slot_answer_question(
-      self,
-      box: QtWidgets.QMessageBox,
-      answer: _Answer,
-      button: QtWidgets.QAbstractButton,
-  ) -> None:
-    """Takes Allow or Deny as the answer.
+  def __slot_close_question(self, answer: _Answer, result: int) -> None:
+    """Takes how the question closed as its answer: only Allow accepts.
 
     Args:
-      box: The question.
-      answer: Receives the answer.
-      button: The button the user pressed.
+      answer: Receives Allow or Deny, unless the time was already up.
+      result: The dialog's result code.
     """
     if answer.done.is_set():
       return
-    answer.value = (
-        box.standardButton(button)
-        == QtWidgets.QMessageBox.StandardButton.Yes
-    )
+    answer.value = result == int(QtWidgets.QDialog.DialogCode.Accepted)
     answer.done.set()
 
-  def __slot_close_question(
-      self, box: QtWidgets.QMessageBox, answer: _Answer, _result: int
+  def __slot_forget(
+      self, dialog: _live_dialogs.LiveDialog, _result: int
   ) -> None:
-    """Ends a question however it closed; closing it is a Deny.
+    """Forgets a closed dialog; it deletes itself.
 
     Args:
-      box: The question.
-      answer: Receives Deny when nothing else was answered.
+      dialog: The dialog.
       _result: The dialog's result code.
     """
-    if not answer.done.is_set():
-      answer.value = False
-      answer.done.set()
-    if box in self._questions:
-      self._questions.remove(box)
-    box.deleteLater()
+    if dialog in self._dialogs:
+      self._dialogs.remove(dialog)
 
   def __slot_give_up_question(
-      self, box: QtWidgets.QMessageBox, answer: _Answer
+      self, dialog: _live_dialogs.LiveQuestionDialog, answer: _Answer
   ) -> None:
     """Closes an unanswered question once its time is up.
 
     Args:
-      box: The question.
+      dialog: The question.
       answer: Left without an answer.
     """
     if answer.done.is_set():
       return
     answer.value = None
     answer.done.set()
-    box.reject()
+    dialog.reject()
 
   # </editor-fold>
 
