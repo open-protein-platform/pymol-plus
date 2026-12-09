@@ -55,23 +55,11 @@ LIVE_ACTION_TEXT = "Allow Claude to control PyMOL+"
 LIVE_ACTION_NAME = "pymol3_mcp_live_action"
 """The toggle's object name, which finds it again."""
 
-STATUS_NAME = _live_status_panel.STATUS_NAME
-"""The status panel's object name."""
-
-QUESTION_NAME = _live_dialogs.QUESTION_NAME
-"""The Allow / Deny question's object name."""
-
 INSTALL_ACTION_TEXT = "Install the pymol-mcp command..."
 """The Plugin menu's entry that installs Claude's MCP server."""
 
 INSTALL_ACTION_NAME = "pymol3_mcp_install_action"
 """The install entry's object name."""
-
-INSTALL_RESULT_NAME = _live_dialogs.INSTALL_RESULT_NAME
-"""The object name of the dialog that reports an install."""
-
-COPY_CONFIG_TEXT = _live_dialogs.COPY_CONFIG_TEXT
-"""The result dialog's button that copies Claude Desktop's configuration."""
 
 BRIDGE_FACTORY = bridge.BridgeServer
 """Makes the bridge; the tests put a fake one here."""
@@ -81,7 +69,6 @@ _ATTRIBUTE = "_pymol3_live_manager"
 
 _HISTORY_LIMIT = 255
 """The command history's length, as PyMOL's command line keeps it."""
-
 
 
 def stored_enabled() -> bool:

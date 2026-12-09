@@ -130,7 +130,9 @@ class LiveDialog(QtWidgets.QDialog):
     """
     self._scheme = scheme
     tmp_palette = _theme.palette_for(scheme)
-    self.setStyleSheet(_theme.build_live_mode_stylesheet(tmp_palette))
+    self.setStyleSheet(
+        _theme.build_live_dialog_stylesheet(tmp_palette, self.objectName())
+    )
     self._tooltip_popup.apply_palette(tmp_palette)
     tmp_drawer, tmp_token = self._icon
     tmp_image = _icons.make_icon(

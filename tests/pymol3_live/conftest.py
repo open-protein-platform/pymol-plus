@@ -8,6 +8,7 @@ the app's real settings. Qt runs on its ``offscreen`` platform.
 
 import os
 import threading
+import time
 
 import pytest
 
@@ -19,6 +20,54 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 _APPLICATION = []
 """The QApplication the fixtures made, kept alive for the whole session."""
+
+
+def wait_for(condition, timeout: float = 5.0) -> bool:
+  """Runs Qt's events until the condition holds.
+
+  Args:
+    condition: Tells whether the wait is over.
+    timeout: The longest wait, in seconds.
+
+  Returns:
+    Whether the condition held in time.
+  """
+  tmp_qt = qt_binding.import_qt()
+  tmp_end = time.monotonic() + timeout
+  while time.monotonic() < tmp_end:
+    tmp_qt.QtWidgets.QApplication.processEvents()
+    if condition():
+      return True
+    time.sleep(0.01)
+  return False
+
+
+def run_events(milliseconds: int) -> None:
+  """Runs Qt's events for a while, timers included.
+
+  Args:
+    milliseconds: How long to run them.
+  """
+  tmp_qt = qt_binding.import_qt()
+  tmp_loop = tmp_qt.QtCore.QEventLoop()
+  tmp_qt.QtCore.QTimer.singleShot(milliseconds, tmp_loop.quit)
+  tmp_loop.exec()
+
+
+def open_dialog(kind):
+  """Finds an open live mode dialog of one kind.
+
+  Args:
+    kind: The dialog's class.
+
+  Returns:
+    The dialog, or None.
+  """
+  tmp_qt = qt_binding.import_qt()
+  for tmp_widget in tmp_qt.QtWidgets.QApplication.topLevelWidgets():
+    if isinstance(tmp_widget, kind) and tmp_widget.isVisible():
+      return tmp_widget
+  return None
 
 
 class FakeExecutor:

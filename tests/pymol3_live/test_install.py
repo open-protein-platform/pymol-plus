@@ -299,7 +299,7 @@ def test_install_action_shows_result(window, tmp_path, monkeypatch):
   tmp_action.trigger()
 
   tmp_dialog = window.findChild(
-      _live_dialogs.InstallResultDialog, _live_manager.INSTALL_RESULT_NAME
+      _live_dialogs.InstallResultDialog, _live_dialogs.INSTALL_RESULT_NAME
   )
   tmp_link = tmp_path / "home" / ".local" / "bin" / "pymol-mcp"
   assert tmp_link.is_symlink()

@@ -81,7 +81,9 @@ class LiveStatusPanel(QtWidgets.QWidget):
       scheme: _theme.DARK or _theme.LIGHT.
     """
     tmp_palette = _theme.palette_for(scheme)
-    self.setStyleSheet(_theme.build_live_mode_stylesheet(tmp_palette))
+    self.setStyleSheet(
+        _theme.build_live_status_stylesheet(tmp_palette, STATUS_NAME)
+    )
     self._tooltip_popup.apply_palette(tmp_palette)
 
   # </editor-fold>

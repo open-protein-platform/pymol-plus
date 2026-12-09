@@ -2,12 +2,12 @@
 """Tests of live mode in PyMOL+'s new GUI."""
 
 import threading
-import time
 from typing import NoReturn
 
 from pymol3 import _live
 from pymol3 import _live_dialogs
 from pymol3 import _live_manager
+from pymol3 import _live_status_panel
 from pymol3 import _theme
 from pymol3 import app
 from pymol3 import bridge
@@ -55,27 +55,8 @@ def _status(window):
     The panel, or None.
   """
   return window.statusBar().findChild(
-      qt.QtWidgets.QWidget, _live_manager.STATUS_NAME
+      qt.QtWidgets.QWidget, _live_status_panel.STATUS_NAME
   )
-
-
-def _wait_for(condition, timeout: float = 5.0) -> bool:
-  """Runs Qt's events until the condition holds.
-
-  Args:
-    condition: Tells whether the wait is over.
-    timeout: The longest wait, in seconds.
-
-  Returns:
-    Whether the condition held in time.
-  """
-  tmp_end = time.monotonic() + timeout
-  while time.monotonic() < tmp_end:
-    qt.QtWidgets.QApplication.processEvents()
-    if condition():
-      return True
-    time.sleep(0.01)
-  return False
 
 
 def _confirm_in_thread(window, client: str) -> list:
@@ -102,14 +83,7 @@ def _question_box():
   Returns:
     The question, or None.
   """
-  for tmp_widget in qt.QtWidgets.QApplication.topLevelWidgets():
-    if (
-        isinstance(tmp_widget, _live_dialogs.LiveQuestionDialog)
-        and tmp_widget.objectName() == _live_manager.QUESTION_NAME
-        and tmp_widget.isVisible()
-    ):
-      return tmp_widget
-  return None
+  return conftest.open_dialog(_live_dialogs.LiveQuestionDialog)
 
 
 def test_menu_entries_added_in_new_style(window):
@@ -195,12 +169,12 @@ def test_status_visible_only_while_connected(window):
   tmp_bridge = conftest.FakeBridge.made[-1]
   assert _status(window) is None or not _status(window).isVisible()
   tmp_bridge.report_from_thread("connected")
-  assert _wait_for(
+  assert conftest.wait_for(
       lambda: _status(window) is not None and _status(window).isVisible()
   )
   assert "Claude connected" in _status(window).lbl_state.text()
   tmp_bridge.report_from_thread("listening")
-  assert _wait_for(lambda: not _status(window).isVisible())
+  assert conftest.wait_for(lambda: not _status(window).isVisible())
 
 
 def test_disconnect_button_calls_disconnect(window):
@@ -226,11 +200,11 @@ def test_confirm_allow(window):
   _start_app(window)
   _live_actions(window)[0].trigger()
   tmp_answers = _confirm_in_thread(window, "pymol-mcp")
-  assert _wait_for(lambda: _question_box() is not None)
+  assert conftest.wait_for(lambda: _question_box() is not None)
   tmp_box = _question_box()
   assert "Claude wants to control PyMOL+" in tmp_box.lbl_heading.text()
   tmp_box.btn_allow.click()
-  assert _wait_for(lambda: tmp_answers == [True])
+  assert conftest.wait_for(lambda: tmp_answers == [True])
 
 
 def test_confirm_deny(window):
@@ -242,9 +216,9 @@ def test_confirm_deny(window):
   _start_app(window)
   _live_actions(window)[0].trigger()
   tmp_answers = _confirm_in_thread(window, "pymol-mcp")
-  assert _wait_for(lambda: _question_box() is not None)
+  assert conftest.wait_for(lambda: _question_box() is not None)
   _question_box().btn_deny.click()
-  assert _wait_for(lambda: tmp_answers == [False])
+  assert conftest.wait_for(lambda: tmp_answers == [False])
 
 
 def test_confirm_times_out_returns_none(window, monkeypatch):
@@ -258,8 +232,8 @@ def test_confirm_times_out_returns_none(window, monkeypatch):
   _start_app(window)
   _live_actions(window)[0].trigger()
   tmp_answers = _confirm_in_thread(window, "pymol-mcp")
-  assert _wait_for(lambda: tmp_answers == [None])
-  assert _wait_for(lambda: _question_box() is None)
+  assert conftest.wait_for(lambda: tmp_answers == [None])
+  assert conftest.wait_for(lambda: _question_box() is None)
 
 
 def test_tick_writes_bridge_lines_to_panel(window):
@@ -322,27 +296,12 @@ def test_switching_off_denies_open_question(window):
   _start_app(window)
   _live_actions(window)[0].trigger()
   tmp_answers = _confirm_in_thread(window, "pymol-mcp")
-  assert _wait_for(lambda: _question_box() is not None)
+  assert conftest.wait_for(lambda: _question_box() is not None)
 
   _live_actions(window)[0].trigger()
 
-  assert _wait_for(lambda: tmp_answers == [False])
-  assert _wait_for(lambda: _question_box() is None)
-
-
-def _live_dialog(kind):
-  """Finds an open live mode dialog of one kind.
-
-  Args:
-    kind: The dialog's class.
-
-  Returns:
-    The dialog, or None.
-  """
-  for tmp_widget in qt.QtWidgets.QApplication.topLevelWidgets():
-    if isinstance(tmp_widget, kind) and tmp_widget.isVisible():
-      return tmp_widget
-  return None
+  assert conftest.wait_for(lambda: tmp_answers == [False])
+  assert conftest.wait_for(lambda: _question_box() is None)
 
 
 def test_scheme_change_restyles_status_and_question(window):
@@ -357,7 +316,7 @@ def test_scheme_change_restyles_status_and_question(window):
   tmp_manager.apply_theme(_theme.DARK)
   conftest.FakeBridge.made[-1].report("connected")
   _confirm_in_thread(window, "pymol-mcp")
-  assert _wait_for(lambda: _question_box() is not None)
+  assert conftest.wait_for(lambda: _question_box() is not None)
   tmp_dark = _theme.DARK_PALETTE.surface_panel
   assert tmp_dark in _question_box().styleSheet()
 
@@ -392,10 +351,10 @@ def test_failed_start_shows_message(window, monkeypatch):
   monkeypatch.setattr(conftest.FakeBridge, "start", _fail)
   _start_app(window)
   _live_actions(window)[0].trigger()
-  assert _wait_for(
-      lambda: _live_dialog(_live_dialogs.LiveMessageDialog) is not None
+  assert conftest.wait_for(
+      lambda: conftest.open_dialog(_live_dialogs.LiveMessageDialog) is not None
   )
-  tmp_dialog = _live_dialog(_live_dialogs.LiveMessageDialog)
+  tmp_dialog = conftest.open_dialog(_live_dialogs.LiveMessageDialog)
   assert tmp_dialog.lbl_heading.text() == "Live mode could not start."
   assert "Address already in use" in tmp_dialog.lbl_message.text()
   assert not _live_actions(window)[0].isChecked()
@@ -432,7 +391,7 @@ def test_escape_close_and_enter_deny(window):
   )
   for tmp_way in tmp_ways:
     tmp_answers = _confirm_in_thread(window, "pymol-mcp")
-    assert _wait_for(lambda: _question_box() is not None)
+    assert conftest.wait_for(lambda: _question_box() is not None)
     tmp_way(_question_box())
-    assert _wait_for(lambda: tmp_answers == [False])
-    assert _wait_for(lambda: _question_box() is None)
+    assert conftest.wait_for(lambda: tmp_answers == [False])
+    assert conftest.wait_for(lambda: _question_box() is None)
