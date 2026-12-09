@@ -48,6 +48,9 @@ SETTINGS_APPLICATION = "PyMOL-Open-Source"
 SETTINGS_KEY_OPENH264 = "movie/use_openh264"
 """``QSettings`` key storing whether Cisco's OpenH264 download is enabled."""
 
+SETTINGS_KEY_DESTINATION_DIR = "movie/destination_dir"
+"""QSettings key storing the last chosen movie export destination folder."""
+
 _ENCODER_LINE_RE = re.compile(r"^\s*[VAS][A-Z.]{5}\s+([^\s=][^\s]*)\s+")
 """Matches an encoder entry in ``ffmpeg -encoders`` output."""
 
@@ -189,6 +192,40 @@ def set_openh264_preference(enabled: bool) -> None:
   """
   tmp_settings = _open_settings()
   tmp_settings.setValue(SETTINGS_KEY_OPENH264, bool(enabled))
+  tmp_settings.sync()
+
+
+def destination_dir_preference() -> str | None:
+  """Reads the user's last saved movie export destination folder.
+
+  Returns:
+    Saved folder path string, or None when unset or when Qt is unavailable.
+  """
+  try:
+    tmp_settings = _open_settings()
+  except ImportError:
+    return None
+  tmp_value = tmp_settings.value(SETTINGS_KEY_DESTINATION_DIR)
+  if tmp_value is None:
+    return None
+  tmp_text = str(tmp_value).strip()
+  return tmp_text or None
+
+
+def set_destination_dir_preference(folder_path: str) -> None:
+  """Stores or clears the movie export destination folder in QSettings.
+
+  Args:
+    folder_path: Directory path to remember, or empty string to clear.
+  """
+  tmp_settings = _open_settings()
+  tmp_text = folder_path.strip()
+  if tmp_text:
+    tmp_settings.setValue(
+        SETTINGS_KEY_DESTINATION_DIR, os.path.normpath(tmp_text)
+    )
+  else:
+    tmp_settings.remove(SETTINGS_KEY_DESTINATION_DIR)
   tmp_settings.sync()
 
 

@@ -688,106 +688,12 @@ def file_save_png(parent):  #noqa
     form._dialog.show()
 
 
-# BEGIN EDITED CODE SEGMENT
-# :author Hannah Kullik
-class _DownloadCancelled(Exception):
-    """Raised internally when the user cancels OpenH264 download."""
-
-
-def _ask_message_choice(
-    parent, title, text, choices, icon=QtWidgets.QMessageBox.Icon.Question
-):
-    box = QtWidgets.QMessageBox(parent)
-    box.setIcon(icon)
-    box.setWindowTitle(title)
-    box.setText(text)
-    buttons = {}
-    for key, label, role in choices:
-        buttons[box.addButton(label, role)] = key
-    box.exec()
-    return buttons.get(box.clickedButton())
-
-
-def _download_openh264_with_progress(parent, ok_button=None):
-    import threading
-    import pymol3.movie
-
-    dialog = QtWidgets.QProgressDialog(
-        "Downloading Cisco's OpenH264 encoder...", "Cancel", 0, 100, parent
-    )
-    dialog.setWindowTitle("Downloading OpenH264")
-    dialog.setWindowModality(QtCore.Qt.WindowModality.WindowModal)
-    dialog.setMinimumDuration(0)
-    dialog.show()
-
-    cancel_event = threading.Event()
-    state = {"done": False, "error": None, "bytes": 0, "total": 0}
-    lock = threading.Lock()
-    if ok_button is not None:
-        ok_button.setEnabled(False)
-
-    def on_progress(done_bytes, total_bytes):
-        if cancel_event.is_set():
-            raise _DownloadCancelled()
-        with lock:
-            state["bytes"] = done_bytes
-            state["total"] = total_bytes
-
-    def worker():
-        try:
-            pymol3.movie.enable_openh264(progress_callback=on_progress)
-        except _DownloadCancelled:
-            pass
-        except Exception as exc:
-            with lock:
-                state["error"] = exc
-        finally:
-            with lock:
-                state["done"] = True
-
-    thread = threading.Thread(target=worker, daemon=True)
-    thread.start()
-
-    try:
-        while True:
-            QtWidgets.QApplication.processEvents()
-            with lock:
-                done = state["done"]
-                err = state["error"]
-                done_bytes = state["bytes"]
-                total_bytes = state["total"]
-            if total_bytes > 0:
-                dialog.setMaximum(total_bytes)
-                dialog.setValue(min(done_bytes, total_bytes))
-            else:
-                dialog.setMaximum(0)
-            if done:
-                break
-            if dialog.wasCanceled():
-                cancel_event.set()
-                thread.join(timeout=1.0)
-                return False
-            QtCore.QThread.msleep(30)
-    finally:
-        if ok_button is not None:
-            ok_button.setEnabled(True)
-        dialog.close()
-        dialog.deleteLater()
-
-    if cancel_event.is_set():
-        return False
-    if err is not None:
-        QtWidgets.QMessageBox.critical(
-            parent,
-            "OpenH264 Download Failed",
-            f"Could not download Cisco's OpenH264 encoder:\n{err}",
-        )
-        return False
-    return True
-# END EDITED CODE SEGMENT
-
-
 def file_save_mpeg(parent, _preselect=None):
+    # BEGIN EDITED CODE SEGMENT
+    # :author Hannah Kullik
+    from pymol3 import _movie_dialog
+    return _movie_dialog.show_movie_export_dialog(parent, preselect=_preselect)
+    # END EDITED CODE SEGMENT
     form = parent.load_form('movieexport')
 
     filters = {
@@ -795,33 +701,17 @@ def file_save_mpeg(parent, _preselect=None):
         'mp4': 'MPEG 4 movie file (*.mp4)',
         'mpg': 'MPEG 1 movie file (*.mpg *.mpeg)',
         'mov': 'QuickTime (*.mov)',
-        # BEGIN EDITED CODE SEGMENT
-        # :author Hannah Kullik
-        'webm': 'WebM movie file (*.webm)',
-        # END EDITED CODE SEGMENT
         'gif': 'Animated GIF (*.gif)',
     }
 
     support = {
-        # BEGIN EDITED CODE SEGMENT
-        # :author Hannah Kullik
-        '':             {'mp4': 0, 'mpg': 0, 'mov': 0, 'webm': 0, 'gif': 0},
-        'ffmpeg':       {'mp4': 1, 'mpg': 1, 'mov': 1, 'webm': 1, 'gif': 1},
-        'mpeg_encode':  {'mp4': 0, 'mpg': 1, 'mov': 0, 'webm': 0, 'gif': 0},
-        'convert':      {'mp4': 0, 'mpg': 0, 'mov': 0, 'webm': 0, 'gif': 1},
-        # END EDITED CODE SEGMENT
+        '':             {'mp4': 0, 'mpg': 0, 'mov': 0, 'gif': 0},
+        'ffmpeg':       {'mp4': 1, 'mpg': 1, 'mov': 1, 'gif': 1},
+        'mpeg_encode':  {'mp4': 0, 'mpg': 1, 'mov': 0, 'gif': 0},
+        'convert':      {'mp4': 0, 'mpg': 0, 'mov': 0, 'gif': 1},
     }
 
     from pymol.movie import find_exe as has_exe
-    # BEGIN EDITED CODE SEGMENT
-    # :author Hannah Kullik
-    import pymol3.movie
-
-    def has_encoder_exe(name):
-        if name == 'ffmpeg':
-            return bool(has_exe('ffmpeg') or pymol3.movie.bundled_ffmpeg_path())
-        return bool(has_exe(name))
-    # END EDITED CODE SEGMENT
 
     def update_encoder_options():
         encoder = form.input_encoder.currentText()
@@ -838,22 +728,8 @@ def file_save_mpeg(parent, _preselect=None):
                     form.format_png.setChecked(True)
 
         form.input_quality.setEnabled(encoder not in ("", "convert"))
-        # BEGIN EDITED CODE SEGMENT
-        # :author Hannah Kullik
-        show_openh264 = (
-            encoder == 'ffmpeg'
-            and pymol3.movie.needs_openh264_option(
-                has_exe('ffmpeg'), pymol3.movie.bundled_ffmpeg_path()
-            )
-        )
-        form.input_openh264.setVisible(show_openh264)
-        if show_openh264:
-            form.input_openh264.blockSignals(True)
-            form.input_openh264.setChecked(pymol3.movie.openh264_preference() is True)
-            form.input_openh264.blockSignals(False)
 
-        if encoder and not has_encoder_exe(encoder):
-            # END EDITED CODE SEGMENT
+        if encoder and not has_exe(encoder):
             msg = "Encoder '%s' is not installed." % encoder
             pkg = None
             url = None
@@ -863,21 +739,13 @@ def file_save_mpeg(parent, _preselect=None):
                 from pymol.Qt import utils
                 utils.conda_ask_install(pkg[1], pkg[0], msg, url=url)
 
-        # BEGIN EDITED CODE SEGMENT
-        # :author Hannah Kullik
-        form._dialog.adjustSize()
-        # END EDITED CODE SEGMENT
-
     if _preselect == 'png':
         form.format_png.setChecked(True)
         form.group_format.hide()
     else:
         for i in range(1, form.input_encoder.count()):
             encoder = form.input_encoder.itemText(i)
-            # BEGIN EDITED CODE SEGMENT
-            # :author Hannah Kullik
-            if has_encoder_exe(encoder):
-                # END EDITED CODE SEGMENT
+            if has_exe(encoder):
                 form.input_encoder.setCurrentIndex(i)
                 break
 
@@ -898,77 +766,6 @@ def file_save_mpeg(parent, _preselect=None):
             w = getattr(form, 'format_' + fmt)
             if w.isChecked():
                 break
-        # BEGIN EDITED CODE SEGMENT
-        # :author Hannah Kullik
-        encoder_selected = form.input_encoder.currentText()
-        if fmt in ('mp4', 'mov') and encoder_selected == 'ffmpeg':
-            first_ffmpeg = has_exe('ffmpeg')
-            bundled_ffmpeg = pymol3.movie.bundled_ffmpeg_path()
-            if pymol3.movie.select_h264_encoder(first_ffmpeg, bundled_ffmpeg) is None:
-                if pymol3.movie.needs_openh264_option(first_ffmpeg, bundled_ffmpeg):
-                    pref = pymol3.movie.openh264_preference()
-                    if pref is None:
-                        choice = _ask_message_choice(
-                            form._dialog,
-                            "MP4 Export",
-                            pymol3.movie.OPENH264_PROMPT_TEXT,
-                            [
-                                ("download", "Download", QtWidgets.QMessageBox.ButtonRole.AcceptRole),
-                                ("not_now", "Not now", QtWidgets.QMessageBox.ButtonRole.RejectRole),
-                            ],
-                        )
-                        if choice is None:
-                            return
-                        if choice == "download":
-                            if not _download_openh264_with_progress(
-                                form._dialog, ok_button=form.button_ok
-                            ):
-                                return
-                            form.input_openh264.blockSignals(True)
-                            form.input_openh264.setChecked(True)
-                            form.input_openh264.blockSignals(False)
-                        else:
-                            pymol3.movie.disable_openh264()
-                            form.input_openh264.blockSignals(True)
-                            form.input_openh264.setChecked(False)
-                            form.input_openh264.blockSignals(False)
-                            fallback = _ask_message_choice(
-                                form._dialog,
-                                "Export Alternative",
-                                "Without Cisco's OpenH264, H.264 MP4/MOV export is unavailable. Export as WebM (VP9) or Animated GIF instead?",
-                                [
-                                    ("webm", "WebM (VP9)", QtWidgets.QMessageBox.ButtonRole.AcceptRole),
-                                    ("gif", "Animated GIF", QtWidgets.QMessageBox.ButtonRole.ActionRole),
-                                    ("cancel", "Cancel", QtWidgets.QMessageBox.ButtonRole.RejectRole),
-                                ],
-                                icon=QtWidgets.QMessageBox.Icon.Information,
-                            )
-                            if fallback not in ("webm", "gif"):
-                                return
-                            fmt = fallback
-                            getattr(form, 'format_' + fmt).setChecked(True)
-                    elif pref is True:
-                        if not _download_openh264_with_progress(
-                            form._dialog, ok_button=form.button_ok
-                        ):
-                            return
-                    else:
-                        fallback = _ask_message_choice(
-                            form._dialog,
-                            "H.264 Unavailable",
-                            "MP4/MOV export needs Cisco's OpenH264 (enable 'Use Cisco's OpenH264' in Movie Format). Export as WebM (VP9) or Animated GIF instead?",
-                            [
-                                ("webm", "WebM (VP9)", QtWidgets.QMessageBox.ButtonRole.AcceptRole),
-                                ("gif", "Animated GIF", QtWidgets.QMessageBox.ButtonRole.ActionRole),
-                                ("cancel", "Cancel", QtWidgets.QMessageBox.ButtonRole.RejectRole),
-                            ],
-                            icon=QtWidgets.QMessageBox.Icon.Information,
-                        )
-                        if fallback not in ("webm", "gif"):
-                            return
-                        fmt = fallback
-                        getattr(form, 'format_' + fmt).setChecked(True)
-        # END EDITED CODE SEGMENT
         fname = getSaveFileNameWithExt(parent,
                 'Save As...', parent.initialdir,
                 filter=filters[fmt])
@@ -1013,10 +810,6 @@ def file_save_mpeg(parent, _preselect=None):
     # hook up events
     form.button_ok.clicked.connect(run)
     form.input_encoder.currentIndexChanged.connect(update_encoder_options)
-    # BEGIN EDITED CODE SEGMENT
-    # :author Hannah Kullik
-    form.input_openh264.toggled.connect(pymol3.movie.set_openh264_preference)
-    # END EDITED CODE SEGMENT
 
     for height in (720, 480, 360):
         button = getattr(form, 'button_%dp' % height)
