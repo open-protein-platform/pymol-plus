@@ -315,3 +315,18 @@ def test_reading_tools_echo_nothing(capsys):
   )
 
   assert "PyMOL>" not in capsys.readouterr().out
+
+
+def test_compressed_session_is_what_its_echo_says(capsys, tmp_path):
+  """A .pze session is written compressed, as its echoed save says.
+
+  Args:
+    capsys: Captures what the tools print.
+    tmp_path: Holds the saved session.
+  """
+  tmp_file = tmp_path / "work.pze"
+
+  _call("save", {"path": str(tmp_file), "kind": "session"})
+
+  assert f"PyMOL>save {tmp_file}" in capsys.readouterr().out.splitlines()
+  assert tmp_file.read_bytes()[:2] == b"\x1f\x8b"

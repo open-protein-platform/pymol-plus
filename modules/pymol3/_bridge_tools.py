@@ -13,9 +13,7 @@ from __future__ import annotations
 
 import ast
 import math
-import os
 import pathlib
-import tempfile
 from collections.abc import Callable
 from collections.abc import Mapping
 
@@ -101,6 +99,31 @@ def _command(
   return f"{name} {', '.join(tmp_parts)}"
 
 
+def _echoed(
+    cmd: object,
+    name: str,
+    positional: list,
+    keywords: Mapping[str, object] | None = None,
+) -> object:
+  """Echoes a command line, then runs that same command.
+
+  The line and the call come from the same values, so the line in the
+  output panel, the history and the log is what ran.
+
+  Args:
+    cmd: PyMOL's cmd module.
+    name: The command, a function of ``cmd``.
+    positional: Its leading arguments.
+    keywords: Its keyword arguments, if any.
+
+  Returns:
+    What the command returned.
+  """
+  tmp_keywords = dict(keywords or {})
+  _echo(cmd, _command(name, positional, tmp_keywords))
+  return getattr(cmd, name)(*positional, **tmp_keywords)
+
+
 def run_pymol(cmd: object, args: Mapping[str, object]) -> tuple:
   """Runs PyMOL command-language lines as if they were typed.
 
@@ -174,19 +197,14 @@ def load(cmd: object, args: Mapping[str, object]) -> tuple:
   tmp_arguments = _arguments(
       args, {"name": "", "state": 0, "format": ""}, ("path",)
   )
-  _echo(
+  _echoed(
       cmd,
-      _command(
-          "load",
-          [tmp_arguments["path"], tmp_arguments["name"]],
-          {"state": tmp_arguments["state"], "format": tmp_arguments["format"]},
-      ),
-  )
-  cmd.load(
-      str(tmp_arguments["path"]),
-      str(tmp_arguments["name"]),
-      int(tmp_arguments["state"]),
-      str(tmp_arguments["format"]),
+      "load",
+      [str(tmp_arguments["path"]), str(tmp_arguments["name"])],
+      {
+          "state": int(tmp_arguments["state"]),
+          "format": str(tmp_arguments["format"]),
+      },
   )
   return cmd.get_names("objects"), None
 
@@ -202,18 +220,11 @@ def fetch(cmd: object, args: Mapping[str, object]) -> tuple:
     The names of the objects afterwards, and no image.
   """
   tmp_arguments = _arguments(args, {"name": "", "type": "cif"}, ("code",))
-  _echo(
+  _echoed(
       cmd,
-      _command(
-          "fetch",
-          [tmp_arguments["code"], tmp_arguments["name"]],
-          {"type": tmp_arguments["type"]},
-      ),
-  )
-  cmd.fetch(
-      str(tmp_arguments["code"]),
-      str(tmp_arguments["name"]),
-      type=str(tmp_arguments["type"]),
+      "fetch",
+      [str(tmp_arguments["code"]), str(tmp_arguments["name"])],
+      {"type": str(tmp_arguments["type"])},
   )
   return cmd.get_names("objects"), None
 
@@ -275,9 +286,9 @@ def set_view(cmd: object, args: Mapping[str, object]) -> tuple:
   tmp_view = _arguments(args, {}, ("view",))["view"]
   if not isinstance(tmp_view, (list, tuple)) or len(tmp_view) != 18:
     raise ValueError("view must be the 18 numbers get_view gives")
-  tmp_numbers = [float(tmp_number) for tmp_number in tmp_view]
-  _echo(cmd, f"set_view ({', '.join(map(repr, tmp_numbers))})")
-  cmd.set_view(tmp_numbers)
+  _echoed(
+      cmd, "set_view", [tuple(float(tmp_number) for tmp_number in tmp_view)]
+  )
   return None, None
 
 
@@ -376,12 +387,11 @@ def align(cmd: object, args: Mapping[str, object]) -> tuple:
   tmp_mobile = str(tmp_arguments["mobile"])
   tmp_target = str(tmp_arguments["target"])
   if tmp_method in ("align", "super"):
-    _echo(cmd, f"{tmp_method} {tmp_mobile}, {tmp_target}")
-    tmp_result = getattr(cmd, tmp_method)(tmp_mobile, tmp_target)
+    tmp_result = _echoed(cmd, tmp_method, [tmp_mobile, tmp_target])
     return {"rmsd": float(tmp_result[0]), "atoms": int(tmp_result[1])}, None
   if tmp_method == "cealign":
-    _echo(cmd, f"cealign {tmp_target}, {tmp_mobile}")
-    tmp_result = cmd.cealign(tmp_target, tmp_mobile)
+    # cealign takes the target first.
+    tmp_result = _echoed(cmd, "cealign", [tmp_target, tmp_mobile])
     return {
         "rmsd": float(tmp_result["RMSD"]),
         "atoms": int(tmp_result["alignment_length"]),
@@ -430,20 +440,14 @@ def render_image(cmd: object, args: Mapping[str, object]) -> tuple:
   tmp_width, tmp_height = _image_size(
       cmd, int(tmp_arguments["width"]), int(tmp_arguments["height"])
   )
-  tmp_descriptor, tmp_name = tempfile.mkstemp(suffix=".png")
-  os.close(tmp_descriptor)
-  tmp_path = pathlib.Path(tmp_name)
-  try:
-    cmd.png(
-        str(tmp_path),
-        width=tmp_width,
-        height=tmp_height,
-        ray=int(bool(tmp_arguments["ray"])),
-        quiet=1,
-    )
-    return None, tmp_path.read_bytes()
-  finally:
-    tmp_path.unlink(missing_ok=True)
+  # Without a file name PyMOL returns the PNG's bytes.
+  return None, cmd.png(
+      None,
+      width=tmp_width,
+      height=tmp_height,
+      ray=int(bool(tmp_arguments["ray"])),
+      quiet=1,
+  )
 
 
 def save(cmd: object, args: Mapping[str, object]) -> tuple:
@@ -475,14 +479,14 @@ def save(cmd: object, args: Mapping[str, object]) -> tuple:
     else:
       tmp_kind = "structure"
   if tmp_kind == "session":
-    _echo(cmd, f"save {tmp_path}")
-    cmd.save(str(tmp_path), format="pse")
+    # A session ending tells PyMOL the format, compressed or not;
+    # another ending needs it named.
+    tmp_format = "" if tmp_path.suffix.lower() in _SESSION_SUFFIXES else "pse"
+    _echoed(cmd, "save", [str(tmp_path)], {"format": tmp_format})
   elif tmp_kind == "image":
-    _echo(cmd, f"png {tmp_path}, ray=1")
-    cmd.png(str(tmp_path), ray=1, quiet=1)
+    _echoed(cmd, "png", [str(tmp_path)], {"ray": 1, "quiet": 1})
   elif tmp_kind == "structure":
-    _echo(cmd, f"save {tmp_path}, {tmp_arguments['selection']}")
-    cmd.save(str(tmp_path), str(tmp_arguments["selection"]))
+    _echoed(cmd, "save", [str(tmp_path), str(tmp_arguments["selection"])])
   else:
     raise ValueError(
         f"kind must be session, structure or image, not {tmp_kind!r}"
@@ -491,16 +495,19 @@ def save(cmd: object, args: Mapping[str, object]) -> tuple:
 
 
 TOOLS: Mapping[str, Callable[[object, Mapping[str, object]], tuple]] = {
-    "run_pymol": run_pymol,
-    "run_python": run_python,
-    "load": load,
-    "fetch": fetch,
-    "list_objects": list_objects,
-    "get_view": get_view,
-    "set_view": set_view,
-    "measure": measure,
-    "align": align,
-    "render_image": render_image,
-    "save": save,
+    tmp_tool.__name__: tmp_tool
+    for tmp_tool in (
+        run_pymol,
+        run_python,
+        load,
+        fetch,
+        list_objects,
+        get_view,
+        set_view,
+        measure,
+        align,
+        render_image,
+        save,
+    )
 }
 """Every tool by the name Claude calls it."""
