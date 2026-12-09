@@ -443,6 +443,38 @@
 - [ ] **Step 2: Verify** that `bazel build //distribution/docs/...` (or `mkdocs build --strict` in the website's requirements environment, whichever `docs.yaml` runs) passes.
 - [ ] **Step 3: Commit** `docs: explain using PyMOL+ with Claude`.
 
+### Task 14: Live mode in PyMOL+'s modern style
+
+Added 2026-12-09 at the developer's request: every window and widget live mode shows looks like the Plugin Manager's and the Scenes Panel's, in dark and light, and follows the system's colour scheme while it is open.
+
+**Files:**
+- Create `modules/pymol3/_live_dialogs.py`.
+- Modify `modules/pymol3/_live_status_panel.py`, `modules/pymol3/_live_manager.py`, `modules/pymol3/_theme.py`.
+- Test: `tests/pymol3_live/test_live_dialogs.py` (new), `tests/pymol3_live/test_live.py`, `tests/pymol3_live/test_install.py`.
+
+**Interfaces:**
+- Consumes: `_theme.palette_for`, `detect_color_scheme`, `connect_scheme_changed`; `_icons.make_icon` with `draw_warning` and `draw_download`; `_plugins._widgets._ModernToolTip` and `_ModernToolTipFilter`.
+- Produces:
+  - `_theme.build_live_mode_stylesheet(palette: ThemePalette) -> str`, scoped to `#pymol3_mcp_question`, `#pymol3_mcp_install_result`, `#pymol3_mcp_message` and `#pymol3_mcp_status`.
+  - `_live_dialogs.LiveQuestionDialog(client, timeout, parent=None, scheme=None)`. Its object name is `pymol3_mcp_question`. It has `lbl_heading` "Claude wants to control PyMOL+.", `lbl_message`, `btn_deny` (default; rejects) and `btn_allow` (primary; accepts).
+  - `_live_dialogs.InstallResultDialog(message, parent=None, scheme=None)`. Its object name is `pymol3_mcp_install_result`. It has `lbl_heading` "The pymol-mcp command is installed.", `lbl_message` in a card, `btn_copy` (`COPY_CONFIG_TEXT`), `btn_close` (primary, default), the signal `copy_requested`, and `show_copied()`, which says "Copied" on `btn_copy` for 2 s.
+  - `_live_dialogs.LiveMessageDialog(heading, message, parent=None, scheme=None)`. Its object name is `pymol3_mcp_message`, with a warning icon and `btn_close`. It replaces both `QMessageBox.warning` calls.
+  - `LiveStatusPanel.apply_theme(scheme)`: a status dot and an accent "Claude connected" badge (`lbl_state`) with a compact `btn_disconnect`.
+  - Every one of these has `apply_theme(scheme: str) -> None`. `LiveModeManager` applies the OS scheme to the panel and to every open live dialog when it changes.
+
+- [ ] **Step 1: Write failing tests:**
+  - `test_live_stylesheet_dark_and_light`: each palette's `surface_panel` and `accent` are in the sheet, and every selector is scoped to one of the four roots.
+  - `test_question_dialog_buttons_and_theme`: Deny is the default button, Allow has `variant` `primary`, and `apply_theme` switches the sheet between the dark and the light palette.
+  - `test_install_result_dialog_copy_and_copied`: clicking `btn_copy` emits `copy_requested`, and `show_copied()` changes its text, then restores it.
+  - `test_message_dialog_shows_heading_and_message`.
+  - `test_status_panel_theme`: the panel's sheet carries the palette's accent.
+  - `test_live.py`: the question tests use `btn_allow`/`btn_deny` on the `QDialog`; `test_scheme_change_restyles_status_and_question` calls the manager's scheme handler.
+  - `test_install.py`: the result is an `InstallResultDialog`, and the copy sets the clipboard and shows "Copied"; `test_install_failure_shows_message` covers the failure.
+- [ ] **Step 2: Run** `bazel test //tests:tests --test_arg=tests/pymol3_live`. Expected: FAIL.
+- [ ] **Step 3: Implement** in the `opp-gui:qt-style` layout (folds, `btn_`/`lbl_`/`frame_` prefixes, `_connect_all_signals`, `__slot_` handlers), with every colour from the palette.
+- [ ] **Step 4: Run** the live tests, then `bazel test //tests:tests`, and `python3 .opp/style/check.py --base origin/production`. Expected: PASS and no findings.
+- [ ] **Step 5: Commit** `feat(live): show live mode's dialogs and status in PyMOL+'s modern style`.
+
 ## Scope
 
 modules/pymol3/**
