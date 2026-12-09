@@ -7,9 +7,9 @@ import pathlib
 import sys
 
 import pytest
-
 from mcp.client import client as mcp_client
 from mcp.client import stdio
+
 from pymol3 import _bridge_discovery
 from pymol3 import _mcp_session
 
