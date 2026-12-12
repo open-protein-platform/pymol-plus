@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import dataclasses
+import importlib
 import os
 import pathlib
 import shutil
@@ -102,8 +103,7 @@ class ProjectLibrary:
       PyMOL ``cmd`` module or ``pymol2`` ``Cmd`` instance.
     """
     if self._cmd is None:
-      import pymol.cmd
-      self._cmd = pymol.cmd
+      self._cmd = importlib.import_module("pymol.cmd")
     return self._cmd
 
   @property

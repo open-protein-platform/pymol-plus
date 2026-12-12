@@ -6,6 +6,7 @@ from __future__ import annotations
 import atexit
 import importlib
 import pathlib
+import shutil
 import time
 from collections.abc import Callable
 from collections.abc import Sequence
@@ -1438,7 +1439,6 @@ class ProjectsController:
     if not tmp_source.is_file():
       self._report_error("This session has not been saved yet.")
       return False
-    import shutil
     try:
       tmp_target.parent.mkdir(parents=True, exist_ok=True)
       shutil.copy2(str(tmp_source), str(tmp_target))
