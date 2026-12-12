@@ -1,0 +1,338 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""Tests for the Qt-free ProjectLibrary core and public pymol3.projects."""
+
+import os
+import pathlib
+import subprocess
+import sys
+import zipfile
+
+import pytest
+
+from pymol3 import projects
+from pymol3._projects import core
+from pymol3._projects import locks
+from pymol3._projects import manifest
+from pymol3._projects import seam
+
+
+def _make_library(
+    root: pathlib.Path,
+    cmd_module,
+    owner_id: str,
+    clock=None,
+) -> core.ProjectLibrary:
+  """Builds a headless ``ProjectLibrary`` wired to a non-Qt platform seam.
+
+  Args:
+    root: Temporary library root folder.
+    cmd_module: Headless PyMOL ``Cmd`` instance.
+    owner_id: Unique owner identifier simulating a PyMOL+ window.
+    clock: Optional injectable epoch clock callable.
+
+  Returns:
+    Configured ``ProjectLibrary``.
+  """
+  return core.ProjectLibrary(
+      root=root,
+      cmd_module=cmd_module,
+      seam=seam.default_platform_seam(use_qt=False),
+      owner_id=owner_id,
+      clock=clock,
+  )
+
+
+def test_import_projects_needs_no_qt_binding():
+  """Importing pymol3.projects loads no Qt binding in a fresh interpreter."""
+  tmp_environment = dict(os.environ)
+  tmp_environment["PYTHONPATH"] = os.pathsep.join(sys.path)
+  tmp_result = subprocess.run(
+      [
+          sys.executable,
+          "-c",
+          "import sys, pymol3.projects; "
+          "sys.exit(any(name == 'pymol.Qt' or name.split('.')[0] in "
+          "('PySide6', 'PyQt5', 'PyQt6', 'shiboken6') "
+          "for name in sys.modules))",
+      ],
+      env=tmp_environment,
+      capture_output=True,
+      text=True,
+      check=False,
+  )
+  assert tmp_result.returncode == 0, tmp_result.stderr
+  assert projects.FEATURE.name == projects.FEATURE_NAME
+
+
+def test_first_start_creates_unsorted_and_subsequent_start_restores_last_chat(
+    tmp_path: pathlib.Path, pymol_cmd
+):
+  """First start creates Unsorted + 1 chat; next start restores last chat.
+
+  Args:
+    tmp_path: Pytest temporary directory.
+    pymol_cmd: Headless PyMOL ``Cmd`` instance.
+  """
+  tmp_root = tmp_path / "PyMOL Projects"
+  tmp_first = _make_library(tmp_root, pymol_cmd, "win-1")
+  tmp_chat_one = tmp_first.open_startup_chat()
+  assert tmp_first.current_project is not None
+  assert tmp_first.current_project.title == core.UNSORTED_PROJECT_NAME
+  pymol_cmd.pseudoatom("ligand_a", pos=[1.0, 2.0, 3.0])
+  tmp_project_two = tmp_first.create_project("Kinase study")
+  tmp_chat_two = tmp_first.create_chat(tmp_project_two.project_id, "Binding")
+  pymol_cmd.pseudoatom("kinase_b", pos=[4.0, 5.0, 6.0])
+  tmp_first.close()
+
+  tmp_second = _make_library(tmp_root, pymol_cmd, "win-2")
+  tmp_restored = tmp_second.open_startup_chat()
+  assert tmp_restored.chat_id == tmp_chat_two.chat_id
+  assert tmp_second.current_project.project_id == tmp_project_two.project_id
+  assert "kinase_b" in pymol_cmd.get_names("all")
+  assert "ligand_a" not in pymol_cmd.get_names("all")
+  tmp_second.close()
+  assert tmp_chat_one.chat_id != tmp_chat_two.chat_id
+
+
+def test_second_process_opens_new_chat_in_unsorted_and_respects_locks(
+    tmp_path: pathlib.Path, pymol_cmd
+):
+  """A second window on the same library starts in Unsorted and sees locks.
+
+  Args:
+    tmp_path: Pytest temporary directory.
+    pymol_cmd: Headless PyMOL ``Cmd`` instance.
+  """
+  tmp_root = tmp_path / "PyMOL Projects"
+  tmp_win_one = _make_library(tmp_root, pymol_cmd, "win-1")
+  tmp_chat_one = tmp_win_one.open_startup_chat()
+  tmp_proj_one = tmp_win_one.current_project
+
+  tmp_win_two = _make_library(tmp_root, pymol_cmd, "win-2")
+  tmp_chat_two = tmp_win_two.open_startup_chat()
+  assert tmp_win_two.current_project.title == core.UNSORTED_PROJECT_NAME
+  assert tmp_chat_two.chat_id != tmp_chat_one.chat_id
+  assert tmp_win_two.is_chat_locked(
+      tmp_proj_one.project_id, tmp_chat_one.chat_id
+  )
+  with pytest.raises(locks.ChatLockError):
+    tmp_win_two.open_chat(tmp_proj_one.project_id, tmp_chat_one.chat_id)
+  assert tmp_win_two.current_chat.chat_id == tmp_chat_two.chat_id
+  tmp_win_two.close()
+  tmp_win_one.close()
+
+
+def test_switching_chats_isolates_settings_wizards_and_fetch_path(
+    tmp_path: pathlib.Path, pymol_cmd
+):
+  """Switching sessions clears settings, wizards, and fetch_path cleanly.
+
+  Args:
+    tmp_path: Pytest temporary directory.
+    pymol_cmd: Headless PyMOL ``Cmd`` instance.
+  """
+  tmp_root = tmp_path / "PyMOL Projects"
+  tmp_lib = _make_library(tmp_root, pymol_cmd, "win-1")
+  tmp_chat_one = tmp_lib.open_startup_chat()
+  tmp_proj_one = tmp_lib.current_project
+  pymol_cmd.pseudoatom("obj_one")
+  pymol_cmd.set("cartoon_fancy_helices", 1)
+  pymol_cmd.wizard("message", ["temporary wizard"])
+  assert pymol_cmd.get_wizard() is not None
+
+  tmp_proj_two = tmp_lib.create_project("Beta")
+  tmp_chat_two = tmp_lib.create_chat(tmp_proj_two.project_id, "Clean")
+  assert pymol_cmd.get_wizard() is None
+  assert pymol_cmd.get_setting_boolean("cartoon_fancy_helices") is False
+  assert "obj_one" not in pymol_cmd.get_names("all")
+  assert pathlib.Path(pymol_cmd.get("fetch_path")) == (
+      tmp_root / tmp_proj_two.folder / manifest.ASSETS_DIR_NAME
+  )
+
+  tmp_lib.open_chat(tmp_proj_one.project_id, tmp_chat_one.chat_id)
+  assert pymol_cmd.get_setting_boolean("cartoon_fancy_helices") is True
+  assert "obj_one" in pymol_cmd.get_names("all")
+  assert pathlib.Path(pymol_cmd.get("fetch_path")) == (
+      tmp_root / tmp_proj_one.folder / manifest.ASSETS_DIR_NAME
+  )
+  tmp_lib.open_chat(tmp_proj_two.project_id, tmp_chat_two.chat_id)
+  assert "obj_one" not in pymol_cmd.get_names("all")
+  tmp_lib.close()
+
+
+def test_failed_save_aborts_switch_and_preserves_session(
+    tmp_path: pathlib.Path, pymol_cmd, monkeypatch: pytest.MonkeyPatch
+):
+  """A failed save aborts switching and leaves the active session untouched.
+
+  Args:
+    tmp_path: Pytest temporary directory.
+    pymol_cmd: Headless PyMOL ``Cmd`` instance.
+    monkeypatch: Pytest monkeypatch helper.
+  """
+  tmp_root = tmp_path / "PyMOL Projects"
+  tmp_lib = _make_library(tmp_root, pymol_cmd, "win-1")
+  tmp_chat_one = tmp_lib.open_startup_chat()
+  tmp_proj_one = tmp_lib.current_project
+  tmp_chat_two = tmp_lib.create_chat(tmp_proj_one.project_id, "Second")
+  tmp_lib.open_chat(tmp_proj_one.project_id, tmp_chat_one.chat_id)
+  pymol_cmd.pseudoatom("important_unsaved_atom")
+
+  def _broken_save(filename: str, format: str = "", quiet: int = 1):
+    """Simulates a disk-full write failure during save.
+
+    Args:
+      filename: Destination path.
+      format: PyMOL export format.
+      quiet: Quiet flag.
+
+    Raises:
+      OSError: Always.
+    """
+    raise OSError("disk full")
+
+  monkeypatch.setattr(pymol_cmd, "save", _broken_save)
+  with pytest.raises(core.SaveFailedError):
+    tmp_lib.open_chat(tmp_proj_one.project_id, tmp_chat_two.chat_id)
+  assert tmp_lib.current_chat.chat_id == tmp_chat_one.chat_id
+  assert "important_unsaved_atom" in pymol_cmd.get_names("all")
+
+  monkeypatch.undo()
+  tmp_lib.close()
+
+
+def test_fork_rename_move_and_delete_to_trash(
+    tmp_path: pathlib.Path, pymol_cmd
+):
+  """Fork, rename, move, and delete manage files, assets, and Unsorted safely.
+
+  Args:
+    tmp_path: Pytest temporary directory.
+    pymol_cmd: Headless PyMOL ``Cmd`` instance.
+  """
+  tmp_root = tmp_path / "PyMOL Projects"
+  tmp_lib = _make_library(tmp_root, pymol_cmd, "win-1")
+  tmp_unsorted = tmp_lib.ensure_unsorted()
+  tmp_orig = tmp_lib.open_startup_chat()
+  pymol_cmd.pseudoatom("fork_target")
+  tmp_asset = (
+      tmp_root / tmp_unsorted.folder / manifest.ASSETS_DIR_NAME / "ref.cif"
+  )
+  tmp_asset.write_text("data_ref", encoding="utf-8")
+
+  tmp_fork = tmp_lib.fork_chat(tmp_unsorted.project_id, tmp_orig.chat_id)
+  assert tmp_fork.title == f"{tmp_orig.title} (fork)"
+  assert tmp_fork.forked_from == tmp_orig.chat_id
+  assert "fork_target" in pymol_cmd.get_names("all")
+
+  tmp_renamed_chat = tmp_lib.rename_chat(
+      tmp_unsorted.project_id, tmp_fork.chat_id, "Refined Pose"
+  )
+  assert tmp_renamed_chat.file == "Refined Pose.pse"
+  assert (
+      tmp_root
+      / tmp_unsorted.folder
+      / manifest.SESSIONS_DIR_NAME
+      / "Refined Pose.pse"
+  ).is_file()
+  assert pathlib.Path(pymol_cmd.get("session_file")).name == "Refined Pose.pse"
+
+  tmp_target_proj = tmp_lib.create_project("Target Study")
+  tmp_moved = tmp_lib.move_chat(
+      tmp_unsorted.project_id,
+      tmp_renamed_chat.chat_id,
+      tmp_target_proj.project_id,
+  )
+  assert tmp_lib.current_project.project_id == tmp_target_proj.project_id
+  assert (
+      tmp_root
+      / tmp_target_proj.folder
+      / manifest.SESSIONS_DIR_NAME
+      / tmp_moved.file
+  ).is_file()
+  assert tmp_asset.is_file()
+  assert not (
+      tmp_root / tmp_target_proj.folder / manifest.ASSETS_DIR_NAME / "ref.cif"
+  ).exists()
+
+  tmp_renamed_proj = tmp_lib.rename_project(
+      tmp_target_proj.project_id, "Renamed Study"
+  )
+  assert tmp_renamed_proj.folder == "Renamed Study"
+  assert pathlib.Path(pymol_cmd.get("fetch_path")) == (
+      tmp_root / "Renamed Study" / manifest.ASSETS_DIR_NAME
+  )
+
+  with pytest.raises(core.ProjectLibraryError):
+    tmp_lib.rename_project(tmp_unsorted.project_id, "Other")
+  with pytest.raises(core.ProjectLibraryError):
+    tmp_lib.delete_project(tmp_unsorted.project_id)
+
+  tmp_lib.delete_chat(tmp_renamed_proj.project_id, tmp_moved.chat_id)
+  assert tmp_lib.current_chat.chat_id == tmp_orig.chat_id
+  assert (tmp_root / seam.TRASH_DIR_NAME).is_dir()
+  tmp_lib.close()
+
+
+def test_export_session_and_dirty_autosave_and_zip_round_trip(
+    tmp_path: pathlib.Path, pymol_cmd
+):
+  """Export session preserves session_file; dirty ticks trigger 5-min autosave.
+
+  Args:
+    tmp_path: Pytest temporary directory.
+    pymol_cmd: Headless PyMOL ``Cmd`` instance.
+  """
+  tmp_now = [1000.0]
+  tmp_root = tmp_path / "PyMOL Projects"
+  tmp_lib = _make_library(
+      tmp_root, pymol_cmd, "win-1", clock=lambda: tmp_now[0]
+  )
+  tmp_chat = tmp_lib.open_startup_chat()
+  tmp_proj = tmp_lib.current_project
+  tmp_expected_session = tmp_lib.current_session_path
+
+  assert not tmp_lib.observe_tick()
+  assert not tmp_lib.maybe_autosave()
+
+  pymol_cmd.pseudoatom("autosave_atom")
+  assert tmp_lib.observe_tick()
+  tmp_now[0] += core.AUTOSAVE_INTERVAL_SECONDS - 10.0
+  assert not tmp_lib.maybe_autosave()
+  tmp_now[0] += 15.0
+  assert tmp_lib.maybe_autosave()
+  assert not tmp_lib.is_dirty
+
+  pymol_cmd.set("bg_rgb", [0.2, 0.3, 0.4])
+  assert tmp_lib.observe_tick(
+      setting_updates=[pymol_cmd.setting._get_index("bg_rgb")]
+  )
+
+  tmp_exported_pse = tmp_path / "outside.pse"
+  tmp_lib.export_session(tmp_exported_pse)
+  assert tmp_exported_pse.is_file()
+  assert pathlib.Path(pymol_cmd.get("session_file")) == tmp_expected_session
+
+  tmp_external_pse = tmp_path / "cli_loaded.pse"
+  pymol_cmd.save(str(tmp_external_pse), format="pse", quiet=1)
+  pymol_cmd.load(str(tmp_external_pse), quiet=1)
+  assert tmp_lib.observe_tick()
+  assert pathlib.Path(pymol_cmd.get("session_file")) == tmp_expected_session
+
+  tmp_zip = tmp_path / "export.zip"
+  tmp_lib.export_project(tmp_proj.project_id, tmp_zip)
+  assert zipfile.is_zipfile(tmp_zip)
+  tmp_imported = tmp_lib.import_project(tmp_zip)
+  assert tmp_imported.title == f"{tmp_proj.title} 2"
+  tmp_imported_pse = (
+      tmp_root
+      / tmp_imported.folder
+      / manifest.SESSIONS_DIR_NAME
+      / tmp_imported.chats[0].file
+  )
+  tmp_lib.close()
+
+  pymol_cmd.reinitialize()
+  pymol_cmd.load(str(tmp_imported_pse), quiet=1)
+  assert "autosave_atom" in pymol_cmd.get_names("all")
+  assert tmp_chat.chat_id
