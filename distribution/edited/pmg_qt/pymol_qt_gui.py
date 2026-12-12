@@ -47,7 +47,6 @@ class PyMOLQtGUI(QtWidgets.QMainWindow, pymol._gui.PyMOLDesktopGUI):
     '''
 
     from pmg_qt.file_dialogs import (
-            load_dialog,
             load_mae_dialog,
             file_fetch_pdb,
             file_save_png,
@@ -56,6 +55,16 @@ class PyMOLQtGUI(QtWidgets.QMainWindow, pymol._gui.PyMOLDesktopGUI):
             file_save_aln,
             file_save
     )
+
+    # BEGIN EDITED CODE SEGMENT
+    # :author Hannah Kullik
+    def load_dialog(self, fname, **kwargs):
+        import pymol3.projects
+        handled = pymol3.projects.handle_load_dialog(self, fname, **kwargs)
+        if handled is not None:
+            return handled
+        return file_dialogs.load_dialog(self, fname, **kwargs)
+    # END EDITED CODE SEGMENT
 
     _ext_window_visible = True
     _initialdir = ''
@@ -67,6 +76,13 @@ class PyMOLQtGUI(QtWidgets.QMainWindow, pymol._gui.PyMOLDesktopGUI):
             self.pymolwidget.pymol.button(*args)
 
     def closeEvent(self, event):
+        # BEGIN EDITED CODE SEGMENT
+        # :author Hannah Kullik
+        import pymol3.projects
+        if not pymol3.projects.handle_window_close(self):
+            event.ignore()
+            return
+        # END EDITED CODE SEGMENT
         self.cmd.quit()
 
     # for thread-safe viewport command
@@ -127,9 +143,14 @@ class PyMOLQtGUI(QtWidgets.QMainWindow, pymol._gui.PyMOLDesktopGUI):
         # BEGIN EDITED CODE SEGMENT
         # :author Hannah Kullik
         # The app's name on all platforms: PyMOL-Open-Source
-        self.setting_callbacks[440].append(
-            lambda v: self.setWindowTitle("PyMOL-Open-Source (" + os.path.basename(v) + ")")
-        )
+        def _update_session_title(value):
+            import pymol3.projects
+            title = pymol3.projects.format_window_title(self, value)
+            if title is None:
+                title = "PyMOL-Open-Source (" + os.path.basename(value) + ")"
+            self.setWindowTitle(title)
+
+        self.setting_callbacks[440].append(_update_session_title)
         # END EDITED CODE SEGMENT
 
         # "External" Command Line and Loggin Widget
@@ -682,12 +703,24 @@ PyMOL> color ye<TAB>    (will autocomplete "yellow")
             partial = 1
 
     def session_save(self):
+        # BEGIN EDITED CODE SEGMENT
+        # :author Hannah Kullik
+        import pymol3.projects
+        if pymol3.projects.handle_session_save(self):
+            return True
+        # END EDITED CODE SEGMENT
         fname = self.cmd.get('session_file')
         fname = self.cmd.as_pathstr(fname)
         return self.session_save_as(fname)
 
     @PopupOnException.decorator
     def session_save_as(self, fname=''):
+        # BEGIN EDITED CODE SEGMENT
+        # :author Hannah Kullik
+        import pymol3.projects
+        if pymol3.projects.handle_session_save_as(self, fname):
+            return
+        # END EDITED CODE SEGMENT
         formats = [
             'PyMOL Session File (*.pse *.pze *.pse.gz)',
             'PyMOL Show File (*.psw *.pzw *.psw.gz)',
@@ -906,6 +939,12 @@ PyMOL> color ye<TAB>    (will autocomplete "yellow")
         self.cmd.cd(dname or '.', quiet=0)
 
     def confirm_quit(self):
+        # BEGIN EDITED CODE SEGMENT
+        # :author Hannah Kullik
+        import pymol3.projects
+        if not pymol3.projects.handle_window_close(self):
+            return
+        # END EDITED CODE SEGMENT
         QtWidgets.QApplication.instance().quit()
 
     def settings_edit_all_dialog(self):
@@ -995,7 +1034,8 @@ PyMOL> color ye<TAB>    (will autocomplete "yellow")
             scrollbar = self.browser.verticalScrollBar()
             scrollbar.setValue(scrollbar.maximum())
 
-        for setting in self.cmd.get_setting_updates() or ():
+        updated_settings = self.cmd.get_setting_updates() or ()
+        for setting in updated_settings:
             if setting in self.setting_callbacks:
                 current_value = self.cmd.get_setting_tuple(setting)[1][0]
                 for callback in self.setting_callbacks[setting]:
@@ -1005,6 +1045,8 @@ PyMOL> color ye<TAB>    (will autocomplete "yellow")
         # :author Hannah Kullik
         # PyMOL+ GUI features follow PyMOL's 500 ms tick and receive each
         # feedback batch, after setting_callbacks have run, in the new GUI only
+        import pymol3.projects
+        pymol3.projects.handle_setting_updates(self, updated_settings)
         import pymol3.app
         pymol3.app.tick(self, feedback or ())
         # END EDITED CODE SEGMENT
@@ -1435,24 +1477,27 @@ def execapp():
 def quit_without_exit_handlers():
     '''
     Makes PyMOL end the process with os._exit when it quits (Linux, macOS)
-    and returns whether it did.
+    and returns whether it did, while saving the active PyMOL+ project chat
+    before PyMOL tears down on every platform including Windows.
 
     PyMOL's quit calls C exit(), whose C++ static destructors crash in
     PySide's BindingManager (segfault on quit); os._exit skips them. On
     Windows, DLL destructors run even then, so Windows keeps PyMOL's quit.
     '''
-    if pymol.IS_WINDOWS:
-        return False
     quit_pymol = pymol._cmd.quit
 
     def quit_and_end_process(pymol_instance, code=0):
         # an embedded PyMOL (pymol2) must not end the process
         if pymol_instance is not pymol.cmd._COb:
             return quit_pymol(pymol_instance, code)
+        import pymol3.projects
+        pymol3.projects.handle_quit_command()
+        if pymol.IS_WINDOWS:
+            return quit_pymol(pymol_instance, code)
         end_process(code)
 
     pymol._cmd.quit = quit_and_end_process
-    return True
+    return not pymol.IS_WINDOWS
 
 
 def end_process(code):

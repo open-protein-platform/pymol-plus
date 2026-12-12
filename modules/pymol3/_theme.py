@@ -598,20 +598,24 @@ def build_scenes_panel_stylesheet(palette: ThemePalette) -> str:
   )
 
 
-def build_context_menu_stylesheet(palette: ThemePalette) -> str:
-  """Builds a scoped QSS stylesheet for #scenes_context_menu.
+def build_context_menu_stylesheet(
+    palette: ThemePalette,
+    menu_id: str = "scenes_context_menu",
+) -> str:
+  """Builds a scoped QSS stylesheet for a PyMOL+ context menu.
 
   Overrides the light-only QMenu rules from data/pymol/base.css when
-  opening the Scenes panel context menu in either dark or light mode.
+  opening a panel context menu in either dark or light mode.
 
   Args:
     palette: Active dark or light ThemePalette.
+    menu_id: Qt objectName of the QMenu widget.
 
   Returns:
-    Qt stylesheet string scoped to #scenes_context_menu.
+    Qt stylesheet string scoped to ``#<menu_id>``.
   """
   return (
-      f"#scenes_context_menu {{\n"
+      f"#{menu_id} {{\n"
       f"  background-color: {palette.surface_menu};\n"
       f"  color: {palette.text_primary};\n"
       f"  border: 1px solid {palette.border_strong};\n"
@@ -619,19 +623,22 @@ def build_context_menu_stylesheet(palette: ThemePalette) -> str:
       f"  margin: 0px;\n"
       f"  padding: 4px;\n"
       f"}}\n"
-      f"#scenes_context_menu::item {{\n"
+      f"#{menu_id}::item {{\n"
       f"  background-color: transparent;\n"
       f"  color: {palette.text_primary};\n"
       f"  border: none;\n"
       f"  padding: 6px 20px 6px 10px;\n"
       f"  border-radius: 5px;\n"
       f"}}\n"
-      f"#scenes_context_menu::item:selected {{\n"
+      f"#{menu_id}::item:selected {{\n"
       f"  background-color: {palette.accent_subtle};\n"
       f"  color: {palette.text_primary};\n"
       f"  border: none;\n"
       f"}}\n"
-      f"#scenes_context_menu::separator {{\n"
+      f"#{menu_id}::item:disabled {{\n"
+      f"  color: {palette.text_muted};\n"
+      f"}}\n"
+      f"#{menu_id}::separator {{\n"
       f"  height: 1px;\n"
       f"  background-color: {palette.border_subtle};\n"
       f"  margin: 4px 8px;\n"
@@ -1580,5 +1587,129 @@ def build_movie_export_stylesheet(palette: ThemePalette) -> str:
       f"}}\n"
       f"{tmp_root} QLabel#movie_export_status[state='error'] {{\n"
       f"  color: {palette.danger};\n"
+      f"}}\n"
+  )
+
+
+def build_projects_sidebar_stylesheet(palette: ThemePalette) -> str:
+  """Builds a strictly scoped QSS stylesheet for #pymol3_panel_projects.
+
+  Args:
+    palette: Active dark or light ThemePalette.
+
+  Returns:
+    Qt stylesheet string affecting only #pymol3_panel_projects descendants.
+  """
+  tmp_root = "#pymol3_panel_projects"
+  return (
+      f"{tmp_root} {{\n"
+      f"  background-color: {palette.surface_panel};\n"
+      f"  color: {palette.text_primary};\n"
+      f"  border-right: 1px solid {palette.border_subtle};\n"
+      f"}}\n"
+      f"{tmp_root} QWidget#projects_panel_body {{\n"
+      f"  background-color: {palette.surface_panel};\n"
+      f"}}\n"
+      f"{tmp_root} QWidget#projects_title_bar {{\n"
+      f"  background-color: {palette.surface_header};\n"
+      f"  border: none;\n"
+      f"}}\n"
+      f"{tmp_root} QLabel#projects_title_label {{\n"
+      f"  color: {palette.text_primary};\n"
+      f"  font-size: 13px;\n"
+      f"  font-weight: 600;\n"
+      f"}}\n"
+      f"{tmp_root} QPushButton#projects_new_chat_button {{\n"
+      f"  background-color: {palette.accent};\n"
+      f"  color: {palette.text_on_accent};\n"
+      f"  border: 1px solid {palette.accent};\n"
+      f"  border-radius: 6px;\n"
+      f"  height: 28px;\n"
+      f"  min-height: 28px;\n"
+      f"  max-height: 28px;\n"
+      f"  padding: 0px 10px;\n"
+      f"  font-size: 12px;\n"
+      f"  font-weight: 600;\n"
+      f"}}\n"
+      f"{tmp_root} QPushButton#projects_new_chat_button:hover {{\n"
+      f"  background-color: {palette.accent_hover};\n"
+      f"  border-color: {palette.accent_hover};\n"
+      f"}}\n"
+      f"{tmp_root} QPushButton#projects_new_chat_button:pressed {{\n"
+      f"  background-color: {palette.accent_pressed};\n"
+      f"  border-color: {palette.accent_pressed};\n"
+      f"}}\n"
+      f"{tmp_root} QPushButton#projects_new_project_button {{\n"
+      f"  background-color: {palette.surface_card};\n"
+      f"  color: {palette.text_primary};\n"
+      f"  border: 1px solid {palette.border_subtle};\n"
+      f"  border-radius: 6px;\n"
+      f"  height: 28px;\n"
+      f"  min-height: 28px;\n"
+      f"  max-height: 28px;\n"
+      f"  padding: 0px 10px;\n"
+      f"  font-size: 12px;\n"
+      f"  font-weight: 600;\n"
+      f"}}\n"
+      f"{tmp_root} QPushButton#projects_new_project_button:hover {{\n"
+      f"  background-color: {palette.surface_card_hover};\n"
+      f"  border-color: {palette.border_strong};\n"
+      f"}}\n"
+      f"{tmp_root} QFrame#projects_notice_banner {{\n"
+      f"  background-color: {palette.danger_subtle};\n"
+      f"  border: 1px solid {palette.danger_border};\n"
+      f"  border-radius: 8px;\n"
+      f"}}\n"
+      f"{tmp_root} QLabel#projects_notice_label {{\n"
+      f"  background-color: transparent;\n"
+      f"  color: {palette.danger};\n"
+      f"  font-size: 12px;\n"
+      f"}}\n"
+      f"{tmp_root} QToolButton#projects_notice_dismiss {{\n"
+      f"  background-color: transparent;\n"
+      f"  border: none;\n"
+      f"  border-radius: 4px;\n"
+      f"  padding: 2px;\n"
+      f"}}\n"
+      f"{tmp_root} QToolButton#projects_notice_dismiss:hover {{\n"
+      f"  background-color: {palette.danger_subtle};\n"
+      f"}}\n"
+      f"{tmp_root} QTreeWidget#projects_tree {{\n"
+      f"  background-color: {palette.surface_panel};\n"
+      f"  color: {palette.text_primary};\n"
+      f"  border: none;\n"
+      f"  outline: none;\n"
+      f"  font-size: 12px;\n"
+      f"}}\n"
+      f"{tmp_root} QTreeWidget#projects_tree::item {{\n"
+      f"  border-radius: 6px;\n"
+      f"  padding: 5px 6px;\n"
+      f"  margin: 1px 0px;\n"
+      f"}}\n"
+      f"{tmp_root} QTreeWidget#projects_tree::item:hover {{\n"
+      f"  background-color: {palette.surface_card_hover};\n"
+      f"}}\n"
+      f"{tmp_root} QTreeWidget#projects_tree::item:selected {{\n"
+      f"  background-color: {palette.accent_subtle};\n"
+      f"  color: {palette.text_primary};\n"
+      f"}}\n"
+      f"{tmp_root} QTreeWidget#projects_tree::item:disabled {{\n"
+      f"  color: {palette.text_muted};\n"
+      f"}}\n"
+      + _build_scrollbar_stylesheet(
+          f"{tmp_root} QTreeWidget#projects_tree",
+          palette,
+          thickness=8,
+          radius=3,
+          min_length=28,
+          horizontal=False,
+      )
+      + f"{tmp_root} QToolTip {{\n"
+      f"  background-color: {palette.surface_menu};\n"
+      f"  color: {palette.text_primary};\n"
+      f"  border: 1px solid {palette.border_strong};\n"
+      f"  border-radius: 6px;\n"
+      f"  padding: 4px 8px;\n"
+      f"  font-size: 11px;\n"
       f"}}\n"
   )
