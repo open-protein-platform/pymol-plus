@@ -7,16 +7,21 @@ import os
 
 import pytest
 
-from pymol2 import PyMOL
+import pymol.cmd
 
 
 @pytest.fixture
 def pymol_cmd():
-  """Provides an isolated headless ``pymol2.PyMOL`` command instance.
+  """Provides PyMOL's singleton ``cmd`` module cleanly reinitialized per test.
 
   Yields:
-    Active ``Cmd`` instance backed by a real PyMOL C++ engine.
+    Active ``pymol.cmd`` module.
   """
   os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-  with PyMOL() as tmp_session:
-    yield tmp_session.cmd
+  if pymol.cmd.get_wizard() is not None:
+    pymol.cmd.set_wizard()
+  pymol.cmd.reinitialize()
+  yield pymol.cmd
+  if pymol.cmd.get_wizard() is not None:
+    pymol.cmd.set_wizard()
+  pymol.cmd.reinitialize()

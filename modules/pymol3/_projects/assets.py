@@ -47,22 +47,24 @@ def classify_import_path(path: str) -> str:
 
 def is_large_file(
     path: pathlib.Path,
-    threshold: int = LARGE_FILE_THRESHOLD_BYTES,
+    threshold: int | None = None,
 ) -> tuple[bool, int]:
   """Checks whether ``path`` exceeds ``threshold`` bytes.
 
   Args:
     path: Local file path to measure.
-    threshold: Size threshold in bytes.
+    threshold: Size threshold in bytes; defaults to
+      ``LARGE_FILE_THRESHOLD_BYTES``.
 
   Returns:
     Tuple ``(exceeds_threshold, size_in_bytes)``.
   """
+  tmp_limit = LARGE_FILE_THRESHOLD_BYTES if threshold is None else threshold
   try:
     tmp_size = path.stat().st_size if path.is_file() else 0
   except OSError:
     tmp_size = 0
-  return tmp_size > threshold, tmp_size
+  return tmp_size > tmp_limit, tmp_size
 
 
 def _sha256_file(path: pathlib.Path) -> str:

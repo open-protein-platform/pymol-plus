@@ -96,6 +96,13 @@ def ready(window: pymol.Qt.QtWidgets.QMainWindow) -> None:
     tmp_controller.on_ready()
 
 
+def _on_deferred_complete() -> None:
+  """Marks PyMOL's startup ``exec_deferred`` pass as finished."""
+  tmp_controller = _ACTIVE_CONTROLLER
+  if tmp_controller is not None:
+    tmp_controller.mark_deferred_complete()
+
+
 def tick(
     window: pymol.Qt.QtWidgets.QMainWindow,
     feedback: Sequence[str] = (),
