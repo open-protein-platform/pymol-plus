@@ -857,15 +857,15 @@ class ProjectLibrary:
         and self._current_chat is not None
         and self._current_chat.chat_id == chat_id
     )
+    tmp_pse_path = self.chat_session_path(tmp_project, tmp_chat)
+    if tmp_pse_path.exists():
+      self._seam.move_to_trash(tmp_pse_path, self.root)
+
     if tmp_was_active:
       locks.release_lock(tmp_project_dir, chat_id, self.owner_id)
       self._current_chat = None
       self._dirty = False
       self._dirty_since = None
-
-    tmp_pse_path = self.chat_session_path(tmp_project, tmp_chat)
-    if tmp_pse_path.exists():
-      self._seam.move_to_trash(tmp_pse_path, self.root)
 
     tmp_remaining = [
         tmp_item

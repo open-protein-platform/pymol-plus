@@ -1179,6 +1179,62 @@ class _VectorIconEngine(QtGui.QIconEngine):
     return _VectorIconEngine(self._drawer, self._color)
 
 
+def draw_fork(
+    painter: QtGui.QPainter,
+    rectangle: QtCore.QRectF,
+    color: object,
+) -> None:
+  """Draws a minimal pixel-aligned branch/fork icon for session forking.
+
+  Args:
+    painter: Active Qt painter.
+    rectangle: Target bounding box.
+    color: Stroke color string or QColor.
+  """
+  painter.save()
+  _color, tmp_scale, tmp_pen = _configure_pixel_stroke(
+      painter, rectangle, color, stroke_scale=0.085
+  )
+  painter.drawLine(
+      _grid_point(rectangle, 5.0, 3.0, tmp_scale, tmp_pen),
+      _grid_point(rectangle, 5.0, 13.0, tmp_scale, tmp_pen),
+  )
+  tmp_branch = QtGui.QPainterPath()
+  tmp_branch.moveTo(_grid_point(rectangle, 5.0, 9.0, tmp_scale, tmp_pen))
+  tmp_branch.lineTo(_grid_point(rectangle, 11.0, 6.0, tmp_scale, tmp_pen))
+  tmp_branch.lineTo(_grid_point(rectangle, 11.0, 3.0, tmp_scale, tmp_pen))
+  painter.drawPath(tmp_branch)
+  painter.restore()
+
+
+def draw_lock(
+    painter: QtGui.QPainter,
+    rectangle: QtCore.QRectF,
+    color: object,
+) -> None:
+  """Draws a minimal pixel-aligned padlock icon for locked sessions.
+
+  Args:
+    painter: Active Qt painter.
+    rectangle: Target bounding box.
+    color: Stroke color string or QColor.
+  """
+  painter.save()
+  _color, tmp_scale, tmp_pen = _configure_pixel_stroke(
+      painter, rectangle, color, stroke_scale=0.085
+  )
+  tmp_shackle = QtGui.QPainterPath()
+  tmp_shackle.moveTo(_grid_point(rectangle, 5.5, 7.0, tmp_scale, tmp_pen))
+  tmp_shackle.lineTo(_grid_point(rectangle, 5.5, 4.5, tmp_scale, tmp_pen))
+  tmp_shackle.lineTo(_grid_point(rectangle, 10.5, 4.5, tmp_scale, tmp_pen))
+  tmp_shackle.lineTo(_grid_point(rectangle, 10.5, 7.0, tmp_scale, tmp_pen))
+  painter.drawPath(tmp_shackle)
+  painter.drawRect(
+      _grid_rect(rectangle, 3.5, 7.0, 9.0, 6.0, tmp_scale, tmp_pen)
+  )
+  painter.restore()
+
+
 def make_icon(
     drawer: IconDrawer,
     size: int,
