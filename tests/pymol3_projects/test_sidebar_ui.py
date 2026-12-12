@@ -343,3 +343,55 @@ def test_periodic_lock_refresh_skips_unchanged_tree_rebuilds(
   tmp_controller.on_tick([])
   assert tmp_populate_calls[0] == 1
   assert tmp_cmd is not None
+
+
+def test_rename_dialogs_prefill_current_project_and_chat_titles(
+    sidebar_env, monkeypatch: pytest.MonkeyPatch
+):
+  """Project and chat rename prompts pre-fill their current titles.
+
+  Args:
+    sidebar_env: Isolated sidebar test fixture.
+    monkeypatch: Pytest monkeypatch helper.
+  """
+  tmp_window, _, tmp_seam, _ = sidebar_env
+  tmp_controller = sidebar.install(
+      tmp_window, seam_override=tmp_seam, defer_startup=False
+  )
+  tmp_project = tmp_controller.create_project("Kinase")
+  tmp_chat = tmp_controller.create_chat(tmp_project.project_id, "Docking")
+
+  tmp_prompts: list[tuple[str, str, str]] = []
+
+  def _fake_get_text(
+      parent,
+      title: str,
+      label: str,
+      echo: object = None,
+      text: str = "",
+  ) -> tuple[str, bool]:
+    """Records dialog prompts and simulates entering a new name.
+
+    Args:
+      parent: Parent widget.
+      title: Dialog title.
+      label: Input field label.
+      echo: Echo mode argument.
+      text: Pre-filled input text.
+
+    Returns:
+      Tuple ``("Renamed", True)``.
+    """
+    del parent
+    del echo
+    tmp_prompts.append((title, label, text))
+    return ("Renamed", True)
+
+  monkeypatch.setattr(qt.QtWidgets.QInputDialog, "getText", _fake_get_text)
+  tmp_controller.widget._prompt_rename_project(tmp_project.project_id)
+  assert tmp_prompts[-1][2] == "Kinase"
+
+  tmp_controller.widget._prompt_rename_chat(
+      tmp_project.project_id, tmp_chat.chat_id
+  )
+  assert tmp_prompts[-1][2] == "Docking"

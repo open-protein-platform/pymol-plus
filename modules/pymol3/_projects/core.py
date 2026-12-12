@@ -84,6 +84,20 @@ def _rename_path_preserving_case(
   os.replace(str(source_path), str(target_path))
 
 
+def _session_export_format(path: pathlib.Path) -> str:
+  """Determines PyMOL save format for an exported session path.
+
+  Args:
+    path: Destination session file path.
+
+  Returns:
+    ``"psw"`` for PyMOL show files, else ``"pse"``.
+  """
+  if path.name.lower().endswith((".psw", ".pzw", ".psw.gz")):
+    return "psw"
+  return "pse"
+
+
 class ProjectLibraryError(RuntimeError):
   """Raised when a project library operation is invalid or fails."""
 
@@ -1213,10 +1227,10 @@ class ProjectLibrary:
     """Exports the current PyMOL session to ``destination`` without rebinding.
 
     Args:
-      destination: Target ``.pse`` file path outside the library.
+      destination: Target ``.pse`` or ``.psw`` file path outside the library.
 
     Returns:
-      Path to the written ``.pse`` file.
+      Path to the written session file.
 
     Raises:
       SaveFailedError: Writing the exported session failed.
@@ -1224,8 +1238,9 @@ class ProjectLibrary:
     tmp_cmd = self._resolve_cmd()
     tmp_target = pathlib.Path(destination)
     tmp_target.parent.mkdir(parents=True, exist_ok=True)
+    tmp_format = _session_export_format(tmp_target)
     try:
-      tmp_cmd.save(str(tmp_target), format="pse", quiet=1)
+      tmp_cmd.save(str(tmp_target), format=tmp_format, quiet=1)
     except Exception as exception:
       raise SaveFailedError(
           f"Could not export session to {tmp_target}: {exception}"

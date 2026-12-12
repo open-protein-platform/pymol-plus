@@ -153,3 +153,39 @@ def test_import_rejects_zip_slip_symlinks_and_empty_archives(
     tmp_zip.writestr("notes.txt", b"not a project")
   with pytest.raises(archive.ArchiveError):
     archive.import_project_zip(tmp_empty_zip, tmp_library, [])
+
+
+def test_import_ignores_macos_metadata_wrapper_entries(tmp_path: pathlib.Path):
+  """ZIP import ignores __MACOSX, AppleDouble, and .DS_Store noise safely.
+
+  Args:
+    tmp_path: Pytest temporary directory.
+  """
+  tmp_zip_path = tmp_path / "KinaseArchive.zip"
+  with zipfile.ZipFile(tmp_zip_path, "w") as tmp_zip:
+    tmp_zip.writestr("Kinase/project.json", '{"title": "Kinase"}')
+    tmp_zip.writestr("Kinase/sessions/Overview.pse", b"pse-bytes")
+    tmp_zip.writestr("Kinase/assets/1ubq.pdb", b"pdb-bytes")
+    tmp_zip.writestr("__MACOSX/Kinase/._project.json", b"appledouble")
+    tmp_zip.writestr("__MACOSX/Kinase/sessions/._Overview.pse", b"appledouble")
+    tmp_zip.writestr(".DS_Store", b"finder")
+    tmp_zip.writestr("Kinase/.DS_Store", b"finder")
+
+  tmp_library = tmp_path / "library"
+  tmp_library.mkdir()
+  tmp_imported = archive.import_project_zip(tmp_zip_path, tmp_library, [])
+  tmp_imported_dir = tmp_library / tmp_imported.folder
+  assert tmp_imported.title == "Kinase"
+  assert len(tmp_imported.chats) == 1
+  assert tmp_imported.chats[0].file == "Overview.pse"
+  assert (tmp_imported_dir / "assets" / "1ubq.pdb").is_file()
+  assert not (tmp_imported_dir / "__MACOSX").exists()
+  assert not (tmp_imported_dir / ".DS_Store").exists()
+  assert not list(tmp_imported_dir.rglob("._*"))
+
+  tmp_malicious = tmp_path / "malicious_macosx.zip"
+  with zipfile.ZipFile(tmp_malicious, "w") as tmp_zip:
+    tmp_zip.writestr("__MACOSX/../../escape.txt", b"bad")
+  with pytest.raises(archive.ArchiveError):
+    archive.import_project_zip(tmp_malicious, tmp_library, [])
+  assert not (tmp_path / "escape.txt").exists()

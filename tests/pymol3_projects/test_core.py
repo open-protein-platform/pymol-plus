@@ -516,3 +516,65 @@ def test_case_only_rename_executes_disk_rename_for_chat_and_project(
   assert len(tmp_proj_renames) == 2
   assert tmp_proj_renames[-1][1] == "Kinase"
   tmp_lib.close()
+
+
+def test_export_session_selects_psw_format_for_show_files(
+    tmp_path: pathlib.Path, pymol_cmd, monkeypatch: pytest.MonkeyPatch
+):
+  """export_session chooses psw for .psw/.pzw/.psw.gz and keeps session_file.
+
+  Args:
+    tmp_path: Pytest temporary directory.
+    pymol_cmd: Headless PyMOL ``Cmd`` instance.
+    monkeypatch: Pytest monkeypatch helper.
+  """
+  tmp_root = tmp_path / "PyMOL Projects"
+  tmp_lib = _make_library(tmp_root, pymol_cmd, "win-1")
+  tmp_lib.open_startup_chat()
+  pymol_cmd.pseudoatom("export_probe")
+
+  tmp_recorded_formats: list[tuple[str, str]] = []
+  tmp_original_save = pymol_cmd.save
+
+  def _recording_save(
+      filename: str,
+      selection: str = "(all)",
+      state: int = -1,
+      format: str = "",
+      quiet: int = 1,
+  ):
+    """Records save filename/format pairs and delegates to ``pymol_cmd.save``.
+
+    Args:
+      filename: Output path passed to ``save``.
+      selection: Selection string.
+      state: State index.
+      format: Explicit session format string.
+      quiet: Quiet flag.
+
+    Returns:
+      Result of the underlying ``save`` call.
+    """
+    tmp_recorded_formats.append((pathlib.Path(filename).name, format))
+    return tmp_original_save(
+        filename, selection=selection, state=state, format=format, quiet=quiet
+    )
+
+  monkeypatch.setattr(pymol_cmd, "save", _recording_save)
+
+  tmp_targets = [
+      (tmp_path / "out.pse", "pse"),
+      (tmp_path / "out.psw", "psw"),
+      (tmp_path / "out.pzw", "psw"),
+      (tmp_path / "out.psw.gz", "psw"),
+  ]
+  for tmp_target, tmp_expected in tmp_targets:
+    tmp_lib.export_session(tmp_target)
+    assert tmp_target.is_file()
+    assert tmp_recorded_formats[-1] == (tmp_target.name, tmp_expected)
+    assert pathlib.Path(pymol_cmd.get("session_file")) == (
+        tmp_lib.current_session_path
+    )
+
+  monkeypatch.undo()
+  tmp_lib.close()

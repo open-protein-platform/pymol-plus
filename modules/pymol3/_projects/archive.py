@@ -122,6 +122,25 @@ def _validate_zip_member(member: zipfile.ZipInfo) -> tuple[str, ...]:
   return tmp_parts
 
 
+def _is_ignored_os_metadata(parts: tuple[str, ...]) -> bool:
+  """Tells whether a validated ZIP path is macOS Finder metadata noise.
+
+  Args:
+    parts: Normalized relative path segments from ``_validate_zip_member``.
+
+  Returns:
+    True for empty paths, ``__MACOSX`` forks, ``.DS_Store``, or ``._*`` files.
+  """
+  if not parts:
+    return True
+  if parts[0] == "__MACOSX":
+    return True
+  return any(
+      tmp_part == ".DS_Store" or tmp_part.startswith("._")
+      for tmp_part in parts
+  )
+
+
 def _detect_wrapper_prefix(
     entries: list[tuple[zipfile.ZipInfo, tuple[str, ...]]],
 ) -> str | None:
@@ -221,9 +240,14 @@ def import_project_zip(
           (tmp_entry, _validate_zip_member(tmp_entry))
           for tmp_entry in tmp_archive.infolist()
       ]
-      tmp_wrapper = _detect_wrapper_prefix(tmp_validated)
+      tmp_filtered = [
+          (tmp_entry, tmp_parts)
+          for tmp_entry, tmp_parts in tmp_validated
+          if not _is_ignored_os_metadata(tmp_parts)
+      ]
+      tmp_wrapper = _detect_wrapper_prefix(tmp_filtered)
       tmp_extracted_count = 0
-      for tmp_entry, tmp_parts in tmp_validated:
+      for tmp_entry, tmp_parts in tmp_filtered:
         if tmp_entry.is_dir():
           continue
         tmp_relative_parts = (

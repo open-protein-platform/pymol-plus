@@ -25,6 +25,9 @@ LIBRARY_LOCATION_KEY = "projects/library_dir"
 SIDEBAR_VISIBLE_KEY = "projects/sidebar_visible"
 """QSettings key storing whether the Projects left sidebar is shown."""
 
+LIBRARY_DIR_ENV_VAR = "PYMOL_PLUS_LIBRARY_DIR"
+"""Environment variable overriding the active project library folder."""
+
 DEFAULT_LIBRARY_DIR_NAME = "PyMOL Projects"
 """Default folder name created inside the user's Documents directory."""
 
@@ -126,6 +129,29 @@ class PlatformSeam:
       Default project library root path.
     """
     return self.documents_dir() / DEFAULT_LIBRARY_DIR_NAME
+
+  def env_library_dir(self) -> pathlib.Path | None:
+    """Returns the library root from ``PYMOL_PLUS_LIBRARY_DIR``, if set.
+
+    Returns:
+      Expanded environment path, or None when the variable is unset or blank.
+    """
+    tmp_raw = os.environ.get(LIBRARY_DIR_ENV_VAR, "").strip()
+    if not tmp_raw:
+      return None
+    return pathlib.Path(os.path.expanduser(tmp_raw))
+
+  def resolve_library_dir(self) -> pathlib.Path:
+    """Resolves the active project library root using env, settings, default.
+
+    Returns:
+      Configured or default project library root path.
+    """
+    return (
+        self.env_library_dir()
+        or self.stored_library_dir()
+        or self.default_library_dir()
+    )
 
   def move_to_trash(
       self,

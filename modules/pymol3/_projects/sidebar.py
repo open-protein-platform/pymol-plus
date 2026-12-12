@@ -680,8 +680,17 @@ class ProjectsSidebarWidget(QtWidgets.QWidget):
     Args:
       project_id: Target project identifier.
     """
+    tmp_current = ""
+    for tmp_project in self._controller.list_projects():
+      if tmp_project.project_id == project_id:
+        tmp_current = tmp_project.title
+        break
     tmp_title, tmp_ok = QtWidgets.QInputDialog.getText(
-        self, "Rename Project", "New project name:"
+        self,
+        "Rename Project",
+        "New project name:",
+        QtWidgets.QLineEdit.EchoMode.Normal,
+        tmp_current,
     )
     if tmp_ok and tmp_title.strip():
       self._controller.rename_project(project_id, tmp_title)
@@ -693,8 +702,20 @@ class ProjectsSidebarWidget(QtWidgets.QWidget):
       project_id: Owning project identifier.
       chat_id: Target chat identifier.
     """
+    tmp_current = ""
+    for tmp_project in self._controller.list_projects():
+      if tmp_project.project_id == project_id:
+        for tmp_chat in tmp_project.chats:
+          if tmp_chat.chat_id == chat_id:
+            tmp_current = tmp_chat.title
+            break
+        break
     tmp_title, tmp_ok = QtWidgets.QInputDialog.getText(
-        self, "Rename Chat", "New chat name:"
+        self,
+        "Rename Chat",
+        "New chat name:",
+        QtWidgets.QLineEdit.EchoMode.Normal,
+        tmp_current,
     )
     if tmp_ok and tmp_title.strip():
       self._controller.rename_chat(project_id, chat_id, tmp_title)
@@ -879,9 +900,7 @@ class ProjectsController:
     if self._initialized:
       return
     self._initialized = True
-    tmp_root = (
-        self._seam.stored_library_dir() or self._seam.default_library_dir()
-    )
+    tmp_root = self._seam.resolve_library_dir()
     tmp_cmd = getattr(self._window, "cmd", pymol.cmd)
     self._library = core.ProjectLibrary(
         root=tmp_root,
@@ -890,8 +909,29 @@ class ProjectsController:
     )
     tmp_launch_files = list(self._pending_launch_files)
     self._pending_launch_files.clear()
-    self._library.open_startup_chat(has_launch_files=bool(tmp_launch_files))
-    for tmp_file in tmp_launch_files:
+    tmp_remaining_files = tmp_launch_files
+    if (
+        tmp_launch_files
+        and assets.classify_import_path(tmp_launch_files[0]) == "session"
+        and pathlib.Path(tmp_launch_files[0]).is_file()
+    ):
+      tmp_unsorted = self._library.ensure_unsorted()
+      try:
+        self._library.import_pse_as_chat(
+            pathlib.Path(tmp_launch_files[0]),
+            project_id=tmp_unsorted.project_id,
+        )
+      except (
+          core.ProjectLibraryError,
+          locks.ChatLockError,
+          OSError,
+      ) as exception:
+        self._library.open_startup_chat(has_launch_files=True)
+        self._report_error(str(exception))
+      tmp_remaining_files = tmp_launch_files[1:]
+    else:
+      self._library.open_startup_chat(has_launch_files=bool(tmp_launch_files))
+    for tmp_file in tmp_remaining_files:
       self.handle_load_dialog(tmp_file)
     self._sync_ui_and_title()
     self._last_lock_refresh = time.time()

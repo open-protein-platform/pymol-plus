@@ -198,3 +198,41 @@ def test_seam_settings_round_trip(
   assert tmp_seam.stored_sidebar_visible() is False
   assert tmp_seam.plugin_downloads_dir().name == "plugin_downloads"
   assert importlib.import_module("pymol3._projects.seam") is seam
+
+
+def test_seam_env_var_overrides_stored_and_default_library_dir(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+):
+  """PYMOL_PLUS_LIBRARY_DIR overrides stored QSettings and default folders.
+
+  Args:
+    monkeypatch: Pytest monkeypatch helper.
+    tmp_path: Pytest temporary directory.
+  """
+  assert seam.LIBRARY_DIR_ENV_VAR == "PYMOL_PLUS_LIBRARY_DIR"
+  tmp_qt = qt_binding.import_qt()
+  tmp_ini = str(tmp_path / "env_projects.ini")
+  monkeypatch.setattr(
+      seam,
+      "_open_qsettings",
+      lambda: tmp_qt.QtCore.QSettings(
+          tmp_ini, tmp_qt.QtCore.QSettings.Format.IniFormat
+      ),
+  )
+  tmp_seam = seam.default_platform_seam(use_qt=True)
+  monkeypatch.delenv(seam.LIBRARY_DIR_ENV_VAR, raising=False)
+  assert tmp_seam.env_library_dir() is None
+  assert tmp_seam.resolve_library_dir() == tmp_seam.default_library_dir()
+
+  tmp_stored = tmp_path / "StoredProjects"
+  tmp_seam.store_library_dir(tmp_stored)
+  assert tmp_seam.resolve_library_dir() == tmp_stored
+
+  monkeypatch.setenv(seam.LIBRARY_DIR_ENV_VAR, "   ")
+  assert tmp_seam.env_library_dir() is None
+  assert tmp_seam.resolve_library_dir() == tmp_stored
+
+  tmp_env_dir = tmp_path / "EnvOverrideProjects"
+  monkeypatch.setenv(seam.LIBRARY_DIR_ENV_VAR, str(tmp_env_dir))
+  assert tmp_seam.env_library_dir() == tmp_env_dir
+  assert tmp_seam.resolve_library_dir() == tmp_env_dir

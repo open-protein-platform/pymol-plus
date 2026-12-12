@@ -451,3 +451,73 @@ def test_deferred_startup_with_live_gl_widget_waits_for_exec_deferred(
       tmp_controller.library.current_assets_dir / "deferred_open.pdb"
   ).is_file()
   assert "deferred_open" in tmp_cmd.get_names("all")
+
+
+def test_launch_with_pse_creates_single_imported_chat_without_stray_new_chat(
+    gui_env, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+):
+  """Launching PyMOL+ with a .pse file creates one imported chat in Unsorted.
+
+  Args:
+    gui_env: GUI integration test fixture.
+    monkeypatch: Pytest monkeypatch helper.
+    tmp_path: Pytest temporary directory.
+  """
+  _, tmp_window, _, _, tmp_cmd = gui_env
+  monkeypatch.setenv(app.ENVIRONMENT_VARIABLE, app.NEW)
+  tmp_launch_pse = tmp_path / "StartupStudy.pse"
+  tmp_cmd.pseudoatom("startup_atom")
+  tmp_cmd.save(str(tmp_launch_pse), format="pse", quiet=1)
+  tmp_cmd.reinitialize()
+
+  monkeypatch.setattr(
+      pymol.invocation.options,
+      "deferred",
+      ["_do__ cmd.splash(1)", str(tmp_launch_pse)],
+  )
+  app.register(projects.FEATURE)
+  app.start(tmp_window)
+  app.ready(tmp_window)
+
+  tmp_controller = getattr(tmp_window, projects._CONTROLLER_ATTRIBUTE)
+  tmp_unsorted = tmp_controller.library.ensure_unsorted()
+  assert len(tmp_unsorted.chats) == 1
+  assert tmp_unsorted.chats[0].title == "StartupStudy"
+  assert tmp_controller.library.current_chat is not None
+  assert (
+      tmp_controller.library.current_chat.chat_id
+      == tmp_unsorted.chats[0].chat_id
+  )
+  assert "startup_atom" in tmp_cmd.get_names("all")
+
+
+def test_launch_with_missing_pse_falls_back_gracefully(
+    gui_env, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+):
+  """Launching with a missing .pse path falls back to a normal startup chat.
+
+  Args:
+    gui_env: GUI integration test fixture.
+    monkeypatch: Pytest monkeypatch helper.
+    tmp_path: Pytest temporary directory.
+  """
+  _, tmp_window, _, _, _ = gui_env
+  monkeypatch.setenv(app.ENVIRONMENT_VARIABLE, app.NEW)
+  tmp_missing_pse = tmp_path / "DoesNotExist.pse"
+  monkeypatch.setattr(
+      pymol.invocation.options,
+      "deferred",
+      [str(tmp_missing_pse)],
+  )
+  monkeypatch.setattr(
+      file_dialogs,
+      "load_dialog",
+      lambda parent, fname, **kwargs: False,
+  )
+  app.register(projects.FEATURE)
+  app.start(tmp_window)
+  app.ready(tmp_window)
+
+  tmp_controller = getattr(tmp_window, projects._CONTROLLER_ATTRIBUTE)
+  assert tmp_controller.library is not None
+  assert tmp_controller.library.current_chat is not None
