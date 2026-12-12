@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Tests for per-chat lock files and atomic project manifests."""
 
+import ctypes
 import json
 import os
 import pathlib
 import socket
+import sys
 
 import pytest
 
@@ -180,3 +182,56 @@ def test_library_state_round_trip(tmp_path: pathlib.Path):
   manifest.write_library_state(tmp_path, "proj-1", "chat-9")
   assert manifest.read_library_state(tmp_path) == ("proj-1", "chat-9")
   assert os.path.isfile(tmp_path / manifest.LIBRARY_STATE_FILENAME)
+
+
+def test_win32_is_pid_alive_uses_use_last_error_windll(
+    monkeypatch: pytest.MonkeyPatch,
+):
+  """Windows PID check uses WinDLL(..., use_last_error=True) for error code.
+
+  Args:
+    monkeypatch: Pytest monkeypatch helper.
+  """
+  tmp_calls: list[tuple[str, bool]] = []
+  tmp_last_error = [5]
+
+  class _FakeKernel32:
+    """Stub kernel32 WinDLL recording OpenProcess calls."""
+
+    @staticmethod
+    def OpenProcess(access: int, inherit: bool, pid: int) -> int:
+      """Simulates access denied or invalid parameter on OpenProcess.
+
+      Args:
+        access: Requested access mask.
+        inherit: Handle inheritance flag.
+        pid: Process id.
+
+      Returns:
+        Zero handle to trigger last-error check.
+      """
+      return 0
+
+  def _fake_windll(name: str, use_last_error: bool = False):
+    """Records WinDLL options and returns fake kernel32.
+
+    Args:
+      name: DLL name.
+      use_last_error: Whether ctypes captures Win32 GetLastError.
+
+    Returns:
+      Stub kernel32 object.
+    """
+    tmp_calls.append((name, use_last_error))
+    return _FakeKernel32
+
+  monkeypatch.setattr(sys, "platform", "win32")
+  monkeypatch.setattr(locks, "_KERNEL32_CACHE", None)
+  monkeypatch.setattr(ctypes, "WinDLL", _fake_windll, raising=False)
+  monkeypatch.setattr(
+      ctypes, "get_last_error", lambda: tmp_last_error[0], raising=False
+  )
+  assert locks.is_pid_alive(1234) is True
+  tmp_last_error[0] = 87
+  assert locks.is_pid_alive(1234) is False
+  assert tmp_calls == [("kernel32", True)]

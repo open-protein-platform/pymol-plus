@@ -19,6 +19,21 @@ LOCKS_DIR_NAME = ".locks"
 LOCK_STALE_SECONDS = 120.0
 """Heartbeat age in seconds after which a lock file is considered stale."""
 
+_KERNEL32_CACHE = None
+"""Cached ``kernel32`` WinDLL loaded with ``use_last_error=True``."""
+
+
+def _win32_kernel32():
+  """Loads ``kernel32`` with ``use_last_error=True`` for Win32 PID checks.
+
+  Returns:
+    Cached ``ctypes.WinDLL`` handle for ``kernel32``.
+  """
+  global _KERNEL32_CACHE
+  if _KERNEL32_CACHE is None:
+    _KERNEL32_CACHE = ctypes.WinDLL("kernel32", use_last_error=True)
+  return _KERNEL32_CACHE
+
 
 class ChatLockError(RuntimeError):
   """Raised when a chat is already locked by another live PyMOL+ window.
@@ -130,23 +145,24 @@ def is_pid_alive(pid: int) -> bool:
   if pid <= 0:
     return False
   if sys.platform == "win32":
+    tmp_kernel32 = _win32_kernel32()
     # SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION
     tmp_access = 0x101000
-    tmp_handle = ctypes.windll.kernel32.OpenProcess(tmp_access, False, pid)
+    tmp_handle = tmp_kernel32.OpenProcess(tmp_access, False, pid)
     if not tmp_handle:
       tmp_error = ctypes.get_last_error()
       # ERROR_ACCESS_DENIED means the process exists
       return tmp_error == 5
     try:
       tmp_exit_code = ctypes.c_ulong()
-      if ctypes.windll.kernel32.GetExitCodeProcess(
+      if tmp_kernel32.GetExitCodeProcess(
           tmp_handle, ctypes.byref(tmp_exit_code)
       ):
         # STILL_ACTIVE
         return tmp_exit_code.value == 259
       return True
     finally:
-      ctypes.windll.kernel32.CloseHandle(tmp_handle)
+      tmp_kernel32.CloseHandle(tmp_handle)
   try:
     os.kill(pid, 0)
   except ProcessLookupError:

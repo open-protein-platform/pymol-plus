@@ -739,6 +739,10 @@ class ProjectsController:
     """Guards ``visibilityChanged`` during programmatic show/hide."""
     self._atexit_registered = False
     """Whether shutdown best-effort save is registered with ``atexit``."""
+    self._last_tree_snapshot: tuple[object, ...] | None = None
+    """Latest sidebar tree snapshot used to skip unchanged 5s rebuilds."""
+    self._error_message_box: QtWidgets.QMessageBox | None = None
+    """Active non-modal error dialog kept alive while shown."""
 
     self.widget = ProjectsSidebarWidget(window, self)
     """Left sidebar widget."""
@@ -931,10 +935,54 @@ class ProjectsController:
         f"{self._library.current_chat.title}"
     )
 
+  def _tree_snapshot(
+      self,
+      projects_list: Sequence[manifest.ProjectRecord],
+  ) -> tuple[object, ...]:
+    """Builds a comparable snapshot of sidebar projects, chats, and locks.
+
+    Args:
+      projects_list: Projects ordered for sidebar display.
+
+    Returns:
+      Hashable snapshot tuple reflecting titles, membership, active id, locks.
+    """
+    if self._library is None:
+      return ()
+    tmp_active_proj = (
+        self._library.current_project.project_id
+        if self._library.current_project is not None
+        else None
+    )
+    tmp_active_chat = (
+        self._library.current_chat.chat_id
+        if self._library.current_chat is not None
+        else None
+    )
+    tmp_rows = tuple(
+        (
+            tmp_proj.project_id,
+            tmp_proj.title,
+            tuple(
+                (
+                    tmp_chat.chat_id,
+                    tmp_chat.title,
+                    self._library.is_chat_locked(
+                        tmp_proj.project_id, tmp_chat.chat_id
+                    ),
+                )
+                for tmp_chat in tmp_proj.chats
+            ),
+        )
+        for tmp_proj in projects_list
+    )
+    return (tmp_active_proj, tmp_active_chat, tmp_rows)
+
   def _sync_ui_and_title(self) -> None:
     """Refreshes the sidebar tree and main window title from library state."""
     if self._library is None:
       return
+    tmp_projects = self._library.list_projects()
     tmp_active_proj = (
         self._library.current_project.project_id
         if self._library.current_project is not None
@@ -946,23 +994,49 @@ class ProjectsController:
         else None
     )
     self.widget.populate(
-        self._library.list_projects(),
+        tmp_projects,
         tmp_active_proj,
         tmp_active_chat,
         self._library.is_chat_locked,
     )
+    self._last_tree_snapshot = self._tree_snapshot(tmp_projects)
     tmp_title = self.window_title()
     if tmp_title:
       self._window.setWindowTitle(tmp_title)
 
   def _report_error(self, message: str) -> None:
-    """Shows an inline error banner and non-blocking warning dialog.
+    """Shows an inline error banner, reveals the dock, and opens a dialog.
 
     Args:
       message: Human-readable error message.
     """
     self.widget.show_notice(message)
+    self._handling_visibility = True
+    try:
+      self.dock_panel.show()
+    finally:
+      self._handling_visibility = False
+    if self._error_message_box is not None:
+      self._error_message_box.close()
+    tmp_box = QtWidgets.QMessageBox(self._window)
+    tmp_box.setIcon(QtWidgets.QMessageBox.Icon.Warning)
+    tmp_box.setWindowTitle("PyMOL+ Projects")
+    tmp_box.setText(message)
+    tmp_box.setModal(False)
+    tmp_box.finished.connect(lambda _res: self._clear_error_box(tmp_box))
+    self._error_message_box = tmp_box
+    tmp_box.show()
     print(f" PyMOL+ Projects: {message}")
+
+  def _clear_error_box(self, box: QtWidgets.QMessageBox) -> None:
+    """Clears the saved reference once an error dialog closes.
+
+    Args:
+      box: Closed ``QMessageBox`` instance.
+    """
+    if self._error_message_box is box:
+      self._error_message_box = None
+    box.deleteLater()
 
   def list_projects(self) -> list[manifest.ProjectRecord]:
     """Lists all projects in the active library.
@@ -1625,7 +1699,9 @@ class ProjectsController:
     tmp_now = time.time()
     if tmp_now - self._last_lock_refresh >= LOCK_REFRESH_INTERVAL_SECONDS:
       self._last_lock_refresh = tmp_now
-      self._sync_ui_and_title()
+      tmp_snapshot = self._tree_snapshot(self._library.list_projects())
+      if tmp_snapshot != self._last_tree_snapshot:
+        self._sync_ui_and_title()
 
 
 def install(

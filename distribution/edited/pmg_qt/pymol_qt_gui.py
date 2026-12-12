@@ -1477,14 +1477,13 @@ def execapp():
 def quit_without_exit_handlers():
     '''
     Makes PyMOL end the process with os._exit when it quits (Linux, macOS)
-    and returns whether it did.
+    and returns whether it did, while saving the active PyMOL+ project chat
+    before PyMOL tears down on every platform including Windows.
 
     PyMOL's quit calls C exit(), whose C++ static destructors crash in
     PySide's BindingManager (segfault on quit); os._exit skips them. On
     Windows, DLL destructors run even then, so Windows keeps PyMOL's quit.
     '''
-    if pymol.IS_WINDOWS:
-        return False
     quit_pymol = pymol._cmd.quit
 
     def quit_and_end_process(pymol_instance, code=0):
@@ -1493,10 +1492,12 @@ def quit_without_exit_handlers():
             return quit_pymol(pymol_instance, code)
         import pymol3.projects
         pymol3.projects.handle_quit_command()
+        if pymol.IS_WINDOWS:
+            return quit_pymol(pymol_instance, code)
         end_process(code)
 
     pymol._cmd.quit = quit_and_end_process
-    return True
+    return not pymol.IS_WINDOWS
 
 
 def end_process(code):

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import collections
+import importlib
 import importlib.util
 import pathlib
 import sys
@@ -13,17 +14,21 @@ import pytest
 
 import pymol
 import pymol.gui
-from pmg_qt import file_dialogs
 from pymol3 import app
 from pymol3 import projects
 from pymol3._projects import assets
 from pymol3._projects import core
 from pymol3._projects import seam
-from pymol3._projects import sidebar
 from tests.pymol3_ui import qt_binding
 
 qt = qt_binding.import_qt()
 """The Qt binding PyMOL found."""
+
+file_dialogs = importlib.import_module("pmg_qt.file_dialogs")
+"""Upstream file dialogs module loaded after Qt availability check."""
+
+sidebar = importlib.import_module("pymol3._projects.sidebar")
+"""Sidebar module loaded after Qt availability check."""
 
 _EDITED_ROOT = (
     pathlib.Path(__file__).resolve().parents[2] / "distribution" / "edited"
@@ -376,3 +381,73 @@ def test_new_gui_save_export_close_quit_library_switch_and_launch_args(
   assert "Library location…" in tmp_menu_texts
   assert "Import project…" in tmp_menu_texts
   assert tmp_gui_mod is not None
+
+
+def test_windows_quit_command_runs_save_before_pymol_free(
+    gui_env, monkeypatch: pytest.MonkeyPatch
+):
+  """On Windows too, pymol._cmd.quit runs shutdown save before C quit.
+
+  Args:
+    gui_env: GUI integration test fixture.
+    monkeypatch: Pytest monkeypatch helper.
+  """
+  tmp_gui_mod, tmp_window, _, _, tmp_cmd = gui_env
+  tmp_events: list[str] = []
+  with monkeypatch.context() as tmp_patch:
+    tmp_patch.setattr(pymol, "IS_WINDOWS", True)
+    tmp_patch.setattr(pymol.cmd, "_COb", object())
+    tmp_patch.setattr(
+        pymol._cmd,
+        "quit",
+        lambda instance, code=0: tmp_events.append(f"c_quit:{code}"),
+    )
+    tmp_patch.setattr(
+        projects,
+        "handle_quit_command",
+        lambda: tmp_events.append("save_hook"),
+    )
+    tmp_result = tmp_gui_mod.quit_without_exit_handlers()
+    assert tmp_result is False
+    pymol._cmd.quit(pymol.cmd._COb, 0)
+    assert tmp_events == ["save_hook", "c_quit:0"]
+
+    tmp_events.clear()
+    pymol._cmd.quit(object(), 0)
+    assert tmp_events == ["c_quit:0"]
+  assert tmp_window is not None and tmp_cmd is not None
+
+
+def test_deferred_startup_with_live_gl_widget_waits_for_exec_deferred(
+    gui_env, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+):
+  """When a GL widget exists, startup waits for _on_deferred_complete().
+
+  Args:
+    gui_env: GUI integration test fixture.
+    monkeypatch: Pytest monkeypatch helper.
+    tmp_path: Pytest temporary directory.
+  """
+  _, tmp_window, _, _, tmp_cmd = gui_env
+  monkeypatch.setenv(app.ENVIRONMENT_VARIABLE, app.NEW)
+  tmp_window.pymolwidget = object()
+  tmp_pdb = tmp_path / "deferred_open.pdb"
+  tmp_pdb.write_text(_SAMPLE_PDB, encoding="utf-8")
+  monkeypatch.setattr(
+      pymol.invocation.options,
+      "deferred",
+      ["_do__ cmd.splash(1)", str(tmp_pdb)],
+  )
+  app.register(projects.FEATURE)
+  app.start(tmp_window)
+  app.ready(tmp_window)
+  tmp_controller = getattr(tmp_window, projects._CONTROLLER_ATTRIBUTE)
+  assert tmp_controller.library is None
+
+  projects._on_deferred_complete()
+  app.tick(tmp_window, [])
+  assert tmp_controller.library is not None
+  assert (
+      tmp_controller.library.current_assets_dir / "deferred_open.pdb"
+  ).is_file()
+  assert "deferred_open" in tmp_cmd.get_names("all")

@@ -336,3 +336,183 @@ def test_export_session_and_dirty_autosave_and_zip_round_trip(
   pymol_cmd.load(str(tmp_imported_pse), quiet=1)
   assert "autosave_atom" in pymol_cmd.get_names("all")
   assert tmp_chat.chat_id
+
+
+def test_dirty_detection_covers_visual_edits_and_ignores_open_batch(
+    tmp_path: pathlib.Path, pymol_cmd
+):
+  """Dirty tracking catches color/rep/vis/object-settings, ignores open batch.
+
+  Args:
+    tmp_path: Pytest temporary directory.
+    pymol_cmd: Headless PyMOL ``Cmd`` instance.
+  """
+  tmp_root = tmp_path / "PyMOL Projects"
+  tmp_lib = _make_library(tmp_root, pymol_cmd, "win-1")
+  tmp_chat_one = tmp_lib.open_startup_chat()
+  tmp_proj = tmp_lib.current_project
+  pymol_cmd.pseudoatom("mol1", pos=[0.0, 0.0, 0.0])
+  pymol_cmd.get_setting_updates()
+  tmp_chat_two = tmp_lib.create_chat(tmp_proj.project_id, "Second")
+  assert tmp_chat_two.chat_id != tmp_chat_one.chat_id
+
+  tmp_lib.open_chat(tmp_proj.project_id, tmp_chat_one.chat_id)
+  tmp_open_updates = pymol_cmd.get_setting_updates()
+  assert not tmp_lib.observe_tick(setting_updates=tmp_open_updates)
+  assert not tmp_lib.is_dirty
+
+  pymol_cmd.color("red", "mol1", quiet=1)
+  assert tmp_lib.observe_tick()
+  tmp_lib.save_current_chat()
+
+  pymol_cmd.show("spheres", "mol1")
+  assert tmp_lib.observe_tick()
+  tmp_lib.save_current_chat()
+
+  pymol_cmd.disable("mol1")
+  assert tmp_lib.observe_tick()
+  tmp_lib.save_current_chat()
+
+  pymol_cmd.set("sphere_scale", 0.5, "mol1", quiet=1)
+  assert tmp_lib.observe_tick()
+  tmp_lib.close()
+
+
+def test_corrupt_target_pse_preserves_previous_session_in_memory(
+    tmp_path: pathlib.Path, pymol_cmd
+):
+  """Opening a corrupt .pse fails safely and keeps the previous session loaded.
+
+  Args:
+    tmp_path: Pytest temporary directory.
+    pymol_cmd: Headless PyMOL ``Cmd`` instance.
+  """
+  tmp_root = tmp_path / "PyMOL Projects"
+  tmp_lib = _make_library(tmp_root, pymol_cmd, "win-1")
+  tmp_chat_one = tmp_lib.open_startup_chat()
+  tmp_proj = tmp_lib.current_project
+  tmp_chat_two = tmp_lib.create_chat(tmp_proj.project_id, "Corrupt")
+  tmp_corrupt_path = tmp_lib.chat_session_path(tmp_proj, tmp_chat_two)
+  tmp_lib.open_chat(tmp_proj.project_id, tmp_chat_one.chat_id)
+  pymol_cmd.pseudoatom("preserved_atom")
+  tmp_lib.save_current_chat()
+  tmp_corrupt_path.write_bytes(b"corrupted-pse-bytes")
+
+  with pytest.raises(core.ProjectLibraryError):
+    tmp_lib.open_chat(tmp_proj.project_id, tmp_chat_two.chat_id)
+  assert tmp_lib.current_chat.chat_id == tmp_chat_one.chat_id
+  assert "preserved_atom" in pymol_cmd.get_names("all")
+  assert not tmp_lib.is_dirty
+  tmp_lib.close()
+
+
+def test_open_chat_preserves_display_scale_factor_across_reinitialize(
+    tmp_path: pathlib.Path, pymol_cmd
+):
+  """Switching chats preserves display_scale_factor across reinitialize().
+
+  Args:
+    tmp_path: Pytest temporary directory.
+    pymol_cmd: Headless PyMOL ``Cmd`` instance.
+  """
+  tmp_root = tmp_path / "PyMOL Projects"
+  tmp_lib = _make_library(tmp_root, pymol_cmd, "win-1")
+  tmp_chat_one = tmp_lib.open_startup_chat()
+  tmp_proj = tmp_lib.current_project
+  pymol_cmd.set("display_scale_factor", 2, quiet=1)
+  tmp_chat_two = tmp_lib.create_chat(tmp_proj.project_id, "Second")
+  assert pymol_cmd.get_setting_int("display_scale_factor") == 2
+  tmp_lib.open_chat(tmp_proj.project_id, tmp_chat_one.chat_id)
+  assert pymol_cmd.get_setting_int("display_scale_factor") == 2
+  assert tmp_chat_two.chat_id != tmp_chat_one.chat_id
+  tmp_lib.close()
+
+
+def test_delete_project_preserves_active_chat_and_lock_if_trash_fails(
+    tmp_path: pathlib.Path, pymol_cmd, monkeypatch: pytest.MonkeyPatch
+):
+  """If moving a project to trash fails, active chat and lock stay intact.
+
+  Args:
+    tmp_path: Pytest temporary directory.
+    pymol_cmd: Headless PyMOL ``Cmd`` instance.
+    monkeypatch: Pytest monkeypatch helper.
+  """
+  tmp_root = tmp_path / "PyMOL Projects"
+  tmp_lib = _make_library(tmp_root, pymol_cmd, "win-1")
+  tmp_lib.open_startup_chat()
+  tmp_proj = tmp_lib.create_project("LockedFolder")
+  tmp_chat = tmp_lib.create_chat(tmp_proj.project_id, "Work")
+
+  monkeypatch.setattr(
+      tmp_lib._seam,
+      "move_to_trash",
+      lambda path, root: (_ for _ in ()).throw(OSError("in use")),
+  )
+  with pytest.raises(OSError):
+    tmp_lib.delete_project(tmp_proj.project_id)
+  assert tmp_lib.current_project is not None
+  assert tmp_lib.current_project.project_id == tmp_proj.project_id
+  assert tmp_lib.current_chat is not None
+  assert tmp_lib.current_chat.chat_id == tmp_chat.chat_id
+  assert locks.is_locked_by_other(
+      tmp_lib.project_dir(tmp_proj), tmp_chat.chat_id, "other-win"
+  )
+  monkeypatch.undo()
+  tmp_lib.close()
+
+
+def test_case_only_rename_executes_disk_rename_for_chat_and_project(
+    tmp_path: pathlib.Path, pymol_cmd, monkeypatch: pytest.MonkeyPatch
+):
+  """Case-only renames always rename on disk even when Path compares equal.
+
+  Args:
+    tmp_path: Pytest temporary directory.
+    pymol_cmd: Headless PyMOL ``Cmd`` instance.
+    monkeypatch: Pytest monkeypatch helper.
+  """
+  tmp_root = tmp_path / "PyMOL Projects"
+  tmp_lib = _make_library(tmp_root, pymol_cmd, "win-1")
+  tmp_lib.open_startup_chat()
+  tmp_proj = tmp_lib.create_project("kinase")
+  tmp_chat = tmp_lib.create_chat(tmp_proj.project_id, "overview")
+  tmp_replacements: list[tuple[str, str]] = []
+  tmp_real_replace = os.replace
+
+  def _recording_replace(source: str, target: str) -> None:
+    """Records os.replace calls and performs the rename.
+
+    Args:
+      source: Source path string.
+      target: Target path string.
+    """
+    tmp_replacements.append(
+        (pathlib.Path(source).name, pathlib.Path(target).name)
+    )
+    tmp_real_replace(source, target)
+
+  monkeypatch.setattr(os, "replace", _recording_replace)
+  tmp_renamed_chat = tmp_lib.rename_chat(
+      tmp_proj.project_id, tmp_chat.chat_id, "Overview"
+  )
+  assert tmp_renamed_chat.file == "Overview.pse"
+  tmp_chat_renames = [
+      tmp_pair
+      for tmp_pair in tmp_replacements
+      if tmp_pair[1] != "project.json"
+  ]
+  assert len(tmp_chat_renames) == 2
+  assert tmp_chat_renames[-1][1] == "Overview.pse"
+
+  tmp_replacements.clear()
+  tmp_renamed_proj = tmp_lib.rename_project(tmp_proj.project_id, "Kinase")
+  assert tmp_renamed_proj.folder == "Kinase"
+  tmp_proj_renames = [
+      tmp_pair
+      for tmp_pair in tmp_replacements
+      if tmp_pair[1] != "project.json"
+  ]
+  assert len(tmp_proj_renames) == 2
+  assert tmp_proj_renames[-1][1] == "Kinase"
+  tmp_lib.close()

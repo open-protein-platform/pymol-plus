@@ -44,9 +44,8 @@ def sanitize_name(
     Sanitized name safe on Linux, macOS, and Windows.
   """
   tmp_cleaned = _INVALID_CHARS_PATTERN.sub("_", str(raw_name))
-  tmp_cleaned = _WHITESPACE_PATTERN.sub(" ", tmp_cleaned).strip()
-  tmp_cleaned = tmp_cleaned.rstrip(". ")
-  tmp_cleaned = tmp_cleaned[:max_length].rstrip(". ")
+  tmp_cleaned = _WHITESPACE_PATTERN.sub(" ", tmp_cleaned).strip(". ")
+  tmp_cleaned = tmp_cleaned[:max_length].strip(". ")
   if not tmp_cleaned:
     return fallback[:max_length].rstrip(". ") or "Untitled"
   if tmp_cleaned.upper() in _RESERVED_WINDOWS_NAMES:

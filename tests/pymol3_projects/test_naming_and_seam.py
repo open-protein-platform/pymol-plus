@@ -24,8 +24,10 @@ def test_sanitize_name_replaces_windows_invalid_characters():
 
 
 def test_sanitize_name_strips_trailing_dots_and_spaces():
-  """Trailing dots and spaces are stripped so Windows paths stay valid."""
+  """Leading and trailing dots and spaces are stripped safely."""
   assert naming.sanitize_name("  Project Alpha...  ") == "Project Alpha"
+  assert naming.sanitize_name(".kinase") == "kinase"
+  assert naming.sanitize_name("...hidden...") == "hidden"
   assert naming.sanitize_name("...") == "Untitled"
   assert naming.sanitize_name("   ", fallback="Fallback") == "Fallback"
 

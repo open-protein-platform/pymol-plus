@@ -35,6 +35,54 @@ LOCK_HEARTBEAT_INTERVAL_SECONDS = 30.0
 INTERNAL_SETTINGS = frozenset({440, 507, 521, 710})
 """PyMOL setting indices updated internally (session_file, fetch_path, etc.)."""
 
+_PRESERVED_DISPLAY_SETTINGS = (
+    "display_scale_factor",
+    "use_shaders",
+    "ati_bugs",
+    "stereo_double_pump_mono",
+    "max_threads",
+)
+"""Session-blacklisted display and hardware settings kept across switches."""
+
+_TRACKED_REPRESENTATIONS = (
+    "lines",
+    "sticks",
+    "spheres",
+    "surface",
+    "mesh",
+    "dots",
+    "ribbon",
+    "cartoon",
+    "labels",
+    "nb_spheres",
+)
+"""PyMOL representation names checked for per-atom visual changes."""
+
+
+def _rename_path_preserving_case(
+    source_path: pathlib.Path,
+    target_path: pathlib.Path,
+) -> None:
+  """Renames ``source_path`` to ``target_path``, handling case-only changes.
+
+  On Windows and macOS case-insensitive filesystems, renaming ``overview`` to
+  ``Overview`` requires a two-step rename through a sibling temporary path.
+
+  Args:
+    source_path: Existing file or directory path.
+    target_path: Desired destination path in the same parent directory.
+  """
+  if source_path.name == target_path.name:
+    return
+  if source_path.name.casefold() == target_path.name.casefold():
+    tmp_marker = source_path.with_name(
+        f".case-rename-{uuid.uuid4().hex}-{target_path.name}"
+    )
+    os.replace(str(source_path), str(tmp_marker))
+    os.replace(str(tmp_marker), str(target_path))
+    return
+  os.replace(str(source_path), str(target_path))
+
 
 class ProjectLibraryError(RuntimeError):
   """Raised when a project library operation is invalid or fails."""
@@ -95,6 +143,8 @@ class ProjectLibrary:
     """Expected PyMOL ``session_file`` value for the active chat."""
     self._internal_indices: frozenset[int] | None = None
     """Cached internal setting indices resolved against ``cmd``."""
+    self._ignore_next_setting_updates = False
+    """Suppresses dirtying on the initial setting batch from ``open_chat``."""
 
   def _resolve_cmd(self) -> object:
     """Returns the bound PyMOL ``cmd``, importing ``pymol.cmd`` if needed.
@@ -426,8 +476,8 @@ class ProjectLibrary:
     )
     tmp_old_dir = self.project_dir(tmp_project)
     tmp_new_dir = self.root / tmp_new_folder
-    if tmp_old_dir != tmp_new_dir:
-      os.replace(str(tmp_old_dir), str(tmp_new_dir))
+    if tmp_old_dir.name != tmp_new_dir.name:
+      _rename_path_preserving_case(tmp_old_dir, tmp_new_dir)
     tmp_updated = dataclasses.replace(
         tmp_project,
         title=tmp_unique_title,
@@ -512,9 +562,19 @@ class ProjectLibrary:
         locks.release_lock(
             tmp_project_dir, tmp_active_chat.chat_id, self.owner_id
         )
+      try:
+        self._seam.move_to_trash(tmp_project_dir, self.root)
+      except Exception:
+        if tmp_active_chat is not None:
+          locks.acquire_lock(
+              tmp_project_dir,
+              tmp_active_chat.chat_id,
+              self.owner_id,
+              now=self._clock(),
+          )
+        raise
       self._current_project = None
       self._current_chat = None
-      self._seam.move_to_trash(tmp_project_dir, self.root)
       if tmp_fallback is not None:
         self.open_chat(
             tmp_fallback[0].project_id,
@@ -628,8 +688,8 @@ class ProjectLibrary:
     tmp_sessions_dir = tmp_project_dir / manifest.SESSIONS_DIR_NAME
     tmp_old_path = tmp_sessions_dir / tmp_chat.file
     tmp_new_path = tmp_sessions_dir / tmp_new_file
-    if tmp_old_path.is_file() and tmp_old_path != tmp_new_path:
-      os.replace(str(tmp_old_path), str(tmp_new_path))
+    if tmp_old_path.is_file() and tmp_old_path.name != tmp_new_path.name:
+      _rename_path_preserving_case(tmp_old_path, tmp_new_path)
     tmp_now = manifest.utc_now_iso()
     tmp_renamed = dataclasses.replace(
         tmp_chat,
@@ -946,6 +1006,8 @@ class ProjectLibrary:
     tmp_target_pse = self.chat_session_path(
         tmp_target_project, tmp_target_chat
     )
+    tmp_preserved_settings = self._snapshot_display_settings(tmp_cmd)
+    tmp_reinitialized = False
     try:
       try:
         if tmp_cmd.get_wizard() is not None:
@@ -953,10 +1015,21 @@ class ProjectLibrary:
       except Exception:
         pass
       tmp_cmd.reinitialize()
+      tmp_reinitialized = True
       if tmp_target_pse.is_file() and tmp_target_pse.stat().st_size > 0:
         tmp_cmd.load(str(tmp_target_pse), quiet=1)
+      self._restore_display_settings(tmp_cmd, tmp_preserved_settings)
+      self._drain_object_setting_updates(tmp_cmd)
       self._bind_pymol_paths(tmp_target_project, tmp_target_chat)
     except Exception as exception:
+      if (
+          tmp_reinitialized
+          and tmp_prev_project is not None
+          and tmp_prev_chat is not None
+      ):
+        self._restore_previous_session_on_error(
+            tmp_cmd, tmp_prev_project, tmp_prev_chat, tmp_preserved_settings
+        )
       locks.release_lock(tmp_target_dir, chat_id, self.owner_id)
       raise ProjectLibraryError(
           f"failed to open session {tmp_target_chat.title!r}: {exception}"
@@ -986,10 +1059,95 @@ class ProjectLibrary:
     self._dirty = False
     self._dirty_since = None
     self._last_heartbeat = tmp_now
+    self._ignore_next_setting_updates = True
     self._baseline_fingerprint = self.take_fingerprint()
     if not tmp_target_pse.is_file():
       self.save_current_chat()
     return self._current_chat
+
+  def _snapshot_display_settings(
+      self,
+      cmd_obj: object,
+  ) -> dict[str, tuple[int, object]]:
+    """Captures session-blacklisted display/hardware settings before reset.
+
+    Args:
+      cmd_obj: Bound PyMOL ``cmd`` instance.
+
+    Returns:
+      Mapping from setting name to ``(setting_type, setting_value)``.
+    """
+    tmp_saved: dict[str, tuple[int, object]] = {}
+    for tmp_name in _PRESERVED_DISPLAY_SETTINGS:
+      try:
+        tmp_tuple = cmd_obj.get_setting_tuple(tmp_name)
+        tmp_saved[tmp_name] = (int(tmp_tuple[0]), tmp_tuple[1][0])
+      except Exception:
+        continue
+    return tmp_saved
+
+  def _restore_display_settings(
+      self,
+      cmd_obj: object,
+      preserved: dict[str, tuple[int, object]],
+  ) -> None:
+    """Restores snapshotted display/hardware settings after ``reinitialize()``.
+
+    Args:
+      cmd_obj: Bound PyMOL ``cmd`` instance.
+      preserved: Mapping returned by ``_snapshot_display_settings``.
+    """
+    for tmp_name, tmp_entry in preserved.items():
+      try:
+        cmd_obj.set(tmp_name, tmp_entry[1], quiet=1)
+      except Exception:
+        continue
+
+  def _drain_object_setting_updates(self, cmd_obj: object) -> None:
+    """Clears per-object setting update queues right after loading a session.
+
+    Args:
+      cmd_obj: Bound PyMOL ``cmd`` instance.
+    """
+    try:
+      tmp_objects = cmd_obj.get_object_list("all")
+    except Exception:
+      return
+    for tmp_name in tmp_objects:
+      try:
+        cmd_obj.get_setting_updates(tmp_name)
+      except Exception:
+        continue
+
+  def _restore_previous_session_on_error(
+      self,
+      cmd_obj: object,
+      previous_project: manifest.ProjectRecord,
+      previous_chat: manifest.ChatRecord,
+      preserved_settings: dict[str, tuple[int, object]],
+  ) -> None:
+    """Restores the previous chat into PyMOL memory when opening another fails.
+
+    Args:
+      cmd_obj: Bound PyMOL ``cmd`` instance.
+      previous_project: Project that was open before the failed switch.
+      previous_chat: Chat that was open before the failed switch.
+      preserved_settings: Display/hardware settings snapshotted pre-reset.
+    """
+    tmp_prev_pse = self.chat_session_path(previous_project, previous_chat)
+    try:
+      cmd_obj.reinitialize()
+      if tmp_prev_pse.is_file() and tmp_prev_pse.stat().st_size > 0:
+        cmd_obj.load(str(tmp_prev_pse), quiet=1)
+      self._restore_display_settings(cmd_obj, preserved_settings)
+      self._drain_object_setting_updates(cmd_obj)
+      self._bind_pymol_paths(previous_project, previous_chat)
+      self._dirty = False
+      self._dirty_since = None
+      self._ignore_next_setting_updates = True
+      self._baseline_fingerprint = self.take_fingerprint()
+    except Exception:
+      pass
 
   def save_current_chat(self) -> pathlib.Path:
     """Atomically saves the active PyMOL session into the current chat's file.
@@ -1226,10 +1384,11 @@ class ProjectLibrary:
       return False
 
   def take_fingerprint(self) -> tuple[object, ...]:
-    """Captures a lightweight structural snapshot for unsaved-change detection.
+    """Captures a lightweight structural and visual snapshot for dirty checks.
 
     Returns:
-      Hashable tuple summarizing names, state counts, atom count, view, scenes.
+      Hashable tuple summarizing names, states, atoms, visibility, reps,
+      colors, view, and scenes.
     """
     tmp_cmd = self._resolve_cmd()
     try:
@@ -1247,6 +1406,23 @@ class ProjectLibrary:
     except Exception:
       tmp_atoms = 0
     try:
+      tmp_vis_map = tmp_cmd.get_vis()
+      tmp_vis = tuple(
+          sorted(
+              (str(tmp_key), repr(tmp_value))
+              for tmp_key, tmp_value in tmp_vis_map.items()
+          )
+      )
+    except Exception:
+      tmp_vis = ()
+    try:
+      tmp_reps = tuple(
+          int(tmp_cmd.count_atoms(f"rep {tmp_rep}"))
+          for tmp_rep in _TRACKED_REPRESENTATIONS
+      )
+    except Exception:
+      tmp_reps = ()
+    try:
       tmp_view = tuple(
           round(float(tmp_number), 5) for tmp_number in tmp_cmd.get_view()
       )
@@ -1256,7 +1432,39 @@ class ProjectLibrary:
       tmp_scenes = tuple(tmp_cmd.get_scene_list())
     except Exception:
       tmp_scenes = ()
-    return (tmp_names, tmp_states, tmp_atoms, tmp_view, tmp_scenes)
+    return (
+        tmp_names,
+        tmp_states,
+        tmp_atoms,
+        tmp_vis,
+        tmp_reps,
+        tmp_view,
+        tmp_scenes,
+    )
+
+  def _has_object_setting_updates(self, cmd_obj: object) -> bool:
+    """Checks and drains per-object PyMOL setting update queues.
+
+    Args:
+      cmd_obj: Bound PyMOL ``cmd`` instance.
+
+    Returns:
+      True if any object recorded non-internal setting changes.
+    """
+    try:
+      tmp_objects = cmd_obj.get_object_list("all")
+    except Exception:
+      return False
+    tmp_internal = self._internal_setting_indices()
+    tmp_changed = False
+    for tmp_name in tmp_objects:
+      try:
+        tmp_updates = cmd_obj.get_setting_updates(tmp_name) or ()
+      except Exception:
+        continue
+      if any(int(tmp_index) not in tmp_internal for tmp_index in tmp_updates):
+        tmp_changed = True
+    return tmp_changed
 
   def mark_dirty(self) -> None:
     """Marks the active chat as having unsaved modifications."""
@@ -1290,16 +1498,23 @@ class ProjectLibrary:
       )
       self._last_heartbeat = tmp_now
 
+    tmp_cmd = self._resolve_cmd()
     tmp_changed = False
     tmp_session_file = self._read_session_file()
     if self._last_session_file and tmp_session_file != self._last_session_file:
       self._bind_pymol_paths(self._current_project, self._current_chat)
       tmp_changed = True
 
-    tmp_internal = self._internal_setting_indices()
-    if any(
-        int(tmp_index) not in tmp_internal for tmp_index in setting_updates
-    ):
+    if self._ignore_next_setting_updates:
+      self._ignore_next_setting_updates = False
+    else:
+      tmp_internal = self._internal_setting_indices()
+      if any(
+          int(tmp_index) not in tmp_internal for tmp_index in setting_updates
+      ):
+        tmp_changed = True
+
+    if self._has_object_setting_updates(tmp_cmd):
       tmp_changed = True
 
     tmp_fingerprint = self.take_fingerprint()

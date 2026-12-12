@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import collections
+import importlib
 import pathlib
+import time
 
 import pytest
 
@@ -14,12 +16,15 @@ from pymol3 import app
 from pymol3 import projects
 from pymol3 import ui
 from pymol3._projects import core
+from pymol3._projects import locks
 from pymol3._projects import seam
-from pymol3._projects import sidebar
 from tests.pymol3_ui import qt_binding
 
 qt = qt_binding.import_qt()
 """The Qt binding PyMOL found."""
+
+sidebar = importlib.import_module("pymol3._projects.sidebar")
+"""Sidebar module loaded only after Qt availability is verified."""
 
 _APPLICATION: list[object] = []
 """QApplication kept alive for the session."""
@@ -260,3 +265,81 @@ def test_theme_stylesheets_and_dialogs(sidebar_env):
   assert "Merge into this chat" in tmp_button_texts
   assert tmp_dialog.default_button_text() == "Open as new chat"
   tmp_dialog.close()
+
+
+def test_report_error_reveals_hidden_sidebar_and_shows_nonblocking_dialog(
+    sidebar_env, monkeypatch: pytest.MonkeyPatch
+):
+  """Failed save on close reveals a hidden sidebar and shows a dialog.
+
+  Args:
+    sidebar_env: Isolated sidebar test fixture.
+    monkeypatch: Pytest monkeypatch helper.
+  """
+  tmp_window, _, tmp_seam, _ = sidebar_env
+  tmp_controller = sidebar.install(
+      tmp_window, seam_override=tmp_seam, defer_startup=False
+  )
+  tmp_controller.dock_panel.hide()
+  assert not tmp_controller.dock_panel.is_visible()
+  monkeypatch.setattr(
+      tmp_controller.library,
+      "close",
+      lambda: (_ for _ in ()).throw(core.SaveFailedError("disk full")),
+  )
+  assert tmp_controller.handle_window_close() is False
+  assert tmp_controller.dock_panel.is_visible()
+  assert not tmp_controller.widget.notice_banner.isHidden()
+  tmp_boxes = tmp_window.findChildren(qt.QtWidgets.QMessageBox)
+  assert len(tmp_boxes) >= 1
+  for tmp_box in tmp_boxes:
+    tmp_box.close()
+
+
+def test_periodic_lock_refresh_skips_unchanged_tree_rebuilds(
+    sidebar_env, monkeypatch: pytest.MonkeyPatch
+):
+  """5-second lock refresh skips tree rebuilds unless state changed.
+
+  Args:
+    sidebar_env: Isolated sidebar test fixture.
+    monkeypatch: Pytest monkeypatch helper.
+  """
+  tmp_window, tmp_root, tmp_seam, tmp_cmd = sidebar_env
+  tmp_now = [1000.0]
+  monkeypatch.setattr(time, "time", lambda: tmp_now[0])
+  tmp_controller = sidebar.install(
+      tmp_window, seam_override=tmp_seam, defer_startup=False
+  )
+  tmp_proj = tmp_controller.library.current_project
+  tmp_other = tmp_controller.library.create_chat(tmp_proj.project_id, "Other")
+  tmp_first = tmp_proj.chats[0]
+  tmp_controller.switch_to_chat(tmp_proj.project_id, tmp_first.chat_id)
+
+  tmp_populate_calls = [0]
+  tmp_original_populate = tmp_controller.widget.populate
+
+  def _counting_populate(*args) -> None:
+    """Counts populate invocations before forwarding.
+
+    Args:
+      *args: Arguments forwarded to ``ProjectsSidebarWidget.populate``.
+    """
+    tmp_populate_calls[0] += 1
+    tmp_original_populate(*args)
+
+  monkeypatch.setattr(tmp_controller.widget, "populate", _counting_populate)
+  tmp_now[0] += sidebar.LOCK_REFRESH_INTERVAL_SECONDS + 1.0
+  tmp_controller.on_tick([])
+  assert tmp_populate_calls[0] == 0
+
+  locks.acquire_lock(
+      tmp_root / tmp_proj.folder,
+      tmp_other.chat_id,
+      "external-win",
+      now=tmp_now[0],
+  )
+  tmp_now[0] += sidebar.LOCK_REFRESH_INTERVAL_SECONDS + 1.0
+  tmp_controller.on_tick([])
+  assert tmp_populate_calls[0] == 1
+  assert tmp_cmd is not None
