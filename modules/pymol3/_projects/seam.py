@@ -7,6 +7,7 @@ import importlib
 import os
 import pathlib
 import shutil
+import tempfile
 import time
 from collections.abc import Callable
 
@@ -58,9 +59,13 @@ def _fallback_documents_dir() -> pathlib.Path:
   """Resolves the user's Documents folder without Qt.
 
   Returns:
-    Path to the Documents directory.
+    Path to the Documents directory, falling back to a temp directory when
+    no home directory is available in the environment.
   """
-  return pathlib.Path.home() / "Documents"
+  try:
+    return pathlib.Path.home() / "Documents"
+  except RuntimeError:
+    return pathlib.Path(tempfile.gettempdir()) / "Documents"
 
 
 class PlatformSeam:

@@ -77,6 +77,8 @@ def sidebar_env(
       ),
   )
   tmp_seam.store_library_dir(tmp_library_root)
+  tmp_trash_seam = seam.PlatformSeam(use_qt=False)
+  monkeypatch.setattr(tmp_seam, "move_to_trash", tmp_trash_seam.move_to_trash)
 
   tmp_window = qt.QtWidgets.QMainWindow()
   tmp_window.setCentralWidget(qt.QtWidgets.QWidget())

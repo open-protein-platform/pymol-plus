@@ -109,6 +109,8 @@ def gui_env(
       ),
   )
   tmp_seam.store_library_dir(tmp_library_root)
+  tmp_trash_seam = seam.PlatformSeam(use_qt=False)
+  monkeypatch.setattr(tmp_seam, "move_to_trash", tmp_trash_seam.move_to_trash)
   monkeypatch.setattr(
       seam, "default_platform_seam", lambda use_qt=None: tmp_seam
   )

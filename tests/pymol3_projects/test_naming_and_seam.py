@@ -105,6 +105,32 @@ def test_non_qt_seam_moves_to_library_trash_and_defaults_documents(
   assert tmp_trashed_one != tmp_trashed_two
 
 
+def test_fallback_documents_dir_handles_missing_home(
+    monkeypatch: pytest.MonkeyPatch,
+):
+  """Non-Qt Documents lookup falls back cleanly when HOME/USERPROFILE is unset.
+
+  Args:
+    monkeypatch: Pytest monkeypatch helper.
+  """
+
+  def _raise_missing_home() -> pathlib.Path:
+    """Simulates Windows/CI environments without a user home variable.
+
+    Returns:
+      Never returns; always raises ``RuntimeError``.
+
+    Raises:
+      RuntimeError: Always.
+    """
+    raise RuntimeError("Could not determine home directory.")
+
+  monkeypatch.setattr(pathlib.Path, "home", _raise_missing_home)
+  tmp_seam = seam.default_platform_seam(use_qt=False)
+  assert tmp_seam.documents_dir().name == "Documents"
+  assert tmp_seam.default_library_dir().name == seam.DEFAULT_LIBRARY_DIR_NAME
+
+
 def test_qt_seam_handles_pyside_tuple_and_pyqt_bool(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ):
