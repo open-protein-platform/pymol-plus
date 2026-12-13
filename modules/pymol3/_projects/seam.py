@@ -144,7 +144,7 @@ class PlatformSeam:
     tmp_raw = os.environ.get(LIBRARY_DIR_ENV_VAR, "").strip()
     if not tmp_raw:
       return None
-    return pathlib.Path(os.path.expanduser(tmp_raw))
+    return pathlib.Path(os.path.abspath(os.path.expanduser(tmp_raw)))
 
   def resolve_library_dir(self) -> pathlib.Path:
     """Resolves the active project library root using env, settings, default.

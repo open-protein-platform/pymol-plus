@@ -364,6 +364,7 @@ def test_rename_dialogs_prefill_current_project_and_chat_titles(
   tmp_chat = tmp_controller.create_chat(tmp_project.project_id, "Docking")
 
   tmp_prompts: list[tuple[str, str, str]] = []
+  tmp_next_reply: list[str] = ["Renamed"]
 
   def _fake_get_text(
       parent,
@@ -372,7 +373,7 @@ def test_rename_dialogs_prefill_current_project_and_chat_titles(
       echo: object = None,
       text: str = "",
   ) -> tuple[str, bool]:
-    """Records dialog prompts and simulates entering a new name.
+    """Records dialog prompts and simulates returning the configured text.
 
     Args:
       parent: Parent widget.
@@ -382,12 +383,13 @@ def test_rename_dialogs_prefill_current_project_and_chat_titles(
       text: Pre-filled input text.
 
     Returns:
-      Tuple ``("Renamed", True)``.
+      Tuple ``(reply, True)``.
     """
     del parent
     del echo
     tmp_prompts.append((title, label, text))
-    return ("Renamed", True)
+    tmp_reply = tmp_next_reply[0] if tmp_next_reply[0] else text
+    return (tmp_reply, True)
 
   monkeypatch.setattr(qt.QtWidgets.QInputDialog, "getText", _fake_get_text)
   tmp_controller.widget._prompt_rename_project(tmp_project.project_id)
@@ -397,3 +399,21 @@ def test_rename_dialogs_prefill_current_project_and_chat_titles(
       tmp_project.project_id, tmp_chat.chat_id
   )
   assert tmp_prompts[-1][2] == "Docking"
+
+  tmp_rename_calls: list[tuple[str, ...]] = []
+  monkeypatch.setattr(
+      tmp_controller,
+      "rename_project",
+      lambda *args: tmp_rename_calls.append(tuple(args)),
+  )
+  monkeypatch.setattr(
+      tmp_controller,
+      "rename_chat",
+      lambda *args: tmp_rename_calls.append(tuple(args)),
+  )
+  tmp_next_reply[0] = ""
+  tmp_controller.widget._prompt_rename_project(tmp_project.project_id)
+  tmp_controller.widget._prompt_rename_chat(
+      tmp_project.project_id, tmp_chat.chat_id
+  )
+  assert tmp_rename_calls == []

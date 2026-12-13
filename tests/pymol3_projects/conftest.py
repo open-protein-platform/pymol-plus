@@ -8,6 +8,17 @@ import os
 import pytest
 
 import pymol.cmd
+from pymol3._projects import seam
+
+
+@pytest.fixture(autouse=True)
+def _clear_library_dir_env(monkeypatch: pytest.MonkeyPatch) -> None:
+  """Clears ``PYMOL_PLUS_LIBRARY_DIR`` so tests stay isolated in tmp_path.
+
+  Args:
+    monkeypatch: Pytest monkeypatch helper.
+  """
+  monkeypatch.delenv(seam.LIBRARY_DIR_ENV_VAR, raising=False)
 
 
 @pytest.fixture

@@ -125,7 +125,9 @@ def test_fallback_documents_dir_handles_missing_home(
     """
     raise RuntimeError("Could not determine home directory.")
 
-  monkeypatch.setattr(pathlib.Path, "home", _raise_missing_home)
+  monkeypatch.setattr(
+      pathlib.Path, "home", staticmethod(_raise_missing_home)
+  )
   tmp_seam = seam.default_platform_seam(use_qt=False)
   assert tmp_seam.documents_dir().name == "Documents"
   assert tmp_seam.default_library_dir().name == seam.DEFAULT_LIBRARY_DIR_NAME
@@ -262,3 +264,9 @@ def test_seam_env_var_overrides_stored_and_default_library_dir(
   monkeypatch.setenv(seam.LIBRARY_DIR_ENV_VAR, str(tmp_env_dir))
   assert tmp_seam.env_library_dir() == tmp_env_dir
   assert tmp_seam.resolve_library_dir() == tmp_env_dir
+
+  monkeypatch.chdir(tmp_path)
+  monkeypatch.setenv(seam.LIBRARY_DIR_ENV_VAR, "relative_lib")
+  tmp_relative_resolved = tmp_seam.env_library_dir()
+  assert tmp_relative_resolved == tmp_path / "relative_lib"
+  assert tmp_relative_resolved.is_absolute()

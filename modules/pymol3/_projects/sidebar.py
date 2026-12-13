@@ -692,7 +692,7 @@ class ProjectsSidebarWidget(QtWidgets.QWidget):
         QtWidgets.QLineEdit.EchoMode.Normal,
         tmp_current,
     )
-    if tmp_ok and tmp_title.strip():
+    if tmp_ok and tmp_title.strip() and tmp_title.strip() != tmp_current:
       self._controller.rename_project(project_id, tmp_title)
 
   def _prompt_rename_chat(self, project_id: str, chat_id: str) -> None:
@@ -717,7 +717,7 @@ class ProjectsSidebarWidget(QtWidgets.QWidget):
         QtWidgets.QLineEdit.EchoMode.Normal,
         tmp_current,
     )
-    if tmp_ok and tmp_title.strip():
+    if tmp_ok and tmp_title.strip() and tmp_title.strip() != tmp_current:
       self._controller.rename_chat(project_id, chat_id, tmp_title)
 
 

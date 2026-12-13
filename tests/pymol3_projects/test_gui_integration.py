@@ -511,11 +511,6 @@ def test_launch_with_missing_pse_falls_back_gracefully(
       "deferred",
       [str(tmp_missing_pse)],
   )
-  monkeypatch.setattr(
-      file_dialogs,
-      "load_dialog",
-      lambda parent, fname, **kwargs: False,
-  )
   app.register(projects.FEATURE)
   app.start(tmp_window)
   app.ready(tmp_window)
@@ -523,3 +518,7 @@ def test_launch_with_missing_pse_falls_back_gracefully(
   tmp_controller = getattr(tmp_window, projects._CONTROLLER_ATTRIBUTE)
   assert tmp_controller.library is not None
   assert tmp_controller.library.current_chat is not None
+  tmp_unsorted = tmp_controller.library.ensure_unsorted()
+  assert len(tmp_unsorted.chats) == 1
+  assert tmp_unsorted.chats[0].title == "New chat"
+  assert not tmp_controller.widget.notice_banner.isHidden()
