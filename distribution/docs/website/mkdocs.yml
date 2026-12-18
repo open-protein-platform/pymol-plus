@@ -9,6 +9,7 @@ nav:
           - Install on Linux: install_linux.md
     - Manual: manual.md
     - Plugins: plugins.md
+    - Claude: claude.md
     - Wiki: https://pymolwiki.org/index.php/Main_Page
     - About: about.md
 

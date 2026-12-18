@@ -33,6 +33,18 @@
  * while its executable is the bundle's own, for the Dock icon and the app
  * menu.
  *
+ * The same source builds pymol-mcp, the console launcher of the MCP server
+ * (pymol3.mcp), which Claude starts over stdio. It sits in <root>/bin
+ * (macOS: Contents/Resources/bin) and is built with these defines:
+ *
+ *   LAUNCHER_MODULE   the module Python runs, here "pymol3.mcp"; it
+ *                     replaces pymol_app_start on Linux too
+ *   LAUNCHER_IN_BIN   <root> is the parent of the launcher's folder
+ *   LAUNCHER_CONSOLE  a console program: on Windows it starts python.exe
+ *                     and links /SUBSYSTEM:CONSOLE; on macOS sys.executable
+ *                     is the runtime's python3, so the server can start
+ *                     Python children (a headless PyMOL)
+ *
  * @copyright Copyright (c) 2026, Hannah Kullik.
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -43,6 +55,22 @@
 
 /** The exit code when the runtime cannot be started. */
 #define RUNTIME_NOT_FOUND 127
+
+/** Makes a wide string literal of a narrow one, after macro expansion. */
+#define WIDEN_LITERAL(text) L##text
+/** Makes a wide string literal of a macro's narrow string literal. */
+#define WIDEN(text) WIDEN_LITERAL(text)
+
+#ifdef LAUNCHER_MODULE
+/** The module Python runs: the one the build names. */
+#define START_MODULE LAUNCHER_MODULE
+#elif !defined(_WIN32) && !defined(__APPLE__)
+/** The module Python runs on Linux: the app's libgomp, then PyMOL. */
+#define START_MODULE "pymol_app_start"
+#else
+/** The module Python runs: PyMOL's startup. */
+#define START_MODULE "pymol.startup_wrapper"
+#endif
 
 #ifdef _WIN32
 
@@ -106,10 +134,23 @@ int wmain(void)
   if(separator != NULL) {
     *separator = L'\0';
   }
+#ifdef LAUNCHER_IN_BIN
+  /** The launcher sits in the bin folder of <root>. */
+  separator = wcsrchr(root, L'\\');
+  if(separator != NULL) {
+    *separator = L'\0';
+  }
+#endif
 
+#ifdef LAUNCHER_CONSOLE
+  /** A console program runs the console interpreter on its own console. */
+  const wchar_t* interpreter = L"python.exe";
+#else
+  const wchar_t* interpreter = L"pythonw.exe";
+#endif
   wchar_t python[32800];
-  swprintf(python, sizeof(python) / sizeof(python[0]),
-           L"%ls\\runtime\\pythonw.exe", root);
+  swprintf(python, sizeof(python) / sizeof(python[0]), L"%ls\\runtime\\%ls",
+           root, interpreter);
   if(GetFileAttributesW(python) == INVALID_FILE_ATTRIBUTES) {
     print_error(L"PyMOL-Open-Source: runtime not found: ", python);
     return RUNTIME_NOT_FOUND;
@@ -117,12 +158,13 @@ int wmain(void)
   SetEnvironmentVariableW(L"PYMOL_APP_ROOT", root);
 
   const wchar_t* tail = arguments_tail(GetCommandLineW());
-  size_t size = wcslen(python) + wcslen(tail) + 64;
+  size_t size =
+      wcslen(python) + wcslen(WIDEN(START_MODULE)) + wcslen(tail) + 32;
   wchar_t* command = malloc(size * sizeof(wchar_t));
   if(command == NULL) {
     return RUNTIME_NOT_FOUND;
   }
-  swprintf(command, size, L"\"%ls\" -I -m pymol.startup_wrapper %ls", python,
+  swprintf(command, size, L"\"%ls\" -I -m %ls %ls", python, WIDEN(START_MODULE),
            tail);
 
   STARTUPINFOW startup = {sizeof(startup)};
@@ -206,7 +248,8 @@ typedef struct {
 
 /**
  * Finds the app root: Contents/Resources when the launcher sits in an app
- * bundle's Contents/MacOS, else the launcher's own folder.
+ * bundle's Contents/MacOS, else the launcher's own folder; with
+ * LAUNCHER_IN_BIN, the parent of the launcher's folder.
  *
  * @param folder The launcher's real folder.
  * @param root Receives the app root.
@@ -214,6 +257,11 @@ typedef struct {
  */
 static int find_root(const char* folder, char root[PATH_MAX])
 {
+#ifdef LAUNCHER_IN_BIN
+  char parent[PATH_MAX + 4];
+  snprintf(parent, sizeof(parent), "%s/..", folder);
+  return realpath(parent, root) == NULL ? -1 : 0;
+#else
   char resources[PATH_MAX + 32];
   snprintf(resources, sizeof(resources), "%s/../Resources/runtime", folder);
   struct stat info;
@@ -223,6 +271,7 @@ static int find_root(const char* folder, char root[PATH_MAX])
   }
   snprintf(root, PATH_MAX, "%s", folder);
   return 0;
+#endif
 }
 
 /**
@@ -304,9 +353,21 @@ static int run_python(const python_api* api, const char* root, int argc,
     status = api->set_string(&config, &config.pycache_prefix, wide_cache);
   }
   if(!api->status_exception(status)) {
-    status =
-        api->set_string(&config, &config.run_module, L"pymol.startup_wrapper");
+    status = api->set_string(&config, &config.run_module, WIDEN(START_MODULE));
   }
+#ifdef LAUNCHER_CONSOLE
+  /** sys.executable: the runtime's python3, which can start Python children. */
+  char python[PATH_MAX + 32];
+  snprintf(python, sizeof(python), "%s/runtime/bin/python3", root);
+  wchar_t* wide_python = api->decode_locale(python, NULL);
+  if(wide_python == NULL) {
+    fprintf(stderr, "PyMOL-Open-Source: cannot decode %s\n", python);
+    return RUNTIME_NOT_FOUND;
+  }
+  if(!api->status_exception(status)) {
+    status = api->set_string(&config, &config.executable, wide_python);
+  }
+#endif
   if(!api->status_exception(status)) {
     status = api->set_bytes_argv(&config, argc, argv);
   }
@@ -356,6 +417,17 @@ int main(int argc, char** argv)
         "PyMOL-Open-Source: runtime not found: cannot locate the launcher\n");
     return RUNTIME_NOT_FOUND;
   }
+#ifdef LAUNCHER_IN_BIN
+  /** The launcher sits in <root>/bin. */
+  char* separator = strrchr(root, '/');
+  if(separator == NULL || separator == root) {
+    fprintf(
+        stderr,
+        "PyMOL-Open-Source: runtime not found: cannot locate the launcher\n");
+    return RUNTIME_NOT_FOUND;
+  }
+  *separator = '\0';
+#endif
   char python[PATH_MAX + 32];
   snprintf(python, sizeof(python), "%s/runtime/bin/python3", root);
   if(access(python, X_OK) != 0) {
@@ -385,7 +457,7 @@ int main(int argc, char** argv)
   arguments[2] = "-X";
   arguments[3] = pycache;
   arguments[4] = "-m";
-  arguments[5] = "pymol_app_start";
+  arguments[5] = START_MODULE;
   for(int i = 1; i < argc; ++i) {
     arguments[i + 5] = argv[i];
   }

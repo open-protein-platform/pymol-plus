@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "pymol-plus": {
+      "command": "pymol-mcp"
+    }
+  }
+}

@@ -1,0 +1,57 @@
+# The pymol-plus plugin for Claude Code: pymol-mcp as its MCP server and
+# skills for PyMOL. The repository's .claude-plugin/marketplace.json lists it.
+
+load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
+
+_SKILLS = glob(["skills/*/SKILL.md"])
+
+_PYMOL_DATA = [
+    "//modules/chempy:champ_extension_for_run",
+    "//modules/pymol:cmd_extension_for_run",
+    "//modules/pymol:runtime_data_for_run",
+]
+
+_PYMOL_DEPS = [
+    "//modules/chempy",
+    "//modules/pymol",
+    "@pymol_pip//numpy",
+]
+
+py_library(
+    name = "generate_reference_lib",
+    srcs = ["generate_reference.py"],
+    data = _PYMOL_DATA,
+    imports = ["."],
+    deps = _PYMOL_DEPS,
+)
+
+# Writes skills/pymol-commands/reference.md from PyMOL's commands.
+py_binary(
+    name = "generate_reference",
+    srcs = ["generate_reference.py"],
+    data = _PYMOL_DATA,
+    deps = _PYMOL_DEPS,
+)
+
+py_test(
+    name = "plugin_test",
+    size = "small",
+    srcs = ["plugin_test.py"],
+    args = [
+        "$(rootpath //:.claude-plugin/marketplace.json)",
+        "$(rootpath .claude-plugin/plugin.json)",
+        "$(rootpath .mcp.json)",
+        "$(rootpath //distribution:pyproject.toml)",
+        "$(rootpath skills/pymol-commands/reference.md)",
+    ] + ["$(rootpath {})".format(skill) for skill in _SKILLS],
+    data = [
+        ".claude-plugin/plugin.json",
+        ".mcp.json",
+        "skills/pymol-commands/reference.md",
+        "//:.claude-plugin/marketplace.json",
+        "//distribution:pyproject.toml",
+    ] + _SKILLS,
+    legacy_create_init = False,
+    python_version = "3.13",
+    deps = [":generate_reference_lib"],
+)

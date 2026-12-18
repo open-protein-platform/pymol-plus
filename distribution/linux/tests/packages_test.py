@@ -126,6 +126,11 @@ class PackagesTest(unittest.TestCase):
     tmp_link = tmp_members["usr/bin/PyMOL-Open-Source"]
     self.assertTrue(tmp_link.issym())
     self.assertEqual(tmp_link.linkname, f"/{_INSTALL}/PyMOL-Open-Source")
+    tmp_mcp_link = tmp_members["usr/bin/pymol-mcp"]
+    self.assertTrue(tmp_mcp_link.issym())
+    self.assertEqual(tmp_mcp_link.linkname, f"/{_INSTALL}/bin/pymol-mcp")
+    tmp_mcp = tmp_members[f"{_INSTALL}/bin/pymol-mcp"]
+    self.assertTrue(tmp_mcp.mode & stat.S_IXUSR)
 
   def test_deb_data_compressed(self) -> None:
     """The app goes into the .deb gzip-compressed, as fpm packed it."""

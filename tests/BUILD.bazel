@@ -46,6 +46,7 @@ py_test(
     # The pymol3 GUI tests draw nothing on a real display, and fail rather
     # than skip when the PySide6 they get here does not load.
     env = {
+        "PYMOL3_TESTS_REQUIRE_MCP": "1",
         "PYMOL3_TESTS_REQUIRE_QT": "1",
         "QT_QPA_PLATFORM": "offscreen",
     },
@@ -60,6 +61,8 @@ py_test(
         "//modules/pymol",
         "//modules/pymol2",
         "//modules/pymol3",
+        # Claude's MCP server (pymol3.mcp) and its stdio tests.
+        "@pymol_pip//mcp",
         "@pymol_pip//numpy",
         "@pymol_pip//pytest",
     ],

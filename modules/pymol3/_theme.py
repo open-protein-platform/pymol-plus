@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
 import importlib
 from collections.abc import Callable
 
@@ -1581,4 +1582,159 @@ def build_movie_export_stylesheet(palette: ThemePalette) -> str:
       f"{tmp_root} QLabel#movie_export_status[state='error'] {{\n"
       f"  color: {palette.danger};\n"
       f"}}\n"
+  )
+
+
+def _live_rule(root: str, selector: str, declarations: dict[str, str]) -> str:
+  """Builds one style sheet rule below one of live mode's widgets.
+
+  Args:
+    root: The widget's object name.
+    selector: What it styles below the widget; empty for the widget.
+    declarations: The properties and their values.
+
+  Returns:
+    The rule.
+  """
+  tmp_body = "".join(
+      f"  {tmp_name}: {tmp_value};\n"
+      for tmp_name, tmp_value in declarations.items()
+  )
+  return f"#{root} {selector}".rstrip() + f" {{\n{tmp_body}}}\n"
+
+
+def _live_button(palette: ThemePalette) -> dict[str, str]:
+  """Gives the declarations of live mode's plain buttons.
+
+  Args:
+    palette: Active dark or light ThemePalette.
+
+  Returns:
+    The properties and their values.
+  """
+  return {
+      "background-color": palette.surface_card,
+      "color": palette.text_primary,
+      "border": f"1px solid {palette.border_strong}",
+      "border-radius": "6px",
+      "padding": "5px 12px",
+      "min-height": "20px",
+      "font-size": "12px",
+      "font-weight": "600",
+      "outline": "none",
+  }
+
+
+@functools.cache
+def build_live_dialog_stylesheet(palette: ThemePalette, name: str) -> str:
+  """Builds the style sheet of one of live mode's dialogs.
+
+  The dialogs look like the Plugin Manager's: a panel surface, a bold
+  heading beside an icon, muted text, details in a card and rounded
+  buttons, the primary one in the accent. Every selector is scoped to
+  the dialog's object name, so nothing else in PyMOL+ changes.
+
+  Args:
+    palette: Active dark or light ThemePalette.
+    name: The dialog's object name.
+
+  Returns:
+    The Qt style sheet.
+  """
+  tmp_rules = (
+      ("", {
+          "background-color": palette.surface_panel,
+          "color": palette.text_primary,
+      }),
+      ("QLabel", {
+          "color": palette.text_primary,
+          "background-color": "transparent",
+      }),
+      ("QLabel[role='heading']", {
+          "font-size": "14px",
+          "font-weight": "700",
+      }),
+      ("QLabel[role='muted']", {
+          "color": palette.text_secondary,
+          "font-size": "12px",
+      }),
+      ("QFrame#live_message_card", {
+          "background-color": palette.surface_card,
+          "border": f"1px solid {palette.border_subtle}",
+          "border-radius": "8px",
+      }),
+      ("QPushButton", _live_button(palette)),
+      ("QPushButton:hover", {
+          "background-color": palette.surface_card_hover,
+      }),
+      ("QPushButton:focus", {
+          "border": f"1px solid {palette.accent}",
+      }),
+      ("QPushButton[variant='primary']", {
+          "background-color": palette.accent,
+          "color": palette.text_on_accent,
+          "border": f"1px solid {palette.accent}",
+      }),
+      ("QPushButton[variant='primary']:hover", {
+          "background-color": palette.accent_hover,
+          "border-color": palette.accent_hover,
+      }),
+      ("QPushButton[variant='primary']:pressed", {
+          "background-color": palette.accent_pressed,
+          "border-color": palette.accent_pressed,
+      }),
+  )
+  return "".join(
+      _live_rule(name, tmp_selector, tmp_declarations)
+      for tmp_selector, tmp_declarations in tmp_rules
+  )
+
+
+@functools.cache
+def build_live_status_stylesheet(palette: ThemePalette, name: str) -> str:
+  """Builds the style sheet of live mode's status bar panel.
+
+  The panel is an accent badge with a dot, beside a compact Disconnect
+  button; every selector is scoped to the panel's object name.
+
+  Args:
+    palette: Active dark or light ThemePalette.
+    name: The panel's object name.
+
+  Returns:
+    The Qt style sheet.
+  """
+  tmp_rules = (
+      ("", {"background-color": "transparent"}),
+      ("QFrame#live_status_badge", {
+          "background-color": palette.accent_subtle,
+          "border": f"1px solid {palette.accent_border}",
+          "border-radius": "10px",
+      }),
+      ("QLabel#live_status_dot", {
+          "background-color": palette.accent_text,
+          "border-radius": "3px",
+      }),
+      ("QLabel#live_status_label", {
+          "color": palette.accent_text,
+          "background-color": "transparent",
+          "font-size": "11px",
+          "font-weight": "600",
+      }),
+      ("QPushButton", {
+          **_live_button(palette),
+          "padding": "1px 10px",
+          "min-height": "16px",
+          "font-size": "11px",
+      }),
+      ("QPushButton:hover", {
+          "background-color": palette.surface_card_hover,
+      }),
+      ("QPushButton:focus", {
+          "border": f"1px solid {palette.accent}",
+      }),
+  )
+  return "".join(
+      _live_rule(name, tmp_selector, tmp_declarations)
+      for tmp_selector, tmp_declarations in tmp_rules
   )

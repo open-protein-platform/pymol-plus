@@ -139,6 +139,13 @@ pkg_mklink(
     target = "/" + _INSTALL_DIR + "/" + _NAME,
 )
 
+# The MCP server's command, which Claude's configuration names.
+pkg_mklink(
+    name = "mcp_command_link",
+    link_name = "usr/bin/pymol-mcp",
+    target = "/" + _INSTALL_DIR + "/bin/pymol-mcp",
+)
+
 # The app folder's contents in /opt, each file with its own mode (tar).
 pkg_files(
     name = "app_files",
@@ -185,6 +192,7 @@ pkg_tar(
     srcs = [
         ":app_files",
         ":command_link",
+        ":mcp_command_link",
         ":desktop_files",
     ],
     extension = "tar.gz",
@@ -225,6 +233,7 @@ pkg_rpm(
     srcs = [
         ":app_files_rpm",
         ":command_link",
+        ":mcp_command_link",
         ":desktop_files",
         ":install_dir_rpm",
     ],

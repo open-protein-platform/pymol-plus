@@ -252,6 +252,122 @@ def test_failing_feature_does_not_stop_others(
   assert "broken feature" in capsys.readouterr().out
 
 
+def _menus_feature(calls: list, name: str = "live") -> app.Feature:
+  """Makes a feature whose ready and menus only note their call.
+
+  Args:
+    calls: Receives ``"ready"`` and ``"menus"`` for every call.
+    name: The feature's name.
+
+  Returns:
+    The feature.
+  """
+  return app.Feature(
+      name=name,
+      ready=lambda window: calls.append("ready"),
+      menus=lambda window: calls.append("menus"),
+  )
+
+
+def test_ready_runs_menus_after_ready(monkeypatch, main_window):
+  """In the new style ready runs every ready, then every menus.
+
+  Args:
+    monkeypatch: Sets the environment variable.
+    main_window: The main window.
+  """
+  monkeypatch.setenv(app.ENVIRONMENT_VARIABLE, app.NEW)
+  tmp_calls = []
+  app.register(_menus_feature(tmp_calls))
+  app.start(main_window)
+  app.ready(main_window)
+  assert tmp_calls == ["ready", "menus"]
+
+
+def test_plugins_initialized_reruns_menus_in_new_style(
+    monkeypatch, main_window
+):
+  """After ready, a new plugin initialization adds the menu entries again.
+
+  Args:
+    monkeypatch: Sets the environment variable.
+    main_window: The main window.
+  """
+  monkeypatch.setenv(app.ENVIRONMENT_VARIABLE, app.NEW)
+  tmp_calls = []
+  app.register(_menus_feature(tmp_calls))
+  app.start(main_window)
+  app.ready(main_window)
+  app.plugins_initialized(main_window)
+  assert tmp_calls == ["ready", "menus", "menus"]
+
+
+def test_plugins_initialized_before_ready_does_nothing(
+    monkeypatch, main_window
+):
+  """The start-up plugin initialization, before ready, runs no menus.
+
+  Args:
+    monkeypatch: Sets the environment variable.
+    main_window: The main window.
+  """
+  monkeypatch.setenv(app.ENVIRONMENT_VARIABLE, app.NEW)
+  tmp_calls = []
+  app.register(_menus_feature(tmp_calls))
+  app.start(main_window)
+  app.plugins_initialized(main_window)
+  assert tmp_calls == []
+
+
+def test_plugins_initialized_classic_runs_nothing(main_window):
+  """In the classic style no menus runs, at ready or after it.
+
+  Args:
+    main_window: The main window.
+  """
+  tmp_calls = []
+  app.register(_menus_feature(tmp_calls))
+  app.start(main_window)
+  app.ready(main_window)
+  app.plugins_initialized(main_window)
+  assert tmp_calls == []
+
+
+def test_failing_menus_switches_feature_off(
+    monkeypatch, main_window, capsys
+):
+  """A feature that raises in menus is reported and runs no more.
+
+  Args:
+    monkeypatch: Sets the environment variable.
+    main_window: The main window.
+    capsys: Captures PyMOL's output.
+  """
+  monkeypatch.setenv(app.ENVIRONMENT_VARIABLE, app.NEW)
+  tmp_calls = []
+
+  def tmp_fail(window):
+    """Fails as a broken feature would.
+
+    Args:
+      window: The main window.
+
+    Raises:
+      RuntimeError: Always.
+    """
+    raise RuntimeError("broken menus")
+
+  app.register(app.Feature(name="broken", menus=tmp_fail))
+  app.register(_menus_feature(tmp_calls))
+  app.start(main_window)
+  app.ready(main_window)
+  app.plugins_initialized(main_window)
+  assert tmp_calls == ["ready", "menus", "menus"]
+  tmp_output = capsys.readouterr().out
+  assert "broken menus" in tmp_output
+  assert tmp_output.count("failed in menus") == 1
+
+
 def test_menu_hidden_without_features(monkeypatch, main_window):
   """With no feature registered, the Display menu has no New GUI entry.
 

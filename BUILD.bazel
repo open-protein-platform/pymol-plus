@@ -11,8 +11,10 @@ load(
 # pyproject.toml is read by //tools/bazel/tests:pyproject_metadata_test, which
 # holds the Starlark reading of it (//tools/bazel:pyproject_repo.bzl) to
 # CPython's tomllib. README.md, LICENSE and AUTHORS go into the wheel's
-# metadata.
+# metadata. The Claude Code marketplace is checked by
+# //integrations/claude-code:plugin_test.
 exports_files([
+    ".claude-plugin/marketplace.json",
     ".github/workflows/ffmpeg.yaml",
     "AUTHORS",
     "LICENSE",

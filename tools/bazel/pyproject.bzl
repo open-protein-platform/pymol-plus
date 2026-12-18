@@ -20,7 +20,9 @@ A parser that silently returns the wrong version is worse than no parser, since
 the wrong value would be baked into a published artifact.
 
 What it understands:
-  * the `[project]` table only -- every other table is skipped
+  * the `[project]` table, and its subtables `[project.optional-dependencies]`
+    and `[project.scripts]`, read as dicts under the keys
+    `optional-dependencies` and `scripts` -- every other table is skipped
   * `key = "value"` string entries
   * `key = ["a", "b"]` list entries, single-line or spread over lines
   * `#` comments, on their own line or trailing
@@ -34,6 +36,14 @@ same file with Python's real `tomllib` and asserts the constants this
 reader produced agree. That test is the reason this hand-rolled reader is safe to rely on: if
 it ever mis-parses, the comparison against a real TOML parser fails.
 """
+
+# The tables read, and the key each one's entries go under (None: the
+# top level of the result).
+_TABLES = {
+    "project": None,
+    "project.optional-dependencies": "optional-dependencies",
+    "project.scripts": "scripts",
+}
 
 def _strip_comment(line):
     """Remove a trailing comment, respecting quoted strings."""
@@ -72,10 +82,13 @@ def parse_project_table(content, path = "pyproject.toml"):
 
     Returns:
       A dict mapping keys of the `[project]` table to strings, string lists, or
-      None where the value's syntax is unsupported.
+      None where the value's syntax is unsupported; the subtables
+      `[project.optional-dependencies]` and `[project.scripts]` are dicts of
+      the same kind under `optional-dependencies` and `scripts`.
     """
     values = {}
     in_project = False
+    target = values
     pending_key = None
     pending_list = []
     pending_ok = True
@@ -87,7 +100,7 @@ def parse_project_table(content, path = "pyproject.toml"):
 
         if pending_key != None:
             if line.startswith("]"):
-                values[pending_key] = pending_list if pending_ok else None
+                target[pending_key] = pending_list if pending_ok else None
                 pending_key = None
                 pending_list = []
                 pending_ok = True
@@ -100,7 +113,14 @@ def parse_project_table(content, path = "pyproject.toml"):
             continue
 
         if line.startswith("["):
-            in_project = line == "[project]"
+            table = line[1:-1].strip() if line.endswith("]") else ""
+            in_project = table in _TABLES
+            if in_project:
+                key_in_project = _TABLES[table]
+                if key_in_project == None:
+                    target = values
+                else:
+                    target = values.setdefault(key_in_project, {})
             continue
 
         if not in_project or "=" not in line:
@@ -115,7 +135,7 @@ def parse_project_table(content, path = "pyproject.toml"):
             if inner.rstrip().endswith("]"):
                 inner = inner.rstrip()[:-1]
                 items = [_try_unquote(t) for t in inner.split(",") if t.strip()]
-                values[key] = None if None in items else items
+                target[key] = None if None in items else items
             else:
                 pending_key = key
                 pending_ok = True
@@ -129,9 +149,9 @@ def parse_project_table(content, path = "pyproject.toml"):
                     else:
                         pending_list.append(item)
         elif rest.startswith('"'):
-            values[key] = _try_unquote(rest)
+            target[key] = _try_unquote(rest)
         else:
-            values[key] = None
+            target[key] = None
 
     if pending_key != None:
         fail("{}: unterminated list for `{}`".format(path, pending_key))

@@ -1,0 +1,12 @@
+{
+  "name": "pymol-plus",
+  "version": "3.2.0.3+2",
+  "description": "Lets Claude run PyMOL: in your open PyMOL+ with live mode on, else in a headless PyMOL. Brings skills for PyMOL's commands, scripting and common recipes. Needs the pymol-mcp command: install PyMOL+ and choose Plugin > Install the pymol-mcp command, or pip install \"pymol-open-source-whl[mcp]\".",
+  "author": {
+    "name": "Hannah Kullik and Martin Urban"
+  },
+  "homepage": "https://github.com/open-protein-platform/pymol-plus",
+  "repository": "https://github.com/open-protein-platform/pymol-plus",
+  "license": "BSD-3-Clause",
+  "keywords": ["pymol", "molecular-visualization", "structural-biology", "mcp"]
+}

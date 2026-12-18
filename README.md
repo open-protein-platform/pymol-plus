@@ -25,6 +25,7 @@ If you are searching for PyMOL as ready-to-use application, see
 * [About PyMOL](#About-PyMOL)
 * [Contents of this repository](#Contents-of-this-repository)
 * [Install](#Install)
+* [Claude and MCP](#Claude-and-MCP)
 * [Plugin API: dock panels](#Plugin-API-dock-panels)
 * [Build wheel file](#Build-wheel-file)
     * [Prerequisites](#Prerequisites)
@@ -63,6 +64,19 @@ To install PyMOL run:
 ```shell
 pip install pymol-open-source-whl
 ```
+
+## Claude and MCP
+The `mcp` extra adds `pymol-mcp`, an MCP server through which Claude works in PyMOL: in an
+open PyMOL+ whose live mode is on, else in a headless PyMOL of its own.
+```shell
+pip install "pymol-open-source-whl[mcp]"
+claude plugin marketplace add open-protein-platform/pymol-plus
+claude plugin install pymol-plus@pymol-plus
+```
+The Claude Code plugin starts `pymol-mcp` and brings skills for PyMOL's commands, scripting and
+recipes. Without the plugin, `claude mcp add pymol-plus -- pymol-mcp` registers the server alone.
+Live mode, Claude Desktop and safety are explained on the
+[website](https://kullik01.github.io/pymol-open-source-setup/claude/).
 
 ## Plugin API: dock panels
 The package `pymol3` holds this repository's additions to PyMOL's API. It only adds: nothing
