@@ -578,3 +578,81 @@ def test_export_session_selects_psw_format_for_show_files(
 
   monkeypatch.undo()
   tmp_lib.close()
+
+
+def test_import_corrupt_pse_rolls_back_chat_and_session_file(
+    tmp_path: pathlib.Path, pymol_cmd
+):
+  """Corrupt .pse import cleans up copied file and manifest entry on error.
+
+  Args:
+    tmp_path: Pytest temporary directory.
+    pymol_cmd: Headless PyMOL ``Cmd`` instance.
+  """
+  tmp_root = tmp_path / "PyMOL Projects"
+  tmp_lib = _make_library(tmp_root, pymol_cmd, "win-1")
+  tmp_proj = tmp_lib.create_project("Kinase")
+  tmp_chat = tmp_lib.create_chat(tmp_proj.project_id, "Valid")
+  tmp_corrupt = tmp_path / "broken.pse"
+  tmp_corrupt.write_bytes(b"not-a-valid-pymol-session")
+
+  with pytest.raises(core.ProjectLibraryError):
+    tmp_lib.import_pse_as_chat(tmp_corrupt, project_id=tmp_proj.project_id)
+
+  tmp_reloaded = tmp_lib._find_project(tmp_proj.project_id)
+  assert [tmp_item.chat_id for tmp_item in tmp_reloaded.chats] == [
+      tmp_chat.chat_id
+  ]
+  assert not (
+      tmp_lib.project_dir(tmp_reloaded)
+      / manifest.SESSIONS_DIR_NAME
+      / "broken.pse"
+  ).exists()
+  assert tmp_lib.current_chat.chat_id == tmp_chat.chat_id
+  tmp_lib.close()
+
+
+def test_fork_chat_blocks_locked_chat_and_keeps_same_project_save_timestamp(
+    tmp_path: pathlib.Path, pymol_cmd
+):
+  """fork_chat enforces chat locks and reloads manifest after saving active.
+
+  Args:
+    tmp_path: Pytest temporary directory.
+    pymol_cmd: Headless PyMOL ``Cmd`` instance.
+  """
+  tmp_tick = [1000.0]
+  tmp_root = tmp_path / "PyMOL Projects"
+  tmp_win_one = _make_library(
+      tmp_root, pymol_cmd, "win-1", clock=lambda: tmp_tick[0]
+  )
+  tmp_win_two = _make_library(
+      tmp_root, pymol_cmd, "win-2", clock=lambda: tmp_tick[0]
+  )
+  tmp_proj = tmp_win_one.create_project("Kinase")
+  tmp_other = tmp_win_one.create_chat(tmp_proj.project_id, "Other")
+  tmp_active = tmp_win_one.create_chat(tmp_proj.project_id, "Active")
+
+  locks.acquire_lock(
+      tmp_win_two.project_dir(tmp_proj),
+      tmp_other.chat_id,
+      "win-2",
+      now=tmp_tick[0],
+  )
+  with pytest.raises(locks.ChatLockError):
+    tmp_win_one.fork_chat(tmp_proj.project_id, tmp_other.chat_id)
+  locks.release_lock(
+      tmp_win_two.project_dir(tmp_proj), tmp_other.chat_id, "win-2"
+  )
+
+  tmp_tick[0] += 5.0
+  tmp_fork = tmp_win_one.fork_chat(tmp_proj.project_id, tmp_other.chat_id)
+  tmp_reloaded = tmp_win_one._find_project(tmp_proj.project_id)
+  tmp_saved_active = next(
+      tmp_item
+      for tmp_item in tmp_reloaded.chats
+      if tmp_item.chat_id == tmp_active.chat_id
+  )
+  assert tmp_fork.forked_from == tmp_other.chat_id
+  assert tmp_saved_active.modified >= tmp_active.modified
+  tmp_win_one.close()

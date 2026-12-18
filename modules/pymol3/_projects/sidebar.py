@@ -683,6 +683,7 @@ class ProjectsSidebarWidget(QtWidgets.QWidget):
     else:
       tmp_menu = self.build_chat_context_menu(tmp_project_id, str(tmp_chat_id))
     tmp_menu.exec(self.tree_widget.viewport().mapToGlobal(position))
+    tmp_menu.deleteLater()
 
   def _prompt_new_project(self) -> None:
     """Prompts for a project name and creates the project."""
@@ -961,6 +962,10 @@ class ProjectsController:
       visible: New dock widget visibility state.
     """
     if self._handling_visibility or not self._initialized:
+      return
+    if not visible and (
+        self._window.isMinimized() or not self._window.isVisible()
+    ):
       return
     self._seam.store_sidebar_visible(visible)
 
@@ -1399,7 +1404,8 @@ class ProjectsController:
     tmp_kind = assets.classify_import_path(fname)
     if tmp_kind in ("url", "script"):
       tmp_result = tmp_file_dialogs.load_dialog(self._window, fname, **kwargs)
-      self._library.mark_dirty()
+      if tmp_result:
+        self._library.mark_dirty()
       return bool(tmp_result)
 
     tmp_source = pathlib.Path(fname)
@@ -1422,8 +1428,9 @@ class ProjectsController:
         tmp_result = tmp_file_dialogs.load_dialog(
             self._window, fname, **tmp_merge_args
         )
-        self._library.observe_tick()
-        self._library.mark_dirty()
+        if tmp_result:
+          self._library.observe_tick()
+          self._library.mark_dirty()
         return bool(tmp_result)
       try:
         self._library.import_pse_as_chat(tmp_source)
@@ -1443,11 +1450,15 @@ class ProjectsController:
           return False
         tmp_should_copy = tmp_should_copy and tmp_decision == "copy"
       if tmp_should_copy and self._library.current_assets_dir is not None:
-        tmp_load_path = str(
-            assets.copy_asset_into_project(
-                tmp_source, self._library.current_assets_dir
-            )
-        )
+        try:
+          tmp_load_path = str(
+              assets.copy_asset_into_project(
+                  tmp_source, self._library.current_assets_dir
+              )
+          )
+        except OSError as exception:
+          self._report_error(str(exception))
+          return False
 
     tmp_result = tmp_file_dialogs.load_dialog(
         self._window, tmp_load_path, **kwargs
@@ -1652,19 +1663,36 @@ class ProjectsController:
     tmp_target = pathlib.Path(tmp_target)
     if tmp_target == self._library.root:
       return True
+    tmp_previous_root = self._library.root
     try:
       self._library.close()
     except (core.ProjectLibraryError, OSError) as exception:
       self._report_error(str(exception))
       return False
-    self._seam.store_library_dir(tmp_target)
     tmp_cmd = getattr(self._window, "cmd", pymol.cmd)
-    self._library = core.ProjectLibrary(
+    tmp_new_library = core.ProjectLibrary(
         root=tmp_target,
         cmd_module=tmp_cmd,
         seam=self._seam,
     )
-    self._library.open_startup_chat(has_launch_files=False)
+    try:
+      tmp_new_library.open_startup_chat(has_launch_files=False)
+    except _LIBRARY_ACTION_ERRORS as exception:
+      tmp_restored = core.ProjectLibrary(
+          root=tmp_previous_root,
+          cmd_module=tmp_cmd,
+          seam=self._seam,
+      )
+      try:
+        tmp_restored.open_startup_chat(has_launch_files=False)
+        self._library = tmp_restored
+        self._sync_ui_and_title()
+      except _LIBRARY_ACTION_ERRORS:
+        pass
+      self._report_error(str(exception))
+      return False
+    self._seam.store_library_dir(tmp_target)
+    self._library = tmp_new_library
     self._sync_ui_and_title()
     return True
 
@@ -1714,8 +1742,8 @@ class ProjectsController:
           or not self._has_live_gl_widget()
       ):
         self.initialize_library()
-      else:
-        return
+        self._pending_setting_updates.clear()
+      return
     if self._library is None:
       return
 

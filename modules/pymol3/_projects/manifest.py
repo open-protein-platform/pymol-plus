@@ -57,6 +57,25 @@ def _mtime_iso(path: pathlib.Path) -> str:
   ).isoformat()
 
 
+def _is_safe_manifest_token(value: str) -> bool:
+  """Tells whether ``value`` is a safe single filename component.
+
+  Args:
+    value: Candidate filename or lock identifier from ``project.json``.
+
+  Returns:
+    True when ``value`` cannot escape its parent folder.
+  """
+  if not value or value in (".", ".."):
+    return False
+  if any(tmp_sep in value for tmp_sep in ("/", "\\", ":", "\x00")):
+    return False
+  return (
+      pathlib.PurePosixPath(value).name == value
+      and pathlib.PureWindowsPath(value).name == value
+  )
+
+
 @dataclasses.dataclass(frozen=True)
 class ChatRecord:
   """Metadata for one session ("chat") inside a project manifest.
@@ -112,8 +131,10 @@ class ChatRecord:
       tmp_created = str(payload.get("created") or utc_now_iso())
       tmp_modified = str(payload.get("modified") or tmp_created)
       tmp_forked = payload.get("forked_from")
-      if not tmp_chat_id or not tmp_title or not tmp_file:
-        raise ValueError("empty chat manifest fields")
+      if not _is_safe_manifest_token(tmp_chat_id) or not tmp_title:
+        raise ValueError("invalid chat manifest fields")
+      if not _is_safe_manifest_token(tmp_file):
+        raise ValueError("unsafe chat session filename")
       return cls(
           chat_id=tmp_chat_id,
           title=tmp_title,

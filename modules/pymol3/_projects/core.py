@@ -942,11 +942,15 @@ class ProjectLibrary:
     tmp_project = self._find_project(project_id)
     tmp_source_chat = self._find_chat(tmp_project, chat_id)
     tmp_was_active = self.is_active_chat(project_id, chat_id)
+    if not tmp_was_active:
+      self._ensure_chat_unlocked(
+          self.project_dir(tmp_project), chat_id, "fork"
+      )
     if self._current_chat is not None:
       self.save_current_chat()
-    if tmp_was_active:
-      tmp_project = self._find_project(project_id)
-      tmp_source_chat = self._find_chat(tmp_project, chat_id)
+      if self._is_active_project(project_id):
+        tmp_project = self._find_project(project_id)
+        tmp_source_chat = self._find_chat(tmp_project, chat_id)
 
     tmp_fork_record = self._append_chat(
         tmp_project,
@@ -1368,9 +1372,16 @@ class ProjectLibrary:
         copy_from=pse_path,
         require_source=True,
     )
-    return self.open_chat(
-        tmp_project.project_id, tmp_chat.chat_id, save_current=False
-    )
+    try:
+      return self.open_chat(
+          tmp_project.project_id, tmp_chat.chat_id, save_current=False
+      )
+    except Exception:
+      self.chat_session_path(tmp_project, tmp_chat).unlink(missing_ok=True)
+      manifest.write_project_manifest(
+          self.project_dir(tmp_project), tmp_project
+      )
+      raise
 
   def open_startup_chat(
       self, has_launch_files: bool = False

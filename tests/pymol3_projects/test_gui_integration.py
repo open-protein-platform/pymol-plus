@@ -482,3 +482,114 @@ def test_launch_with_missing_pse_falls_back_gracefully(
   assert len(tmp_unsorted.chats) == 1
   assert tmp_unsorted.chats[0].title == "New chat"
   assert not tmp_controller.widget.notice_banner.isHidden()
+
+
+def test_startup_tick_ignores_startup_feedback_and_initial_load_settings(
+    gui_env, monkeypatch: pytest.MonkeyPatch
+):
+  """Deferred startup tick keeps clean startup chat clean across next tick.
+
+  Args:
+    gui_env: GUI integration test fixture.
+    monkeypatch: Pytest monkeypatch helper.
+  """
+  _, tmp_window, _, _, _ = gui_env
+  monkeypatch.setenv(app.ENVIRONMENT_VARIABLE, app.NEW)
+  tmp_window.pymolwidget = object()
+  app.register(projects.FEATURE)
+  app.start(tmp_window)
+  app.ready(tmp_window)
+  tmp_controller = getattr(tmp_window, projects._CONTROLLER_ATTRIBUTE)
+
+  projects.handle_setting_updates(tmp_window, [1])
+  projects._on_deferred_complete()
+  app.tick(tmp_window, [" Detected 8 CPU cores."])
+  assert tmp_controller.library is not None
+  assert not tmp_controller.library.is_dirty
+
+  projects.handle_setting_updates(tmp_window, [1])
+  app.tick(tmp_window, [])
+  assert not tmp_controller.library.is_dirty
+
+
+def test_handle_load_dialog_reports_asset_copy_oserror(
+    gui_env, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+):
+  """OSError while copying an imported asset reports an error and returns False.
+
+  Args:
+    gui_env: GUI integration test fixture.
+    monkeypatch: Pytest monkeypatch helper.
+    tmp_path: Pytest temporary directory.
+  """
+  _, tmp_window, _, _, _ = gui_env
+  monkeypatch.setenv(app.ENVIRONMENT_VARIABLE, app.NEW)
+  app.register(projects.FEATURE)
+  app.start(tmp_window)
+  app.ready(tmp_window)
+  tmp_controller = getattr(tmp_window, projects._CONTROLLER_ATTRIBUTE)
+  tmp_pdb = tmp_path / "disk_full.pdb"
+  tmp_pdb.write_text(_SAMPLE_PDB, encoding="utf-8")
+
+  def _fail_copy(source: pathlib.Path, assets_dir: pathlib.Path):
+    """Raises OSError to simulate a full disk during asset copy.
+
+    Args:
+      source: Unused source path.
+      assets_dir: Unused assets folder.
+
+    Raises:
+      OSError: Always.
+    """
+    del source, assets_dir
+    raise OSError("No space left on device")
+
+  monkeypatch.setattr(assets, "copy_asset_into_project", _fail_copy)
+  assert tmp_window.load_dialog(str(tmp_pdb)) is False
+  assert "No space left on device" in tmp_controller.widget.notice_label.text()
+
+
+def test_choose_library_location_rolls_back_on_open_failure(
+    gui_env, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+):
+  """Unwritable target library rolls back QSettings and restores prior root.
+
+  Args:
+    gui_env: GUI integration test fixture.
+    monkeypatch: Pytest monkeypatch helper.
+    tmp_path: Pytest temporary directory.
+  """
+  _, tmp_window, tmp_library_root, tmp_seam, _ = gui_env
+  monkeypatch.setenv(app.ENVIRONMENT_VARIABLE, app.NEW)
+  app.register(projects.FEATURE)
+  app.start(tmp_window)
+  app.ready(tmp_window)
+  tmp_controller = getattr(tmp_window, projects._CONTROLLER_ATTRIBUTE)
+  tmp_bad_dir = tmp_path / "blocked_library"
+  tmp_original_open = core.ProjectLibrary.open_startup_chat
+
+  def _fail_target_open(self, has_launch_files: bool = False):
+    """Fails when opening ``tmp_bad_dir`` while allowing rollback to succeed.
+
+    Args:
+      self: ``ProjectLibrary`` instance.
+      has_launch_files: Whether launch files were provided.
+
+    Returns:
+      Opened ``ChatRecord`` when not targeting ``tmp_bad_dir``.
+
+    Raises:
+      OSError: When targeting ``tmp_bad_dir``.
+    """
+    if self.root == tmp_bad_dir:
+      raise OSError("Permission denied")
+    return tmp_original_open(self, has_launch_files=has_launch_files)
+
+  monkeypatch.setattr(
+      core.ProjectLibrary, "open_startup_chat", _fail_target_open
+  )
+  assert tmp_controller.choose_library_location(tmp_bad_dir) is False
+  assert tmp_seam.stored_library_dir() == tmp_library_root
+  assert tmp_controller.library.root == tmp_library_root
+  assert tmp_controller.library.current_chat is not None
+  assert "Permission denied" in tmp_controller.widget.notice_label.text()

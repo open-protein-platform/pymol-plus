@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Tests for project ZIP export and safe ZIP import."""
 
+import json
 import pathlib
 import stat
 import zipfile
@@ -189,3 +190,35 @@ def test_import_ignores_macos_metadata_wrapper_entries(tmp_path: pathlib.Path):
   with pytest.raises(archive.ArchiveError):
     archive.import_project_zip(tmp_malicious, tmp_library, [])
   assert not (tmp_path / "escape.txt").exists()
+
+
+def test_import_rejects_traversal_inside_project_manifest(
+    tmp_path: pathlib.Path,
+):
+  """Unsafe chat file or id values in project.json are ignored cleanly.
+
+  Args:
+    tmp_path: Pytest temporary directory.
+  """
+  tmp_bad_payload = {
+      "version": 1,
+      "id": "proj-1",
+      "title": "Unsafe",
+      "chats": [
+          {"id": "c1", "title": "DotDot", "file": "../escape.pse"},
+          {"id": "c2", "title": "Absolute", "file": "/tmp/evil.pse"},
+          {"id": "../bad_lock", "title": "BadId", "file": "Safe.pse"},
+          {"id": "c3", "title": "Valid", "file": "Safe.pse"},
+      ],
+  }
+  tmp_zip_path = tmp_path / "UnsafeManifest.zip"
+  with zipfile.ZipFile(tmp_zip_path, "w") as tmp_zip:
+    tmp_zip.writestr("project.json", json.dumps(tmp_bad_payload))
+    tmp_zip.writestr("sessions/Safe.pse", b"safe-pse")
+
+  tmp_library = tmp_path / "library"
+  tmp_library.mkdir()
+  tmp_imported = archive.import_project_zip(tmp_zip_path, tmp_library, [])
+  assert [
+      (tmp_chat.chat_id, tmp_chat.file) for tmp_chat in tmp_imported.chats
+  ] == [("c3", "Safe.pse")]

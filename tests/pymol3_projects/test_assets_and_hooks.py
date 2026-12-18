@@ -82,6 +82,30 @@ def test_copy_asset_deduplicates_and_renames_on_conflict(
   assert tmp_copied_two.read_text(encoding="utf-8") == "data_4HHB_v2_edited"
 
 
+def test_copy_directory_asset_preserves_dtr_suffix_on_collision(
+    tmp_path: pathlib.Path,
+):
+  """Directory assets keep their .dtr extension before collision suffixes.
+
+  Args:
+    tmp_path: Pytest temporary directory.
+  """
+  tmp_assets_dir = tmp_path / "assets"
+  tmp_assets_dir.mkdir()
+  tmp_src_one = tmp_path / "src1" / "sim.dtr"
+  tmp_src_one.mkdir(parents=True)
+  (tmp_src_one / "metadata").write_text("run1", encoding="utf-8")
+  tmp_src_two = tmp_path / "src2" / "sim.dtr"
+  tmp_src_two.mkdir(parents=True)
+  (tmp_src_two / "metadata").write_text("run2", encoding="utf-8")
+
+  tmp_first = assets.copy_asset_into_project(tmp_src_one, tmp_assets_dir)
+  tmp_second = assets.copy_asset_into_project(tmp_src_two, tmp_assets_dir)
+  assert tmp_first == tmp_assets_dir / "sim.dtr"
+  assert tmp_second == tmp_assets_dir / "sim (2).dtr"
+  assert (tmp_second / "metadata").read_text(encoding="utf-8") == "run2"
+
+
 def test_is_large_file_checks_threshold(tmp_path: pathlib.Path):
   """Files exceeding threshold report True alongside their byte size.
 

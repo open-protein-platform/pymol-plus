@@ -131,7 +131,9 @@ def copy_asset_into_project(
 
   tmp_existing = [tmp_entry.name for tmp_entry in assets_dir.iterdir()]
   if source.is_dir():
-    tmp_dest_name = naming.unique_filename(source.name, "", tmp_existing)
+    tmp_dest_name = naming.unique_filename(
+        source.stem, source.suffix, tmp_existing
+    )
     tmp_destination = assets_dir / tmp_dest_name
     shutil.copytree(str(source), str(tmp_destination))
     return tmp_destination
