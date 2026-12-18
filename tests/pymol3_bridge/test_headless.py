@@ -84,13 +84,12 @@ def test_headless_child_serves_requests(child):
     assert _bridge_protocol.recv_frame(tmp_socket)["type"] == "welcome"
     _bridge_protocol.send_frame(
         tmp_socket,
-        {
-            "type": "request",
-            "id": 1,
-            "tool": "run_pymol",
-            "args": {"lines": "fragment ala\ncount_atoms all"},
-            "timeout": 30,
-        },
+        _bridge_protocol.request(
+            1,
+            "run_pymol",
+            {"lines": "fragment ala\ncount_atoms all"},
+            30,
+        ),
     )
     tmp_result = _bridge_protocol.recv_frame(tmp_socket)
   assert tmp_result["ok"], tmp_result

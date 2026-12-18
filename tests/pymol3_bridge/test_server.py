@@ -109,8 +109,7 @@ def _request(sock: socket.socket, tool: str, args: dict) -> dict:
     The result message.
   """
   _bridge_protocol.send_frame(
-      sock,
-      {"type": "request", "id": 1, "tool": tool, "args": args, "timeout": 30},
+      sock, _bridge_protocol.request(1, tool, args, 30)
   )
   return _bridge_protocol.recv_frame(sock)
 

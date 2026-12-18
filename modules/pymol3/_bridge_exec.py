@@ -30,6 +30,7 @@ from __future__ import annotations
 import base64
 import ctypes
 import dataclasses
+import functools
 import io
 import os
 import sys
@@ -395,16 +396,25 @@ def _raise_in_thread(thread: threading.Thread, error: type) -> None:
   )
 
 
+@functools.cache
+def _c_fflush() -> Callable[[object], object] | None:
+  """Looks up the C library's ``fflush``, once.
+
+  Returns:
+    The ``fflush`` function, or None when unavailable.
+  """
+  try:
+    tmp_library = ctypes.CDLL("ucrtbase" if sys.platform == "win32" else None)
+    return tmp_library.fflush
+  except (OSError, AttributeError):
+    return None
+
+
 def _flush_c_streams() -> None:
   """Writes out the C library's buffered output, PyMOL's included."""
-  try:
-    if sys.platform == "win32":
-      tmp_library = ctypes.CDLL("ucrtbase")
-    else:
-      tmp_library = ctypes.CDLL(None)
-    tmp_library.fflush(None)
-  except (OSError, AttributeError):
-    return
+  tmp_fflush = _c_fflush()
+  if tmp_fflush is not None:
+    tmp_fflush(None)
 
 
 class _FdCapture:

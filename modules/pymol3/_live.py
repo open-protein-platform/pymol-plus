@@ -10,6 +10,7 @@ unaffected; the feature runs in the new GUI only.
 from __future__ import annotations
 
 import importlib
+import sys
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
@@ -54,7 +55,10 @@ def tick(
     feedback: PyMOL's own feedback lines of this tick; the GUI shows them.
   """
   del feedback
-  tmp_manager = importlib.import_module(_MANAGER_MODULE).manager_for(window)
+  tmp_module = sys.modules.get(_MANAGER_MODULE)
+  if tmp_module is None:
+    return
+  tmp_manager = tmp_module.manager_for(window)
   if tmp_manager is not None:
     tmp_manager.flush_to_panel()
 

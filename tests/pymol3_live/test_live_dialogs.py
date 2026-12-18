@@ -117,12 +117,7 @@ def test_dialog_opens_without_focus_ring_and_enter_presses_default():
   conftest.run_events(50)
   assert not tmp_dialog.btn_copy.hasFocus()
   assert not tmp_dialog.btn_close.hasFocus()
-  tmp_event = qt.QtGui.QKeyEvent(
-      qt.QtCore.QEvent.Type.KeyPress,
-      qt.QtCore.Qt.Key.Key_Return,
-      qt.QtCore.Qt.KeyboardModifier.NoModifier,
-  )
-  qt.QtWidgets.QApplication.sendEvent(tmp_dialog, tmp_event)
+  conftest.press_key(tmp_dialog, qt.QtCore.Qt.Key.Key_Return)
   assert tmp_results == [int(qt.QtWidgets.QDialog.DialogCode.Accepted)]
   tmp_dialog.deleteLater()
 
@@ -147,12 +142,7 @@ def test_enter_on_focused_copy_button_copies():
   tmp_dialog.activateWindow()
   conftest.run_events(50)
   tmp_dialog.btn_copy.setFocus(qt.QtCore.Qt.FocusReason.TabFocusReason)
-  tmp_event = qt.QtGui.QKeyEvent(
-      qt.QtCore.QEvent.Type.KeyPress,
-      qt.QtCore.Qt.Key.Key_Return,
-      qt.QtCore.Qt.KeyboardModifier.NoModifier,
-  )
-  qt.QtWidgets.QApplication.sendEvent(tmp_dialog.btn_copy, tmp_event)
+  conftest.press_key(tmp_dialog.btn_copy, qt.QtCore.Qt.Key.Key_Return)
   assert tmp_requests == [True]
   assert tmp_dialog.isVisible()
   tmp_dialog.close()

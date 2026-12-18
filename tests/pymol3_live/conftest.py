@@ -54,6 +54,22 @@ def run_events(milliseconds: int) -> None:
   tmp_loop.exec()
 
 
+def press_key(widget, key) -> None:
+  """Sends one key press event to ``widget``.
+
+  Args:
+    widget: Target Qt widget.
+    key: Qt key enum value.
+  """
+  tmp_qt = qt_binding.import_qt()
+  tmp_event = tmp_qt.QtGui.QKeyEvent(
+      tmp_qt.QtCore.QEvent.Type.KeyPress,
+      key,
+      tmp_qt.QtCore.Qt.KeyboardModifier.NoModifier,
+  )
+  tmp_qt.QtWidgets.QApplication.sendEvent(widget, tmp_event)
+
+
 def open_dialog(kind):
   """Finds an open live mode dialog of one kind.
 

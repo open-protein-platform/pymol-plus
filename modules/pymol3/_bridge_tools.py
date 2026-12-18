@@ -240,18 +240,19 @@ def list_objects(cmd: object, args: Mapping[str, object]) -> tuple:
     The lists by kind, and no image.
   """
   _arguments(args, {})
-  tmp_objects = list(cmd.get_names("objects"))
   tmp_groups = list(cmd.get_names_of_type("object:group"))
+  tmp_group_names = set(tmp_groups)
+  tmp_objects = [
+      tmp_name
+      for tmp_name in cmd.get_names("objects")
+      if tmp_name not in tmp_group_names
+  ]
   return {
-      "objects": [
-          tmp_name for tmp_name in tmp_objects if tmp_name not in tmp_groups
-      ],
+      "objects": tmp_objects,
       "selections": list(cmd.get_names("selections")),
       "groups": tmp_groups,
       "states": {
-          tmp_name: cmd.count_states(tmp_name)
-          for tmp_name in tmp_objects
-          if tmp_name not in tmp_groups
+          tmp_name: cmd.count_states(tmp_name) for tmp_name in tmp_objects
       },
   }, None
 
@@ -352,6 +353,8 @@ def measure(cmd: object, args: Mapping[str, object]) -> tuple:
   tmp_pairs = cmd.find_pairs(
       tmp_selections[0], tmp_selections[1], cutoff=tmp_cutoff, mode=0
   )
+  if not tmp_pairs:
+    return [], None
   tmp_atoms = _atom_labels(
       cmd, f"({tmp_selections[0]}) or ({tmp_selections[1]})"
   )

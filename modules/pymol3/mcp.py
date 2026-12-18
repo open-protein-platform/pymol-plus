@@ -516,7 +516,8 @@ def main(argv: Sequence[str] | None = None) -> int:
   try:
     tmp_server.run()
   finally:
-    _session().close()
+    if _session_holder:
+      _session_holder[0].close()
   return 0
 
 
