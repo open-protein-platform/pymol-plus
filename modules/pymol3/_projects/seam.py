@@ -213,17 +213,27 @@ class PlatformSeam:
     """
     return plugin_paths.user_data_dir() / "plugin_downloads"
 
+  def _try_settings(self) -> object | None:
+    """Opens ``QSettings`` when Qt usage is enabled and available.
+
+    Returns:
+      ``QSettings`` instance, or None when disabled or unavailable.
+    """
+    if self.use_qt is False:
+      return None
+    try:
+      return self._settings_opener()
+    except ImportError:
+      return None
+
   def stored_library_dir(self) -> pathlib.Path | None:
     """Reads the configured library folder from ``QSettings``, if any.
 
     Returns:
       Stored library path, or None when unset or Qt is unavailable.
     """
-    if self.use_qt is False:
-      return None
-    try:
-      tmp_settings = self._settings_opener()
-    except ImportError:
+    tmp_settings = self._try_settings()
+    if tmp_settings is None:
       return None
     tmp_value = tmp_settings.value(LIBRARY_LOCATION_KEY)
     if not tmp_value:
@@ -239,11 +249,8 @@ class PlatformSeam:
     Args:
       path: Library root folder to remember.
     """
-    if self.use_qt is False:
-      return
-    try:
-      tmp_settings = self._settings_opener()
-    except ImportError:
+    tmp_settings = self._try_settings()
+    if tmp_settings is None:
       return
     tmp_settings.setValue(LIBRARY_LOCATION_KEY, str(path))
     tmp_settings.sync()
@@ -254,11 +261,8 @@ class PlatformSeam:
     Returns:
       Stored boolean preference, defaulting to True.
     """
-    if self.use_qt is False:
-      return True
-    try:
-      tmp_settings = self._settings_opener()
-    except ImportError:
+    tmp_settings = self._try_settings()
+    if tmp_settings is None:
       return True
     tmp_value = tmp_settings.value(SIDEBAR_VISIBLE_KEY, True)
     if isinstance(tmp_value, bool):
@@ -271,11 +275,8 @@ class PlatformSeam:
     Args:
       visible: New sidebar visibility flag.
     """
-    if self.use_qt is False:
-      return
-    try:
-      tmp_settings = self._settings_opener()
-    except ImportError:
+    tmp_settings = self._try_settings()
+    if tmp_settings is None:
       return
     tmp_settings.setValue(SIDEBAR_VISIBLE_KEY, bool(visible))
     tmp_settings.sync()

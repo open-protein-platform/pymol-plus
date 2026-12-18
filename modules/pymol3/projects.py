@@ -72,6 +72,22 @@ def _controller(window: pymol.Qt.QtWidgets.QMainWindow | None):
   return _ACTIVE_CONTROLLER
 
 
+def _new_gui_controller(
+    window: pymol.Qt.QtWidgets.QMainWindow | None = None,
+):
+  """Returns the active ``ProjectsController`` only in the new GUI style.
+
+  Args:
+    window: PyMOL's main window, or None to look up the active controller.
+
+  Returns:
+    Active ``ProjectsController``, or None in classic mode or when absent.
+  """
+  if app.style() != app.NEW:
+    return None
+  return _controller(window)
+
+
 def start(window: pymol.Qt.QtWidgets.QMainWindow) -> None:
   """Creates and docks the Projects sidebar before the window is shown.
 
@@ -134,9 +150,7 @@ def handle_load_dialog(
     True/False when handled by the project library, or None to fall back to
     PyMOL's upstream ``file_dialogs.load_dialog``.
   """
-  if app.style() != app.NEW:
-    return None
-  tmp_controller = _controller(window)
+  tmp_controller = _new_gui_controller(window)
   if tmp_controller is None:
     return None
   return tmp_controller.handle_load_dialog(fname, **kwargs)
@@ -151,9 +165,7 @@ def handle_session_save(window: pymol.Qt.QtWidgets.QMainWindow) -> bool:
   Returns:
     True when handled by the project library, False to fall back to classic.
   """
-  if app.style() != app.NEW:
-    return False
-  tmp_controller = _controller(window)
+  tmp_controller = _new_gui_controller(window)
   if tmp_controller is None:
     return False
   tmp_controller.handle_session_save()
@@ -173,9 +185,7 @@ def handle_session_save_as(
   Returns:
     True when handled by the project library, False to fall back to classic.
   """
-  if app.style() != app.NEW:
-    return False
-  tmp_controller = _controller(window)
+  tmp_controller = _new_gui_controller(window)
   if tmp_controller is None:
     return False
   tmp_controller.handle_session_save_as(fname)
@@ -191,9 +201,7 @@ def handle_window_close(window: pymol.Qt.QtWidgets.QMainWindow) -> bool:
   Returns:
     True when closing may proceed, False if saving failed and close must abort.
   """
-  if app.style() != app.NEW:
-    return True
-  tmp_controller = _controller(window)
+  tmp_controller = _new_gui_controller(window)
   if tmp_controller is None:
     return True
   return tmp_controller.handle_window_close()
@@ -201,9 +209,7 @@ def handle_window_close(window: pymol.Qt.QtWidgets.QMainWindow) -> bool:
 
 def handle_quit_command() -> None:
   """Performs a best-effort save and unlock on ``quit`` command shutdown."""
-  if app.style() != app.NEW:
-    return
-  tmp_controller = _ACTIVE_CONTROLLER
+  tmp_controller = _new_gui_controller()
   if tmp_controller is not None:
     tmp_controller.handle_quit_command()
 
@@ -218,9 +224,7 @@ def handle_setting_updates(
     window: PyMOL's main window.
     setting_indices: Changed PyMOL setting indices from ``get_setting_updates``.
   """
-  if app.style() != app.NEW:
-    return
-  tmp_controller = _controller(window)
+  tmp_controller = _new_gui_controller(window)
   if tmp_controller is not None:
     tmp_controller.record_setting_updates(setting_indices)
 
@@ -238,9 +242,8 @@ def format_window_title(
   Returns:
     Formatted title string in the new GUI, or None to use classic formatting.
   """
-  if app.style() != app.NEW:
-    return None
-  tmp_controller = _controller(window)
+  del session_file
+  tmp_controller = _new_gui_controller(window)
   if tmp_controller is None:
     return None
   return tmp_controller.window_title()

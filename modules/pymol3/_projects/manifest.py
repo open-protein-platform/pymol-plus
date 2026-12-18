@@ -10,6 +10,7 @@ import os
 import pathlib
 import tempfile
 import uuid
+from collections.abc import Mapping
 
 from pymol3._projects import naming
 
@@ -164,15 +165,18 @@ class ProjectRecord:
     }
 
 
-def _atomic_write_json(
+def atomic_write_json(
     target_path: pathlib.Path,
-    payload: dict[str, object],
+    payload: Mapping[str, object],
+    *,
+    indent: int | None = 2,
 ) -> None:
   """Writes JSON atomically to ``target_path`` via a sibling temp file.
 
   Args:
     target_path: Destination JSON file path.
     payload: JSON-serializable mapping.
+    indent: Indentation width, or None for compact single-line JSON.
   """
   target_path.parent.mkdir(parents=True, exist_ok=True)
   tmp_descriptor, tmp_temp_name = tempfile.mkstemp(
@@ -183,8 +187,9 @@ def _atomic_write_json(
   tmp_temp_path = pathlib.Path(tmp_temp_name)
   try:
     with os.fdopen(tmp_descriptor, "w", encoding="utf-8") as tmp_handle:
-      json.dump(payload, tmp_handle, indent=2)
-      tmp_handle.write("\n")
+      json.dump(payload, tmp_handle, indent=indent)
+      if indent is not None:
+        tmp_handle.write("\n")
     os.replace(str(tmp_temp_path), str(target_path))
   except Exception:
     tmp_temp_path.unlink(missing_ok=True)
@@ -333,7 +338,7 @@ def write_project_manifest(
       folder=project_dir.name,
       chats=_sort_chats(list(record.chats)),
   )
-  _atomic_write_json(project_dir / MANIFEST_FILENAME, tmp_normalized.to_dict())
+  atomic_write_json(project_dir / MANIFEST_FILENAME, tmp_normalized.to_dict())
   return tmp_normalized
 
 
@@ -377,7 +382,7 @@ def write_library_state(
     last_project_id: Last opened project id, or None.
     last_chat_id: Last opened chat id, or None.
   """
-  _atomic_write_json(
+  atomic_write_json(
       library_root / LIBRARY_STATE_FILENAME,
       {
           "last_project_id": last_project_id,

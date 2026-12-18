@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import collections
 import importlib
 import importlib.util
 import pathlib
@@ -13,12 +12,12 @@ import types
 import pytest
 
 import pymol
-import pymol.gui
 from pymol3 import app
 from pymol3 import projects
 from pymol3._projects import assets
 from pymol3._projects import core
 from pymol3._projects import seam
+from tests.pymol3_projects import conftest as projects_conftest
 from tests.pymol3_ui import qt_binding
 
 qt = qt_binding.import_qt()
@@ -34,9 +33,6 @@ _EDITED_ROOT = (
     pathlib.Path(__file__).resolve().parents[2] / "distribution" / "edited"
 )
 """Root directory holding edited PyMOL overlay files."""
-
-_APPLICATION: list[object] = []
-"""QApplication kept alive for the session."""
 
 
 def _load_edited(module_name: str, relative_path: str):
@@ -79,90 +75,54 @@ def gui_env(
   Yields:
     Tuple ``(gui_module, window, library_root, platform_seam, cmd)``.
   """
-  if qt.QtWidgets.QApplication.instance() is None:
-    _APPLICATION.append(qt.QtWidgets.QApplication(["pymol3-gui-tests"]))
-  tmp_ini = str(tmp_path / "settings.ini")
-  tmp_xdg_data = tmp_path / "xdg_data"
-  tmp_xdg_data.mkdir()
-  monkeypatch.setenv("XDG_DATA_HOME", str(tmp_xdg_data))
-  tmp_library_root = tmp_path / "PyMOL Projects"
-  monkeypatch.setattr(app, "_state", app._State())
-  monkeypatch.setattr(app, "FEATURE_MODULES", ("pymol3.projects",))
-  monkeypatch.setattr(
-      app,
-      "_open_settings",
-      lambda: qt.QtCore.QSettings(
-          tmp_ini, qt.QtCore.QSettings.Format.IniFormat
-      ),
-  )
-  monkeypatch.setattr(
-      seam,
-      "_open_qsettings",
-      lambda: qt.QtCore.QSettings(
-          tmp_ini, qt.QtCore.QSettings.Format.IniFormat
-      ),
-  )
-  tmp_seam = seam.PlatformSeam(
-      use_qt=True,
-      settings_opener=lambda: qt.QtCore.QSettings(
-          tmp_ini, qt.QtCore.QSettings.Format.IniFormat
-      ),
-  )
-  tmp_seam.store_library_dir(tmp_library_root)
-  tmp_trash_seam = seam.PlatformSeam(use_qt=False)
-  monkeypatch.setattr(tmp_seam, "move_to_trash", tmp_trash_seam.move_to_trash)
-  monkeypatch.setattr(
-      seam, "default_platform_seam", lambda use_qt=None: tmp_seam
-  )
-  monkeypatch.setattr(pymol.invocation.options, "deferred", [])
-  monkeypatch.setattr(pymol.invocation.options, "pymolrc", None)
+  with projects_conftest.qt_project_window_env(
+      monkeypatch,
+      tmp_path,
+      pymol_cmd,
+      feature_modules=("pymol3.projects",),
+      new_gui=False,
+  ) as (tmp_qt, tmp_window, tmp_library_root, tmp_seam):
+    del tmp_qt
+    monkeypatch.setattr(
+        seam, "default_platform_seam", lambda use_qt=None: tmp_seam
+    )
+    monkeypatch.setattr(pymol.invocation.options, "deferred", [])
+    monkeypatch.setattr(pymol.invocation.options, "pymolrc", None)
 
-  tmp_gui_mod = _load_edited(
-      "pmg_qt._test_projects_qt_gui", "pmg_qt/pymol_qt_gui.py"
-  )
+    tmp_gui_mod = _load_edited(
+        "pmg_qt._test_projects_qt_gui", "pmg_qt/pymol_qt_gui.py"
+    )
 
-  tmp_window = qt.QtWidgets.QMainWindow()
-  tmp_window.setCentralWidget(qt.QtWidgets.QWidget())
-  tmp_menubar = tmp_window.menuBar()
-  tmp_window.menudict = {
-      "": tmp_menubar,
-      "File": tmp_menubar.addMenu("File"),
-      "Display": tmp_menubar.addMenu("Display"),
-  }
-  tmp_window.cmd = pymol_cmd
-  tmp_window.initialdir = str(tmp_path)
-  tmp_window.recent_filenames = []
-  tmp_window.recent_filenames_add = (
-      lambda path: tmp_window.recent_filenames.append(path)
-  )
-  tmp_window.setting_callbacks = collections.defaultdict(list)
-  tmp_window.load_dialog = types.MethodType(
-      tmp_gui_mod.PyMOLQtGUI.load_dialog, tmp_window
-  )
-  tmp_window.session_save = types.MethodType(
-      tmp_gui_mod.PyMOLQtGUI.session_save, tmp_window
-  )
-  tmp_window.session_save_as = types.MethodType(
-      tmp_gui_mod.PyMOLQtGUI.session_save_as, tmp_window
-  )
-  tmp_window.closeEvent = types.MethodType(
-      tmp_gui_mod.PyMOLQtGUI.closeEvent, tmp_window
-  )
-  tmp_window.confirm_quit = types.MethodType(
-      tmp_gui_mod.PyMOLQtGUI.confirm_quit, tmp_window
-  )
-  tmp_window.show()
-  monkeypatch.setattr(pymol.gui, "get_qtwindow", lambda: tmp_window)
+    tmp_window.recent_filenames = []
+    tmp_window.recent_filenames_add = (
+        lambda path: tmp_window.recent_filenames.append(path)
+    )
+    tmp_window.load_dialog = types.MethodType(
+        tmp_gui_mod.PyMOLQtGUI.load_dialog, tmp_window
+    )
+    tmp_window.session_save = types.MethodType(
+        tmp_gui_mod.PyMOLQtGUI.session_save, tmp_window
+    )
+    tmp_window.session_save_as = types.MethodType(
+        tmp_gui_mod.PyMOLQtGUI.session_save_as, tmp_window
+    )
+    tmp_window.closeEvent = types.MethodType(
+        tmp_gui_mod.PyMOLQtGUI.closeEvent, tmp_window
+    )
+    tmp_window.confirm_quit = types.MethodType(
+        tmp_gui_mod.PyMOLQtGUI.confirm_quit, tmp_window
+    )
+    tmp_window.show()
 
-  yield tmp_gui_mod, tmp_window, tmp_library_root, tmp_seam, pymol_cmd
+    yield tmp_gui_mod, tmp_window, tmp_library_root, tmp_seam, pymol_cmd
 
-  tmp_controller = getattr(tmp_window, projects._CONTROLLER_ATTRIBUTE, None)
-  if tmp_controller is not None:
-    tmp_controller.shutdown_best_effort()
-  projects._ACTIVE_CONTROLLER = None
-  monkeypatch.setattr(pymol_cmd, "quit", lambda code=0: None)
-  tmp_window.close()
-  tmp_window.deleteLater()
+    tmp_controller = getattr(tmp_window, projects._CONTROLLER_ATTRIBUTE, None)
+    if tmp_controller is not None:
+      tmp_controller.shutdown_best_effort()
+    projects._ACTIVE_CONTROLLER = None
+    monkeypatch.setattr(pymol_cmd, "quit", lambda code=0: None)
+    tmp_window.close()
+    tmp_window.deleteLater()
 
 
 _SAMPLE_PDB = (

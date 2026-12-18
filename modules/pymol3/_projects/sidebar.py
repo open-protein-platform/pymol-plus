@@ -49,6 +49,13 @@ IS_LOCKED_ROLE = int(QtCore.Qt.ItemDataRole.UserRole) + 3
 LOCK_REFRESH_INTERVAL_SECONDS = 5.0
 """Minimum interval in seconds between sidebar lock-status refreshes."""
 
+_LIBRARY_ACTION_ERRORS = (
+    core.ProjectLibraryError,
+    locks.ChatLockError,
+    OSError,
+)
+"""Exceptions handled uniformly by ``ProjectsController`` user actions."""
+
 _LIBRARY_ACTION_NAME = "pymol3_projects_library_location"
 """Qt objectName for the File -> Library location... menu action."""
 
@@ -126,11 +133,7 @@ class PseOpenModeDialog(QtWidgets.QDialog):
     tmp_layout.addLayout(tmp_button_row)
 
     tmp_palette = _theme.palette_for(_theme.detect_color_scheme())
-    self.setStyleSheet(
-        _theme._build_dialog_base_stylesheet(
-            "#pymol3_projects_pse_dialog", tmp_palette
-        )
-    )
+    self.setStyleSheet(_theme.build_projects_dialog_stylesheet(tmp_palette))
 
   def _choose(self, choice: str) -> None:
     """Records ``choice`` and closes the dialog.
@@ -383,15 +386,13 @@ class ProjectsSidebarWidget(QtWidgets.QWidget):
       tmp_muted_brush = QtGui.QBrush(
           _theme.parse_color(self._palette.text_muted)
       )
-      tmp_project_font = QtGui.QFont(self.tree_widget.font())
-      tmp_project_font.setWeight(QtGui.QFont.Weight.DemiBold)
-      tmp_active_font = QtGui.QFont(self.tree_widget.font())
-      tmp_active_font.setWeight(QtGui.QFont.Weight.DemiBold)
+      tmp_bold_font = QtGui.QFont(self.tree_widget.font())
+      tmp_bold_font.setWeight(QtGui.QFont.Weight.DemiBold)
 
       for tmp_project in projects_list:
         tmp_proj_item = QtWidgets.QTreeWidgetItem([tmp_project.title])
         tmp_proj_item.setIcon(0, tmp_folder_icon)
-        tmp_proj_item.setFont(0, tmp_project_font)
+        tmp_proj_item.setFont(0, tmp_bold_font)
         tmp_proj_item.setData(0, PROJECT_ID_ROLE, tmp_project.project_id)
         tmp_proj_item.setData(0, CHAT_ID_ROLE, None)
         tmp_proj_item.setData(0, IS_LOCKED_ROLE, False)
@@ -422,7 +423,7 @@ class ProjectsSidebarWidget(QtWidgets.QWidget):
               tmp_project.project_id == active_project_id
               and tmp_chat.chat_id == active_chat_id
           ):
-            tmp_chat_item.setFont(0, tmp_active_font)
+            tmp_chat_item.setFont(0, tmp_bold_font)
             tmp_chat_item.setForeground(0, tmp_active_brush)
             tmp_chat_item.setSelected(True)
           tmp_proj_item.addChild(tmp_chat_item)
@@ -515,6 +516,41 @@ class ProjectsSidebarWidget(QtWidgets.QWidget):
         )
     )
 
+  def _add_menu_action(
+      self,
+      menu: QtWidgets.QMenu,
+      label: str,
+      icon_drawer: Callable[..., None],
+      callback: Callable[[], object],
+      *,
+      color: str | None = None,
+      enabled: bool = True,
+  ) -> QtWidgets.QAction:
+    """Appends a themed action to ``menu`` and connects its trigger.
+
+    Args:
+      menu: Target ``QMenu``.
+      label: Action text shown in the menu.
+      icon_drawer: Vector icon draw function from ``_icons``.
+      callback: Callback invoked when the action triggers.
+      color: Hex color for the icon; defaults to ``self._palette.text_primary``.
+      enabled: Whether the action is enabled.
+
+    Returns:
+      Created ``QAction``.
+    """
+    tmp_action = menu.addAction(label)
+    tmp_action.setIcon(
+        _icons.make_icon(
+            icon_drawer,
+            14,
+            self._palette.text_primary if color is None else color,
+        )
+    )
+    tmp_action.setEnabled(enabled)
+    tmp_action.triggered.connect(callback)
+    return tmp_action
+
   def build_project_context_menu(self, project_id: str) -> QtWidgets.QMenu:
     """Builds the right-click context menu for a project row.
 
@@ -526,53 +562,40 @@ class ProjectsSidebarWidget(QtWidgets.QWidget):
     """
     tmp_menu = QtWidgets.QMenu(self)
     self._style_menu(tmp_menu)
-    tmp_project = next(
-        (
-            tmp_item
-            for tmp_item in self._controller.list_projects()
-            if tmp_item.project_id == project_id
-        ),
-        None,
-    )
+    tmp_project = self._controller.find_project(project_id)
     tmp_is_unsorted = (
         tmp_project is not None
         and tmp_project.title.casefold()
         == core.UNSORTED_PROJECT_NAME.casefold()
     )
 
-    tmp_new_chat = tmp_menu.addAction("New chat")
-    tmp_new_chat.setIcon(
-        _icons.make_icon(_icons.draw_plus, 14, self._palette.text_primary)
+    self._add_menu_action(
+        tmp_menu,
+        "New chat",
+        _icons.draw_plus,
+        lambda: self._controller.create_chat(project_id),
     )
-    tmp_new_chat.triggered.connect(
-        lambda: self._controller.create_chat(project_id)
+    self._add_menu_action(
+        tmp_menu,
+        "Rename",
+        _icons.draw_rename,
+        lambda: self._prompt_rename_project(project_id),
+        enabled=not tmp_is_unsorted,
     )
-
-    tmp_rename = tmp_menu.addAction("Rename")
-    tmp_rename.setIcon(
-        _icons.make_icon(_icons.draw_rename, 14, self._palette.text_primary)
+    self._add_menu_action(
+        tmp_menu,
+        "Export project…",
+        _icons.draw_upload,
+        lambda: self._controller.export_project_dialog(project_id),
     )
-    tmp_rename.setEnabled(not tmp_is_unsorted)
-    tmp_rename.triggered.connect(
-        lambda: self._prompt_rename_project(project_id)
-    )
-
-    tmp_export = tmp_menu.addAction("Export project…")
-    tmp_export.setIcon(
-        _icons.make_icon(_icons.draw_upload, 14, self._palette.text_primary)
-    )
-    tmp_export.triggered.connect(
-        lambda: self._controller.export_project_dialog(project_id)
-    )
-
     tmp_menu.addSeparator()
-    tmp_delete = tmp_menu.addAction("Delete")
-    tmp_delete.setIcon(
-        _icons.make_icon(_icons.draw_trash, 14, self._palette.danger)
-    )
-    tmp_delete.setEnabled(not tmp_is_unsorted)
-    tmp_delete.triggered.connect(
-        lambda: self._controller.delete_project(project_id)
+    self._add_menu_action(
+        tmp_menu,
+        "Delete",
+        _icons.draw_trash,
+        lambda: self._controller.delete_project(project_id),
+        color=self._palette.danger,
+        enabled=not tmp_is_unsorted,
     )
     return tmp_menu
 
@@ -594,22 +617,19 @@ class ProjectsSidebarWidget(QtWidgets.QWidget):
     self._style_menu(tmp_menu)
     tmp_locked = self._controller.is_chat_locked(project_id, chat_id)
 
-    tmp_fork = tmp_menu.addAction("Fork")
-    tmp_fork.setIcon(
-        _icons.make_icon(_icons.draw_fork, 14, self._palette.text_primary)
+    self._add_menu_action(
+        tmp_menu,
+        "Fork",
+        _icons.draw_fork,
+        lambda: self._controller.fork_chat(project_id, chat_id),
+        enabled=not tmp_locked,
     )
-    tmp_fork.setEnabled(not tmp_locked)
-    tmp_fork.triggered.connect(
-        lambda: self._controller.fork_chat(project_id, chat_id)
-    )
-
-    tmp_rename = tmp_menu.addAction("Rename")
-    tmp_rename.setIcon(
-        _icons.make_icon(_icons.draw_rename, 14, self._palette.text_primary)
-    )
-    tmp_rename.setEnabled(not tmp_locked)
-    tmp_rename.triggered.connect(
-        lambda: self._prompt_rename_chat(project_id, chat_id)
+    self._add_menu_action(
+        tmp_menu,
+        "Rename",
+        _icons.draw_rename,
+        lambda: self._prompt_rename_chat(project_id, chat_id),
+        enabled=not tmp_locked,
     )
 
     tmp_move_menu = tmp_menu.addMenu("Move to…")
@@ -629,23 +649,21 @@ class ProjectsSidebarWidget(QtWidgets.QWidget):
           )
       )
 
-    tmp_export = tmp_menu.addAction("Export session…")
-    tmp_export.setIcon(
-        _icons.make_icon(_icons.draw_upload, 14, self._palette.text_primary)
+    self._add_menu_action(
+        tmp_menu,
+        "Export session…",
+        _icons.draw_upload,
+        lambda: self._controller.export_session_dialog(project_id, chat_id),
+        enabled=not tmp_locked,
     )
-    tmp_export.setEnabled(not tmp_locked)
-    tmp_export.triggered.connect(
-        lambda: self._controller.export_session_dialog(project_id, chat_id)
-    )
-
     tmp_menu.addSeparator()
-    tmp_delete = tmp_menu.addAction("Delete")
-    tmp_delete.setIcon(
-        _icons.make_icon(_icons.draw_trash, 14, self._palette.danger)
-    )
-    tmp_delete.setEnabled(not tmp_locked)
-    tmp_delete.triggered.connect(
-        lambda: self._controller.delete_chat(project_id, chat_id)
+    self._add_menu_action(
+        tmp_menu,
+        "Delete",
+        _icons.draw_trash,
+        lambda: self._controller.delete_chat(project_id, chat_id),
+        color=self._palette.danger,
+        enabled=not tmp_locked,
     )
     return tmp_menu
 
@@ -680,11 +698,8 @@ class ProjectsSidebarWidget(QtWidgets.QWidget):
     Args:
       project_id: Target project identifier.
     """
-    tmp_current = ""
-    for tmp_project in self._controller.list_projects():
-      if tmp_project.project_id == project_id:
-        tmp_current = tmp_project.title
-        break
+    tmp_project = self._controller.find_project(project_id)
+    tmp_current = "" if tmp_project is None else tmp_project.title
     tmp_title, tmp_ok = QtWidgets.QInputDialog.getText(
         self,
         "Rename Project",
@@ -702,14 +717,8 @@ class ProjectsSidebarWidget(QtWidgets.QWidget):
       project_id: Owning project identifier.
       chat_id: Target chat identifier.
     """
-    tmp_current = ""
-    for tmp_project in self._controller.list_projects():
-      if tmp_project.project_id == project_id:
-        for tmp_chat in tmp_project.chats:
-          if tmp_chat.chat_id == chat_id:
-            tmp_current = tmp_chat.title
-            break
-        break
+    _, tmp_chat = self._controller.find_chat(project_id, chat_id)
+    tmp_current = "" if tmp_chat is None else tmp_chat.title
     tmp_title, tmp_ok = QtWidgets.QInputDialog.getText(
         self,
         "Rename Chat",
@@ -758,8 +767,6 @@ class ProjectsController:
     """Epoch timestamp of the last periodic lock refresh."""
     self._handling_visibility = False
     """Guards ``visibilityChanged`` during programmatic show/hide."""
-    self._atexit_registered = False
-    """Whether shutdown best-effort save is registered with ``atexit``."""
     self._last_tree_snapshot: tuple[object, ...] | None = None
     """Latest sidebar tree snapshot used to skip unchanged 5s rebuilds."""
     self._error_message_box: QtWidgets.QMessageBox | None = None
@@ -782,9 +789,7 @@ class ProjectsController:
     self._capture_launch_files()
     assets.install_fetchscript_hook(self._seam.plugin_downloads_dir)
     self._install_file_menu_actions()
-    if not self._atexit_registered:
-      atexit.register(self.shutdown_best_effort)
-      self._atexit_registered = True
+    atexit.register(self.shutdown_best_effort)
     if not self._defer_startup:
       self.initialize_library()
 
@@ -840,9 +845,8 @@ class ProjectsController:
     if not isinstance(tmp_menus, dict) or "File" not in tmp_menus:
       return
     tmp_file_menu = tmp_menus["File"]
-    tmp_existing = {
-        tmp_action.objectName() for tmp_action in tmp_file_menu.actions()
-    }
+    tmp_actions = tmp_file_menu.actions()
+    tmp_existing = {tmp_action.objectName() for tmp_action in tmp_actions}
     if (
         _LIBRARY_ACTION_NAME in tmp_existing
         and _IMPORT_ACTION_NAME in tmp_existing
@@ -850,31 +854,34 @@ class ProjectsController:
       return
 
     tmp_anchor = None
-    for tmp_action in tmp_file_menu.actions():
+    for tmp_index, tmp_action in enumerate(tmp_actions):
       if "Save Session As" in tmp_action.text():
-        tmp_actions = tmp_file_menu.actions()
-        tmp_index = tmp_actions.index(tmp_action)
         if tmp_index + 1 < len(tmp_actions):
           tmp_anchor = tmp_actions[tmp_index + 1]
         break
 
-    if _LIBRARY_ACTION_NAME not in tmp_existing:
-      tmp_loc_action = QtWidgets.QAction("Library location…", self._window)
-      tmp_loc_action.setObjectName(_LIBRARY_ACTION_NAME)
-      tmp_loc_action.triggered.connect(lambda: self.choose_library_location())
+    tmp_entries = (
+        (
+            _LIBRARY_ACTION_NAME,
+            "Library location…",
+            lambda: self.choose_library_location(),
+        ),
+        (
+            _IMPORT_ACTION_NAME,
+            "Import project…",
+            lambda: self.import_project_dialog(),
+        ),
+    )
+    for tmp_name, tmp_label, tmp_callback in tmp_entries:
+      if tmp_name in tmp_existing:
+        continue
+      tmp_menu_action = QtWidgets.QAction(tmp_label, self._window)
+      tmp_menu_action.setObjectName(tmp_name)
+      tmp_menu_action.triggered.connect(tmp_callback)
       if tmp_anchor is not None:
-        tmp_file_menu.insertAction(tmp_anchor, tmp_loc_action)
+        tmp_file_menu.insertAction(tmp_anchor, tmp_menu_action)
       else:
-        tmp_file_menu.addAction(tmp_loc_action)
-
-    if _IMPORT_ACTION_NAME not in tmp_existing:
-      tmp_imp_action = QtWidgets.QAction("Import project…", self._window)
-      tmp_imp_action.setObjectName(_IMPORT_ACTION_NAME)
-      tmp_imp_action.triggered.connect(lambda: self.import_project_dialog())
-      if tmp_anchor is not None:
-        tmp_file_menu.insertAction(tmp_anchor, tmp_imp_action)
-      else:
-        tmp_file_menu.addAction(tmp_imp_action)
+        tmp_file_menu.addAction(tmp_menu_action)
 
   def _has_live_gl_widget(self) -> bool:
     """Tells whether the main window hosts a real ``PyMOLGLWidget``.
@@ -978,11 +985,13 @@ class ProjectsController:
   def _tree_snapshot(
       self,
       projects_list: Sequence[manifest.ProjectRecord],
+      locked_keys: frozenset[tuple[str, str]],
   ) -> tuple[object, ...]:
     """Builds a comparable snapshot of sidebar projects, chats, and locks.
 
     Args:
       projects_list: Projects ordered for sidebar display.
+      locked_keys: Precomputed ``(project_id, chat_id)`` pairs locked elsewhere.
 
     Returns:
       Hashable snapshot tuple reflecting titles, membership, active id, locks.
@@ -1007,9 +1016,7 @@ class ProjectsController:
                 (
                     tmp_chat.chat_id,
                     tmp_chat.title,
-                    self._library.is_chat_locked(
-                        tmp_proj.project_id, tmp_chat.chat_id
-                    ),
+                    (tmp_proj.project_id, tmp_chat.chat_id) in locked_keys,
                 )
                 for tmp_chat in tmp_proj.chats
             ),
@@ -1018,11 +1025,31 @@ class ProjectsController:
     )
     return (tmp_active_proj, tmp_active_chat, tmp_rows)
 
-  def _sync_ui_and_title(self) -> None:
-    """Refreshes the sidebar tree and main window title from library state."""
+  def _sync_ui_and_title(
+      self,
+      projects_list: Sequence[manifest.ProjectRecord] | None = None,
+      locked_keys: frozenset[tuple[str, str]] | None = None,
+      snapshot: tuple[object, ...] | None = None,
+  ) -> None:
+    """Refreshes the sidebar tree and main window title from library state.
+
+    Args:
+      projects_list: Optional pre-fetched project list.
+      locked_keys: Optional precomputed locked ``(project_id, chat_id)`` pairs.
+      snapshot: Optional precomputed tree snapshot matching ``projects_list``.
+    """
     if self._library is None:
       return
-    tmp_projects = self._library.list_projects()
+    tmp_projects = (
+        self._library.list_projects()
+        if projects_list is None
+        else projects_list
+    )
+    tmp_locked = (
+        self._library.locked_chat_keys(tmp_projects)
+        if locked_keys is None
+        else locked_keys
+    )
     tmp_active_proj = (
         self._library.current_project.project_id
         if self._library.current_project is not None
@@ -1037,9 +1064,13 @@ class ProjectsController:
         tmp_projects,
         tmp_active_proj,
         tmp_active_chat,
-        self._library.is_chat_locked,
+        lambda tmp_pid, tmp_cid: (tmp_pid, tmp_cid) in tmp_locked,
     )
-    self._last_tree_snapshot = self._tree_snapshot(tmp_projects)
+    self._last_tree_snapshot = (
+        self._tree_snapshot(tmp_projects, tmp_locked)
+        if snapshot is None
+        else snapshot
+    )
     tmp_title = self.window_title()
     if tmp_title:
       self._window.setWindowTitle(tmp_title)
@@ -1088,6 +1119,42 @@ class ProjectsController:
       return []
     return self._library.list_projects()
 
+  def find_project(self, project_id: str) -> manifest.ProjectRecord | None:
+    """Finds a project record by ``project_id`` in the active library.
+
+    Args:
+      project_id: Target project identifier.
+
+    Returns:
+      Matching ``ProjectRecord``, or None if absent.
+    """
+    for tmp_project in self.list_projects():
+      if tmp_project.project_id == project_id:
+        return tmp_project
+    return None
+
+  def find_chat(
+      self,
+      project_id: str,
+      chat_id: str,
+  ) -> tuple[manifest.ProjectRecord | None, manifest.ChatRecord | None]:
+    """Finds a ``(project, chat)`` pair by identifiers in the active library.
+
+    Args:
+      project_id: Owning project identifier.
+      chat_id: Target chat identifier.
+
+    Returns:
+      ``(project, chat)`` pair, with None for missing entries.
+    """
+    tmp_project = self.find_project(project_id)
+    if tmp_project is None:
+      return None, None
+    for tmp_chat in tmp_project.chats:
+      if tmp_chat.chat_id == chat_id:
+        return tmp_project, tmp_chat
+    return tmp_project, None
+
   def is_chat_locked(self, project_id: str, chat_id: str) -> bool:
     """Tells whether ``chat_id`` is locked by another PyMOL+ window.
 
@@ -1102,6 +1169,59 @@ class ProjectsController:
       return False
     return self._library.is_chat_locked(project_id, chat_id)
 
+  def _run_library_action(
+      self,
+      action: Callable[[core.ProjectLibrary], object],
+      *,
+      default: object,
+      sync_on_error: bool = False,
+  ) -> object:
+    """Runs a library operation with error notice reporting and UI sync.
+
+    Args:
+      action: Callable receiving the initialized ``ProjectLibrary``.
+      default: Value returned when the library is uninitialized or fails.
+      sync_on_error: Whether to refresh the sidebar even when ``action`` fails.
+
+    Returns:
+      Result of ``action``, or ``default`` when unavailable or failed.
+    """
+    if self._library is None:
+      return default
+    self.widget.clear_notice()
+    try:
+      tmp_result = action(self._library)
+    except _LIBRARY_ACTION_ERRORS as exception:
+      self._report_error(str(exception))
+      if sync_on_error:
+        self._sync_ui_and_title()
+      return default
+    self._sync_ui_and_title()
+    return tmp_result
+
+  def _run_library_command(
+      self,
+      action: Callable[[core.ProjectLibrary], object],
+      *,
+      sync_on_error: bool = False,
+  ) -> bool:
+    """Runs a side-effect-only library operation returning success status.
+
+    Args:
+      action: Callable receiving the initialized ``ProjectLibrary``.
+      sync_on_error: Whether to refresh the sidebar even when ``action`` fails.
+
+    Returns:
+      True on success, False when uninitialized or failed.
+    """
+    return bool(
+        self._run_library_action(
+            lambda tmp_lib: (action(tmp_lib), True)[1],
+            default=False,
+            sync_on_error=sync_on_error,
+        )
+    )
+
   def create_project(self, title: str) -> manifest.ProjectRecord | None:
     """Creates a project and refreshes the sidebar.
 
@@ -1111,16 +1231,9 @@ class ProjectsController:
     Returns:
       Created ``ProjectRecord``, or None on failure.
     """
-    if self._library is None:
-      return None
-    self.widget.clear_notice()
-    try:
-      tmp_record = self._library.create_project(title)
-    except (core.ProjectLibraryError, OSError) as exception:
-      self._report_error(str(exception))
-      return None
-    self._sync_ui_and_title()
-    return tmp_record
+    return self._run_library_action(
+        lambda tmp_lib: tmp_lib.create_project(title), default=None
+    )
 
   def rename_project(
       self,
@@ -1136,20 +1249,10 @@ class ProjectsController:
     Returns:
       Updated ``ProjectRecord``, or None on failure.
     """
-    if self._library is None:
-      return None
-    self.widget.clear_notice()
-    try:
-      tmp_record = self._library.rename_project(project_id, new_title)
-    except (
-        core.ProjectLibraryError,
-        locks.ChatLockError,
-        OSError,
-    ) as exception:
-      self._report_error(str(exception))
-      return None
-    self._sync_ui_and_title()
-    return tmp_record
+    return self._run_library_action(
+        lambda tmp_lib: tmp_lib.rename_project(project_id, new_title),
+        default=None,
+    )
 
   def delete_project(self, project_id: str) -> bool:
     """Moves ``project_id`` to trash and refreshes the sidebar.
@@ -1160,20 +1263,9 @@ class ProjectsController:
     Returns:
       True on success, False on failure.
     """
-    if self._library is None:
-      return False
-    self.widget.clear_notice()
-    try:
-      self._library.delete_project(project_id)
-    except (
-        core.ProjectLibraryError,
-        locks.ChatLockError,
-        OSError,
-    ) as exception:
-      self._report_error(str(exception))
-      return False
-    self._sync_ui_and_title()
-    return True
+    return self._run_library_command(
+        lambda tmp_lib: tmp_lib.delete_project(project_id)
+    )
 
   def create_chat(
       self,
@@ -1189,22 +1281,12 @@ class ProjectsController:
     Returns:
       Created ``ChatRecord``, or None on failure.
     """
-    if self._library is None:
-      return None
-    self.widget.clear_notice()
-    try:
-      tmp_record = self._library.create_chat(
-          project_id=project_id, title=title, open_chat=True
-      )
-    except (
-        core.ProjectLibraryError,
-        locks.ChatLockError,
-        OSError,
-    ) as exception:
-      self._report_error(str(exception))
-      return None
-    self._sync_ui_and_title()
-    return tmp_record
+    return self._run_library_action(
+        lambda tmp_lib: tmp_lib.create_chat(
+            project_id=project_id, title=title, open_chat=True
+        ),
+        default=None,
+    )
 
   def switch_to_chat(self, project_id: str, chat_id: str) -> bool:
     """Saves the current chat and switches the viewer to ``chat_id``.
@@ -1216,21 +1298,10 @@ class ProjectsController:
     Returns:
       True when switched, False when aborted (save failure or lock conflict).
     """
-    if self._library is None:
-      return False
-    self.widget.clear_notice()
-    try:
-      self._library.open_chat(project_id, chat_id)
-    except (
-        core.ProjectLibraryError,
-        locks.ChatLockError,
-        OSError,
-    ) as exception:
-      self._report_error(str(exception))
-      self._sync_ui_and_title()
-      return False
-    self._sync_ui_and_title()
-    return True
+    return self._run_library_command(
+        lambda tmp_lib: tmp_lib.open_chat(project_id, chat_id),
+        sync_on_error=True,
+    )
 
   def fork_chat(
       self,
@@ -1246,20 +1317,10 @@ class ProjectsController:
     Returns:
       Forked ``ChatRecord``, or None on failure.
     """
-    if self._library is None:
-      return None
-    self.widget.clear_notice()
-    try:
-      tmp_record = self._library.fork_chat(project_id, chat_id)
-    except (
-        core.ProjectLibraryError,
-        locks.ChatLockError,
-        OSError,
-    ) as exception:
-      self._report_error(str(exception))
-      return None
-    self._sync_ui_and_title()
-    return tmp_record
+    return self._run_library_action(
+        lambda tmp_lib: tmp_lib.fork_chat(project_id, chat_id),
+        default=None,
+    )
 
   def rename_chat(
       self,
@@ -1277,20 +1338,10 @@ class ProjectsController:
     Returns:
       Updated ``ChatRecord``, or None on failure.
     """
-    if self._library is None:
-      return None
-    self.widget.clear_notice()
-    try:
-      tmp_record = self._library.rename_chat(project_id, chat_id, new_title)
-    except (
-        core.ProjectLibraryError,
-        locks.ChatLockError,
-        OSError,
-    ) as exception:
-      self._report_error(str(exception))
-      return None
-    self._sync_ui_and_title()
-    return tmp_record
+    return self._run_library_action(
+        lambda tmp_lib: tmp_lib.rename_chat(project_id, chat_id, new_title),
+        default=None,
+    )
 
   def move_chat(
       self,
@@ -1308,22 +1359,12 @@ class ProjectsController:
     Returns:
       Moved ``ChatRecord``, or None on failure.
     """
-    if self._library is None:
-      return None
-    self.widget.clear_notice()
-    try:
-      tmp_record = self._library.move_chat(
-          source_project_id, chat_id, target_project_id
-      )
-    except (
-        core.ProjectLibraryError,
-        locks.ChatLockError,
-        OSError,
-    ) as exception:
-      self._report_error(str(exception))
-      return None
-    self._sync_ui_and_title()
-    return tmp_record
+    return self._run_library_action(
+        lambda tmp_lib: tmp_lib.move_chat(
+            source_project_id, chat_id, target_project_id
+        ),
+        default=None,
+    )
 
   def delete_chat(self, project_id: str, chat_id: str) -> bool:
     """Moves ``chat_id``'s session file to trash and refreshes the sidebar.
@@ -1335,20 +1376,9 @@ class ProjectsController:
     Returns:
       True on success, False on failure.
     """
-    if self._library is None:
-      return False
-    self.widget.clear_notice()
-    try:
-      self._library.delete_chat(project_id, chat_id)
-    except (
-        core.ProjectLibraryError,
-        locks.ChatLockError,
-        OSError,
-    ) as exception:
-      self._report_error(str(exception))
-      return False
-    self._sync_ui_and_title()
-    return True
+    return self._run_library_command(
+        lambda tmp_lib: tmp_lib.delete_chat(project_id, chat_id)
+    )
 
   def handle_load_dialog(self, fname: str, **kwargs: object) -> bool | None:
     """Routes ``load_dialog`` through asset copy or ``.pse`` chat import.
@@ -1374,35 +1404,30 @@ class ProjectsController:
 
     tmp_source = pathlib.Path(fname)
     if tmp_kind == "session":
+      tmp_merge_args: dict[str, object] | None = None
       if kwargs.get("partial", 0):
-        tmp_result = tmp_file_dialogs.load_dialog(
-            self._window, fname, **kwargs
-        )
-        self._library.observe_tick()
-        self._library.mark_dirty()
-        return bool(tmp_result)
-      if self._library.is_current_session_empty():
-        tmp_mode = "new_chat"
+        tmp_merge_args = dict(kwargs)
       else:
-        tmp_mode = ask_pse_open_mode(self._window, fname)
-      if tmp_mode == "cancel":
-        return False
-      if tmp_mode == "merge":
-        tmp_merged_args = dict(kwargs)
-        tmp_merged_args["partial"] = 1
+        tmp_mode = (
+            "new_chat"
+            if self._library.is_current_session_empty()
+            else ask_pse_open_mode(self._window, fname)
+        )
+        if tmp_mode == "cancel":
+          return False
+        if tmp_mode == "merge":
+          tmp_merge_args = dict(kwargs)
+          tmp_merge_args["partial"] = 1
+      if tmp_merge_args is not None:
         tmp_result = tmp_file_dialogs.load_dialog(
-            self._window, fname, **tmp_merged_args
+            self._window, fname, **tmp_merge_args
         )
         self._library.observe_tick()
         self._library.mark_dirty()
         return bool(tmp_result)
       try:
         self._library.import_pse_as_chat(tmp_source)
-      except (
-          core.ProjectLibraryError,
-          locks.ChatLockError,
-          OSError,
-      ) as exception:
+      except _LIBRARY_ACTION_ERRORS as exception:
         self._report_error(str(exception))
         return False
       self._sync_ui_and_title()
@@ -1410,18 +1435,14 @@ class ProjectsController:
 
     tmp_load_path = fname
     if tmp_source.exists():
+      tmp_should_copy = self._library.current_assets_dir is not None
       tmp_is_large, tmp_size = assets.is_large_file(tmp_source)
       if tmp_is_large:
         tmp_decision = ask_copy_large_file(self._window, fname, tmp_size)
         if tmp_decision == "cancel":
           return False
-        if tmp_decision == "copy" and self._library.current_assets_dir:
-          tmp_load_path = str(
-              assets.copy_asset_into_project(
-                  tmp_source, self._library.current_assets_dir
-              )
-          )
-      elif self._library.current_assets_dir is not None:
+        tmp_should_copy = tmp_should_copy and tmp_decision == "copy"
+      if tmp_should_copy and self._library.current_assets_dir is not None:
         tmp_load_path = str(
             assets.copy_asset_into_project(
                 tmp_source, self._library.current_assets_dir
@@ -1441,16 +1462,9 @@ class ProjectsController:
     Returns:
       True on success, False if saving failed.
     """
-    if self._library is None:
-      return False
-    self.widget.clear_notice()
-    try:
-      self._library.save_current_chat()
-    except (core.ProjectLibraryError, OSError) as exception:
-      self._report_error(str(exception))
-      return False
-    self._sync_ui_and_title()
-    return True
+    return self._run_library_command(
+        lambda tmp_lib: tmp_lib.save_current_chat()
+    )
 
   def handle_session_save_as(self, fname: str = "") -> bool:
     """Exports a copy of the current session outside the library.
@@ -1508,34 +1522,12 @@ class ProjectsController:
     """
     if self._library is None:
       return False
-    if (
-        self._library.current_project is not None
-        and self._library.current_project.project_id == project_id
-        and self._library.current_chat is not None
-        and self._library.current_chat.chat_id == chat_id
-    ):
+    if self._library.is_active_chat(project_id, chat_id):
       return self.handle_session_save_as(
           "" if destination is None else str(destination)
       )
-    tmp_project = next(
-        (
-            tmp_item
-            for tmp_item in self._library.list_projects()
-            if tmp_item.project_id == project_id
-        ),
-        None,
-    )
-    if tmp_project is None:
-      return False
-    tmp_chat = next(
-        (
-            tmp_item
-            for tmp_item in tmp_project.chats
-            if tmp_item.chat_id == chat_id
-        ),
-        None,
-    )
-    if tmp_chat is None:
+    tmp_project, tmp_chat = self.find_chat(project_id, chat_id)
+    if tmp_project is None or tmp_chat is None:
       return False
     tmp_target = destination
     if tmp_target is None:
@@ -1739,9 +1731,11 @@ class ProjectsController:
     tmp_now = time.time()
     if tmp_now - self._last_lock_refresh >= LOCK_REFRESH_INTERVAL_SECONDS:
       self._last_lock_refresh = tmp_now
-      tmp_snapshot = self._tree_snapshot(self._library.list_projects())
+      tmp_projects = self._library.list_projects()
+      tmp_locked = self._library.locked_chat_keys(tmp_projects)
+      tmp_snapshot = self._tree_snapshot(tmp_projects, tmp_locked)
       if tmp_snapshot != self._last_tree_snapshot:
-        self._sync_ui_and_title()
+        self._sync_ui_and_title(tmp_projects, tmp_locked, tmp_snapshot)
 
 
 def install(

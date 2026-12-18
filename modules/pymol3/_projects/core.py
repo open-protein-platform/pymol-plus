@@ -320,11 +320,160 @@ class ProjectLibrary:
     )
     return tmp_projects
 
-  def _find_project(self, project_id: str) -> manifest.ProjectRecord:
+  def is_active_chat(self, project_id: str, chat_id: str) -> bool:
+    """Tells whether ``(project_id, chat_id)`` is the currently open chat.
+
+    Args:
+      project_id: Project identifier to check.
+      chat_id: Chat identifier to check.
+
+    Returns:
+      True when ``(project_id, chat_id)`` is active.
+    """
+    return (
+        self._current_project is not None
+        and self._current_project.project_id == project_id
+        and self._current_chat is not None
+        and self._current_chat.chat_id == chat_id
+    )
+
+  def _is_active_project(self, project_id: str) -> bool:
+    """Tells whether ``project_id`` holds the currently open chat.
+
+    Args:
+      project_id: Project identifier to check.
+
+    Returns:
+      True when ``project_id`` is the active project.
+    """
+    return (
+        self._current_project is not None
+        and self._current_project.project_id == project_id
+    )
+
+  def _ensure_chat_unlocked(
+      self,
+      project_dir: pathlib.Path,
+      chat_id: str,
+      action: str,
+  ) -> None:
+    """Raises ``ChatLockError`` if another window holds ``chat_id``.
+
+    Args:
+      project_dir: Project folder holding the chat.
+      chat_id: Chat identifier to inspect.
+      action: Action verb inserted into the conflict error message.
+
+    Raises:
+      ChatLockError: Another window currently holds this chat's lock.
+    """
+    if locks.is_locked_by_other(
+        project_dir, chat_id, self.owner_id, now=self._clock()
+    ):
+      raise locks.ChatLockError(
+          f"Cannot {action} a session that is open in another PyMOL+ window."
+      )
+
+  def _resolve_target_project(
+      self, project_id: str | None
+  ) -> manifest.ProjectRecord:
+    """Resolves ``project_id``, defaulting to current project or ``Unsorted``.
+
+    Args:
+      project_id: Explicit target project id, or None.
+
+    Returns:
+      Resolved ``ProjectRecord``.
+    """
+    if project_id is None:
+      if self._current_project is not None:
+        return self._find_project(self._current_project.project_id)
+      return self.ensure_unsorted()
+    return self._find_project(project_id)
+
+  def _append_chat(
+      self,
+      project: manifest.ProjectRecord,
+      raw_title: str,
+      *,
+      forked_from: str | None = None,
+      copy_from: pathlib.Path | None = None,
+      require_source: bool = False,
+  ) -> manifest.ChatRecord:
+    """Creates a new chat entry in ``project`` and writes its manifest.
+
+    Args:
+      project: Destination project record.
+      raw_title: Unsanitized desired chat title.
+      forked_from: Source chat id when forking, or None.
+      copy_from: Optional existing ``.pse`` file to copy as the new session.
+      require_source: If True, copy ``copy_from`` unconditionally.
+
+    Returns:
+      Newly appended ``ChatRecord``.
+    """
+    tmp_base = naming.sanitize_name(raw_title, fallback=DEFAULT_CHAT_TITLE)
+    tmp_unique_title = naming.unique_name(
+        tmp_base, [tmp_item.title for tmp_item in project.chats]
+    )
+    tmp_filename = naming.unique_filename(
+        tmp_unique_title, ".pse", [tmp_item.file for tmp_item in project.chats]
+    )
+    tmp_project_dir = self.project_dir(project)
+    if copy_from is not None and (require_source or copy_from.is_file()):
+      tmp_dest = tmp_project_dir / manifest.SESSIONS_DIR_NAME / tmp_filename
+      tmp_dest.parent.mkdir(parents=True, exist_ok=True)
+      shutil.copy2(str(copy_from), str(tmp_dest))
+    tmp_now = manifest.utc_now_iso()
+    tmp_chat = manifest.ChatRecord(
+        chat_id=uuid.uuid4().hex,
+        title=tmp_unique_title,
+        file=tmp_filename,
+        created=tmp_now,
+        modified=tmp_now,
+        forked_from=forked_from,
+    )
+    manifest.write_project_manifest(
+        tmp_project_dir,
+        dataclasses.replace(
+            project,
+            modified=tmp_now,
+            chats=[tmp_chat, *project.chats],
+        ),
+    )
+    return tmp_chat
+
+  def _open_fallback_or_new_chat(
+      self,
+      fallback: tuple[manifest.ProjectRecord, manifest.ChatRecord] | None,
+  ) -> manifest.ChatRecord:
+    """Opens ``fallback`` if available, otherwise creates a new Unsorted chat.
+
+    Args:
+      fallback: ``(project, chat)`` pair from ``_pick_fallback_chat``, or None.
+
+    Returns:
+      Opened ``ChatRecord``.
+    """
+    if fallback is not None:
+      return self.open_chat(
+          fallback[0].project_id,
+          fallback[1].chat_id,
+          save_current=False,
+      )
+    tmp_unsorted = self.ensure_unsorted()
+    return self.create_chat(tmp_unsorted.project_id, open_chat=True)
+
+  def _find_project(
+      self,
+      project_id: str,
+      projects: Sequence[manifest.ProjectRecord] | None = None,
+  ) -> manifest.ProjectRecord:
     """Finds a project by ``project_id`` or raises ``ProjectLibraryError``.
 
     Args:
       project_id: Target project identifier.
+      projects: Optional pre-fetched project list to search.
 
     Returns:
       Matching ``ProjectRecord``.
@@ -332,7 +481,8 @@ class ProjectLibrary:
     Raises:
       ProjectLibraryError: No project with ``project_id`` exists.
     """
-    for tmp_project in self.list_projects():
+    tmp_projects = self.list_projects() if projects is None else projects
+    for tmp_project in tmp_projects:
       if tmp_project.project_id == project_id:
         return tmp_project
     raise ProjectLibraryError(f"project not found: {project_id}")
@@ -442,12 +592,13 @@ class ProjectLibrary:
       ChatLockError: Another live PyMOL+ window has a chat open in ``project``.
     """
     tmp_dir = self.project_dir(project)
+    tmp_now = self._clock()
     for tmp_chat in project.chats:
       if locks.is_locked_by_other(
           tmp_dir,
           tmp_chat.chat_id,
           self.owner_id,
-          now=self._clock(),
+          now=tmp_now,
       ):
         raise locks.ChatLockError(
             f"Cannot modify {project.title!r} while a session is open in "
@@ -472,12 +623,13 @@ class ProjectLibrary:
       ProjectLibraryError: ``project_id`` is ``Unsorted`` or missing.
       ChatLockError: Another window holds a lock inside this project.
     """
-    tmp_project = self._find_project(project_id)
+    tmp_projects = self.list_projects()
+    tmp_project = self._find_project(project_id, tmp_projects)
     if self._is_unsorted(tmp_project):
       raise ProjectLibraryError("Unsorted cannot be renamed.")
     self._ensure_project_unlocked(tmp_project)
     tmp_others = [
-        tmp_item for tmp_item in self.list_projects()
+        tmp_item for tmp_item in tmp_projects
         if tmp_item.project_id != project_id
     ]
     tmp_safe = naming.sanitize_name(new_title, fallback="Untitled project")
@@ -499,10 +651,7 @@ class ProjectLibrary:
         modified=manifest.utc_now_iso(),
     )
     tmp_written = manifest.write_project_manifest(tmp_new_dir, tmp_updated)
-    if (
-        self._current_project is not None
-        and self._current_project.project_id == project_id
-    ):
+    if self._is_active_project(project_id):
       self._current_project = tmp_written
       if self._current_chat is not None:
         self._bind_pymol_paths(tmp_written, self._current_chat)
@@ -537,6 +686,7 @@ class ProjectLibrary:
         for tmp_item in tmp_projects
         if tmp_item.project_id != preferred_project_id
     )
+    tmp_now = self._clock()
     for tmp_project in tmp_ordered:
       if tmp_project.project_id == excluded_project_id:
         continue
@@ -545,7 +695,7 @@ class ProjectLibrary:
         if tmp_chat.chat_id == excluded_chat_id:
           continue
         if not locks.is_locked_by_other(
-            tmp_dir, tmp_chat.chat_id, self.owner_id, now=self._clock()
+            tmp_dir, tmp_chat.chat_id, self.owner_id, now=tmp_now
         ):
           return tmp_project, tmp_chat
     return None
@@ -564,10 +714,7 @@ class ProjectLibrary:
     if self._is_unsorted(tmp_project):
       raise ProjectLibraryError("Unsorted cannot be deleted.")
     self._ensure_project_unlocked(tmp_project)
-    tmp_was_active = (
-        self._current_project is not None
-        and self._current_project.project_id == project_id
-    )
+    tmp_was_active = self._is_active_project(project_id)
     tmp_active_chat = self._current_chat
     tmp_project_dir = self.project_dir(tmp_project)
     if tmp_was_active:
@@ -589,15 +736,7 @@ class ProjectLibrary:
         raise
       self._current_project = None
       self._current_chat = None
-      if tmp_fallback is not None:
-        self.open_chat(
-            tmp_fallback[0].project_id,
-            tmp_fallback[1].chat_id,
-            save_current=False,
-        )
-      else:
-        tmp_unsorted = self.ensure_unsorted()
-        self.create_chat(tmp_unsorted.project_id, open_chat=True)
+      self._open_fallback_or_new_chat(tmp_fallback)
       return
     self._seam.move_to_trash(tmp_project_dir, self.root)
 
@@ -619,38 +758,8 @@ class ProjectLibrary:
     """
     if open_chat and self._current_chat is not None:
       self.save_current_chat()
-    if project_id is None:
-      if self._current_project is not None:
-        tmp_project = self._find_project(self._current_project.project_id)
-      else:
-        tmp_project = self.ensure_unsorted()
-    else:
-      tmp_project = self._find_project(project_id)
-
-    tmp_existing_titles = [tmp_chat.title for tmp_chat in tmp_project.chats]
-    tmp_existing_files = [tmp_chat.file for tmp_chat in tmp_project.chats]
-    tmp_base = naming.sanitize_name(
-        title or DEFAULT_CHAT_TITLE, fallback=DEFAULT_CHAT_TITLE
-    )
-    tmp_unique_title = naming.unique_name(tmp_base, tmp_existing_titles)
-    tmp_filename = naming.unique_filename(
-        tmp_unique_title, ".pse", tmp_existing_files
-    )
-    tmp_now = manifest.utc_now_iso()
-    tmp_chat = manifest.ChatRecord(
-        chat_id=uuid.uuid4().hex,
-        title=tmp_unique_title,
-        file=tmp_filename,
-        created=tmp_now,
-        modified=tmp_now,
-        forked_from=None,
-    )
-    tmp_updated = dataclasses.replace(
-        tmp_project,
-        modified=tmp_now,
-        chats=[tmp_chat, *tmp_project.chats],
-    )
-    manifest.write_project_manifest(self.project_dir(tmp_project), tmp_updated)
+    tmp_project = self._resolve_target_project(project_id)
+    tmp_chat = self._append_chat(tmp_project, title or DEFAULT_CHAT_TITLE)
     if open_chat:
       return self.open_chat(
           tmp_project.project_id,
@@ -681,12 +790,7 @@ class ProjectLibrary:
     tmp_project = self._find_project(project_id)
     tmp_chat = self._find_chat(tmp_project, chat_id)
     tmp_project_dir = self.project_dir(tmp_project)
-    if locks.is_locked_by_other(
-        tmp_project_dir, chat_id, self.owner_id, now=self._clock()
-    ):
-      raise locks.ChatLockError(
-          "Cannot rename a session that is open in another PyMOL+ window."
-      )
+    self._ensure_chat_unlocked(tmp_project_dir, chat_id, "rename")
     tmp_others = [
         tmp_item
         for tmp_item in tmp_project.chats
@@ -717,12 +821,7 @@ class ProjectLibrary:
         chats=[tmp_renamed, *tmp_others],
     )
     tmp_written = manifest.write_project_manifest(tmp_project_dir, tmp_updated)
-    if (
-        self._current_project is not None
-        and self._current_project.project_id == project_id
-        and self._current_chat is not None
-        and self._current_chat.chat_id == chat_id
-    ):
+    if self.is_active_chat(project_id, chat_id):
       self._current_project = tmp_written
       self._current_chat = tmp_renamed
       self._bind_pymol_paths(tmp_written, tmp_renamed)
@@ -752,18 +851,8 @@ class ProjectLibrary:
     if source_project_id == target_project_id:
       return tmp_chat
     tmp_source_dir = self.project_dir(tmp_source)
-    if locks.is_locked_by_other(
-        tmp_source_dir, chat_id, self.owner_id, now=self._clock()
-    ):
-      raise locks.ChatLockError(
-          "Cannot move a session that is open in another PyMOL+ window."
-      )
-    tmp_is_active = (
-        self._current_project is not None
-        and self._current_project.project_id == source_project_id
-        and self._current_chat is not None
-        and self._current_chat.chat_id == chat_id
-    )
+    self._ensure_chat_unlocked(tmp_source_dir, chat_id, "move")
+    tmp_is_active = self.is_active_chat(source_project_id, chat_id)
     if tmp_is_active:
       self.save_current_chat()
       tmp_source = self._find_project(source_project_id)
@@ -852,55 +941,19 @@ class ProjectLibrary:
     """
     tmp_project = self._find_project(project_id)
     tmp_source_chat = self._find_chat(tmp_project, chat_id)
-    if (
-        self._current_project is not None
-        and self._current_project.project_id == project_id
-        and self._current_chat is not None
-        and self._current_chat.chat_id == chat_id
-    ):
+    tmp_was_active = self.is_active_chat(project_id, chat_id)
+    if self._current_chat is not None:
       self.save_current_chat()
+    if tmp_was_active:
       tmp_project = self._find_project(project_id)
       tmp_source_chat = self._find_chat(tmp_project, chat_id)
-    elif self._current_chat is not None:
-      self.save_current_chat()
 
-    tmp_fork_title = naming.unique_name(
-        naming.sanitize_name(
-            f"{tmp_source_chat.title} (fork)", fallback=DEFAULT_CHAT_TITLE
-        ),
-        [tmp_item.title for tmp_item in tmp_project.chats],
-    )
-    tmp_fork_file = naming.unique_filename(
-        tmp_fork_title,
-        ".pse",
-        [tmp_item.file for tmp_item in tmp_project.chats],
-    )
-    tmp_source_pse = self.chat_session_path(tmp_project, tmp_source_chat)
-    tmp_fork_pse = (
-        self.project_dir(tmp_project)
-        / manifest.SESSIONS_DIR_NAME
-        / tmp_fork_file
-    )
-    tmp_fork_pse.parent.mkdir(parents=True, exist_ok=True)
-    if tmp_source_pse.is_file():
-      shutil.copy2(str(tmp_source_pse), str(tmp_fork_pse))
-
-    tmp_now = manifest.utc_now_iso()
-    tmp_fork_record = manifest.ChatRecord(
-        chat_id=uuid.uuid4().hex,
-        title=tmp_fork_title,
-        file=tmp_fork_file,
-        created=tmp_now,
-        modified=tmp_now,
+    tmp_fork_record = self._append_chat(
+        tmp_project,
+        f"{tmp_source_chat.title} (fork)",
         forked_from=chat_id,
-    )
-    manifest.write_project_manifest(
-        self.project_dir(tmp_project),
-        dataclasses.replace(
-            tmp_project,
-            modified=tmp_now,
-            chats=[tmp_fork_record, *tmp_project.chats],
-        ),
+        copy_from=self.chat_session_path(tmp_project, tmp_source_chat),
+        require_source=False,
     )
     return self.open_chat(
         project_id, tmp_fork_record.chat_id, save_current=False
@@ -919,18 +972,8 @@ class ProjectLibrary:
     tmp_project = self._find_project(project_id)
     tmp_chat = self._find_chat(tmp_project, chat_id)
     tmp_project_dir = self.project_dir(tmp_project)
-    if locks.is_locked_by_other(
-        tmp_project_dir, chat_id, self.owner_id, now=self._clock()
-    ):
-      raise locks.ChatLockError(
-          "Cannot delete a session that is open in another PyMOL+ window."
-      )
-    tmp_was_active = (
-        self._current_project is not None
-        and self._current_project.project_id == project_id
-        and self._current_chat is not None
-        and self._current_chat.chat_id == chat_id
-    )
+    self._ensure_chat_unlocked(tmp_project_dir, chat_id, "delete")
+    tmp_was_active = self.is_active_chat(project_id, chat_id)
     tmp_pse_path = self.chat_session_path(tmp_project, tmp_chat)
     if tmp_pse_path.exists():
       self._seam.move_to_trash(tmp_pse_path, self.root)
@@ -965,15 +1008,7 @@ class ProjectLibrary:
           excluded_chat_id=chat_id,
           preferred_project_id=project_id,
       )
-      if tmp_fallback is not None:
-        self.open_chat(
-            tmp_fallback[0].project_id,
-            tmp_fallback[1].chat_id,
-            save_current=False,
-        )
-      else:
-        tmp_unsorted = self.ensure_unsorted()
-        self.create_chat(tmp_unsorted.project_id, open_chat=True)
+      self._open_fallback_or_new_chat(tmp_fallback)
 
   def open_chat(
       self,
@@ -996,12 +1031,8 @@ class ProjectLibrary:
       ChatLockError: Target chat is locked by another live window.
       ProjectLibraryError: Loading the target session failed.
     """
-    if (
-        self._current_project is not None
-        and self._current_project.project_id == project_id
-        and self._current_chat is not None
-        and self._current_chat.chat_id == chat_id
-    ):
+    if self.is_active_chat(project_id, chat_id):
+      assert self._current_chat is not None
       return self._current_chat
 
     tmp_target_project = self._find_project(project_id)
@@ -1017,9 +1048,6 @@ class ProjectLibrary:
     locks.acquire_lock(tmp_target_dir, chat_id, self.owner_id, now=tmp_now)
 
     tmp_cmd = self._resolve_cmd()
-    tmp_target_pse = self.chat_session_path(
-        tmp_target_project, tmp_target_chat
-    )
     tmp_preserved_settings = self._snapshot_display_settings(tmp_cmd)
     tmp_reinitialized = False
     try:
@@ -1030,11 +1058,12 @@ class ProjectLibrary:
         pass
       tmp_cmd.reinitialize()
       tmp_reinitialized = True
-      if tmp_target_pse.is_file() and tmp_target_pse.stat().st_size > 0:
-        tmp_cmd.load(str(tmp_target_pse), quiet=1)
-      self._restore_display_settings(tmp_cmd, tmp_preserved_settings)
-      self._drain_object_setting_updates(tmp_cmd)
-      self._bind_pymol_paths(tmp_target_project, tmp_target_chat)
+      tmp_target_pse = self._load_session_into_pymol(
+          tmp_cmd,
+          tmp_target_project,
+          tmp_target_chat,
+          tmp_preserved_settings,
+      )
     except Exception as exception:
       if (
           tmp_reinitialized
@@ -1117,21 +1146,55 @@ class ProjectLibrary:
       except Exception:
         continue
 
-  def _drain_object_setting_updates(self, cmd_obj: object) -> None:
-    """Clears per-object setting update queues right after loading a session.
+  def _load_session_into_pymol(
+      self,
+      cmd_obj: object,
+      project: manifest.ProjectRecord,
+      chat: manifest.ChatRecord,
+      preserved_settings: dict[str, tuple[int, object]],
+  ) -> pathlib.Path:
+    """Loads ``chat`` after ``reinitialize()`` and restores display settings.
 
     Args:
       cmd_obj: Bound PyMOL ``cmd`` instance.
+      project: Target project record.
+      chat: Target chat record.
+      preserved_settings: Display/hardware settings snapshotted pre-reset.
+
+    Returns:
+      Path to the chat's ``.pse`` file.
+    """
+    tmp_pse_path = self.chat_session_path(project, chat)
+    if tmp_pse_path.is_file() and tmp_pse_path.stat().st_size > 0:
+      cmd_obj.load(str(tmp_pse_path), quiet=1)
+    self._restore_display_settings(cmd_obj, preserved_settings)
+    self._drain_object_setting_updates(cmd_obj)
+    self._bind_pymol_paths(project, chat)
+    return tmp_pse_path
+
+  def _drain_object_setting_updates(self, cmd_obj: object) -> bool:
+    """Drains per-object setting update queues and reports real changes.
+
+    Args:
+      cmd_obj: Bound PyMOL ``cmd`` instance.
+
+    Returns:
+      True if any object recorded non-internal setting changes.
     """
     try:
       tmp_objects = cmd_obj.get_object_list("all")
     except Exception:
-      return
+      return False
+    tmp_internal = self._internal_setting_indices()
+    tmp_changed = False
     for tmp_name in tmp_objects:
       try:
-        cmd_obj.get_setting_updates(tmp_name)
+        tmp_updates = cmd_obj.get_setting_updates(tmp_name) or ()
       except Exception:
         continue
+      if any(int(tmp_index) not in tmp_internal for tmp_index in tmp_updates):
+        tmp_changed = True
+    return tmp_changed
 
   def _restore_previous_session_on_error(
       self,
@@ -1148,14 +1211,11 @@ class ProjectLibrary:
       previous_chat: Chat that was open before the failed switch.
       preserved_settings: Display/hardware settings snapshotted pre-reset.
     """
-    tmp_prev_pse = self.chat_session_path(previous_project, previous_chat)
     try:
       cmd_obj.reinitialize()
-      if tmp_prev_pse.is_file() and tmp_prev_pse.stat().st_size > 0:
-        cmd_obj.load(str(tmp_prev_pse), quiet=1)
-      self._restore_display_settings(cmd_obj, preserved_settings)
-      self._drain_object_setting_updates(cmd_obj)
-      self._bind_pymol_paths(previous_project, previous_chat)
+      self._load_session_into_pymol(
+          cmd_obj, previous_project, previous_chat, preserved_settings
+      )
       self._dirty = False
       self._dirty_since = None
       self._ignore_next_setting_updates = True
@@ -1264,11 +1324,7 @@ class ProjectLibrary:
     Returns:
       Path to the written ZIP archive.
     """
-    if (
-        self._current_project is not None
-        and self._current_project.project_id == project_id
-        and self._current_chat is not None
-    ):
+    if self._is_active_project(project_id) and self._current_chat is not None:
       self.save_current_chat()
     tmp_project = self._find_project(project_id)
     return archive.export_project_zip(
@@ -1284,10 +1340,9 @@ class ProjectLibrary:
     Returns:
       Newly imported ``ProjectRecord``.
     """
-    tmp_existing = [tmp_proj.folder for tmp_proj in self.list_projects()]
-    tmp_existing.extend(
-        tmp_proj.title for tmp_proj in self.list_projects()
-    )
+    tmp_projects = self.list_projects()
+    tmp_existing = [tmp_proj.folder for tmp_proj in tmp_projects]
+    tmp_existing.extend(tmp_proj.title for tmp_proj in tmp_projects)
     return archive.import_project_zip(source_zip, self.root, tmp_existing)
 
   def import_pse_as_chat(
@@ -1306,41 +1361,12 @@ class ProjectLibrary:
     """
     if self._current_chat is not None:
       self.save_current_chat()
-    if project_id is None:
-      if self._current_project is not None:
-        tmp_project = self._find_project(self._current_project.project_id)
-      else:
-        tmp_project = self.ensure_unsorted()
-    else:
-      tmp_project = self._find_project(project_id)
-    tmp_title = naming.unique_name(
-        naming.sanitize_name(pse_path.stem, fallback=DEFAULT_CHAT_TITLE),
-        [tmp_item.title for tmp_item in tmp_project.chats],
-    )
-    tmp_file = naming.unique_filename(
-        tmp_title, ".pse", [tmp_item.file for tmp_item in tmp_project.chats]
-    )
-    tmp_dest = (
-        self.project_dir(tmp_project) / manifest.SESSIONS_DIR_NAME / tmp_file
-    )
-    tmp_dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(str(pse_path), str(tmp_dest))
-    tmp_now = manifest.utc_now_iso()
-    tmp_chat = manifest.ChatRecord(
-        chat_id=uuid.uuid4().hex,
-        title=tmp_title,
-        file=tmp_file,
-        created=tmp_now,
-        modified=tmp_now,
-        forked_from=None,
-    )
-    manifest.write_project_manifest(
-        self.project_dir(tmp_project),
-        dataclasses.replace(
-            tmp_project,
-            modified=tmp_now,
-            chats=[tmp_chat, *tmp_project.chats],
-        ),
+    tmp_project = self._resolve_target_project(project_id)
+    tmp_chat = self._append_chat(
+        tmp_project,
+        pse_path.stem,
+        copy_from=pse_path,
+        require_source=True,
     )
     return self.open_chat(
         tmp_project.project_id, tmp_chat.chat_id, save_current=False
@@ -1378,13 +1404,7 @@ class ProjectLibrary:
     tmp_fallback = self._pick_fallback_chat(
         preferred_project_id=tmp_unsorted.project_id
     )
-    if tmp_fallback is not None:
-      return self.open_chat(
-          tmp_fallback[0].project_id,
-          tmp_fallback[1].chat_id,
-          save_current=False,
-      )
-    return self.create_chat(tmp_unsorted.project_id, open_chat=True)
+    return self._open_fallback_or_new_chat(tmp_fallback)
 
   def is_current_session_empty(self) -> bool:
     """Tells whether the active PyMOL session holds no objects or scenes.
@@ -1457,30 +1477,6 @@ class ProjectLibrary:
         tmp_scenes,
     )
 
-  def _has_object_setting_updates(self, cmd_obj: object) -> bool:
-    """Checks and drains per-object PyMOL setting update queues.
-
-    Args:
-      cmd_obj: Bound PyMOL ``cmd`` instance.
-
-    Returns:
-      True if any object recorded non-internal setting changes.
-    """
-    try:
-      tmp_objects = cmd_obj.get_object_list("all")
-    except Exception:
-      return False
-    tmp_internal = self._internal_setting_indices()
-    tmp_changed = False
-    for tmp_name in tmp_objects:
-      try:
-        tmp_updates = cmd_obj.get_setting_updates(tmp_name) or ()
-      except Exception:
-        continue
-      if any(int(tmp_index) not in tmp_internal for tmp_index in tmp_updates):
-        tmp_changed = True
-    return tmp_changed
-
   def mark_dirty(self) -> None:
     """Marks the active chat as having unsaved modifications."""
     if not self._dirty:
@@ -1529,16 +1525,17 @@ class ProjectLibrary:
       ):
         tmp_changed = True
 
-    if self._has_object_setting_updates(tmp_cmd):
-      tmp_changed = True
-
-    tmp_fingerprint = self.take_fingerprint()
-    if tmp_fingerprint != self._baseline_fingerprint:
-      self._baseline_fingerprint = tmp_fingerprint
+    if self._drain_object_setting_updates(tmp_cmd):
       tmp_changed = True
 
     if any(str(tmp_line).strip() for tmp_line in feedback):
       tmp_changed = True
+
+    if not self._dirty and not tmp_changed:
+      tmp_fingerprint = self.take_fingerprint()
+      if tmp_fingerprint != self._baseline_fingerprint:
+        self._baseline_fingerprint = tmp_fingerprint
+        tmp_changed = True
 
     if tmp_changed:
       self.mark_dirty()
@@ -1556,6 +1553,32 @@ class ProjectLibrary:
       return False
     self.save_current_chat()
     return True
+
+  def locked_chat_keys(
+      self,
+      projects: Sequence[manifest.ProjectRecord],
+  ) -> frozenset[tuple[str, str]]:
+    """Returns ``(project_id, chat_id)`` pairs locked by other live windows.
+
+    Args:
+      projects: Pre-loaded project records to inspect.
+
+    Returns:
+      Frozenset of ``(project_id, chat_id)`` pairs held by other windows.
+    """
+    tmp_now = self._clock()
+    tmp_locked: set[tuple[str, str]] = set()
+    for tmp_project in projects:
+      tmp_dir = self.project_dir(tmp_project)
+      for tmp_chat in tmp_project.chats:
+        if locks.is_locked_by_other(
+            tmp_dir,
+            tmp_chat.chat_id,
+            self.owner_id,
+            now=tmp_now,
+        ):
+          tmp_locked.add((tmp_project.project_id, tmp_chat.chat_id))
+    return frozenset(tmp_locked)
 
   def is_chat_locked(self, project_id: str, chat_id: str) -> bool:
     """Tells whether ``chat_id`` is currently locked by another live window.

@@ -1713,3 +1713,15 @@ def build_projects_sidebar_stylesheet(palette: ThemePalette) -> str:
       f"  font-size: 11px;\n"
       f"}}\n"
   )
+
+
+def build_projects_dialog_stylesheet(palette: ThemePalette) -> str:
+  """Builds a scoped QSS stylesheet for #pymol3_projects_pse_dialog.
+
+  Args:
+    palette: Active dark or light ThemePalette.
+
+  Returns:
+    Qt stylesheet string scoped to #pymol3_projects_pse_dialog.
+  """
+  return _build_dialog_base_stylesheet("#pymol3_projects_pse_dialog", palette)

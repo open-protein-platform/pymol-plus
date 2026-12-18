@@ -10,8 +10,9 @@ import os
 import pathlib
 import socket
 import sys
-import tempfile
 import time
+
+from pymol3._projects import manifest
 
 LOCKS_DIR_NAME = ".locks"
 """Hidden directory inside a project folder holding per-chat lock files."""
@@ -221,29 +222,6 @@ def _read_lock_info(lock_path: pathlib.Path) -> LockInfo | None:
     return None
 
 
-def _write_lock_atomic(lock_path: pathlib.Path, info: LockInfo) -> None:
-  """Atomically replaces ``lock_path`` with serialized ``info``.
-
-  Args:
-    lock_path: Target lock file path.
-    info: Lock metadata to serialize.
-  """
-  lock_path.parent.mkdir(parents=True, exist_ok=True)
-  tmp_descriptor, tmp_temp_name = tempfile.mkstemp(
-      dir=str(lock_path.parent),
-      prefix=f".{lock_path.stem}.",
-      suffix=".tmp",
-  )
-  tmp_temp_path = pathlib.Path(tmp_temp_name)
-  try:
-    with os.fdopen(tmp_descriptor, "w", encoding="utf-8") as tmp_handle:
-      json.dump(info.to_dict(), tmp_handle)
-    os.replace(str(tmp_temp_path), str(lock_path))
-  except Exception:
-    tmp_temp_path.unlink(missing_ok=True)
-    raise
-
-
 def acquire_lock(
     project_dir: pathlib.Path,
     chat_id: str,
@@ -288,9 +266,10 @@ def acquire_lock(
     except FileExistsError:
       tmp_existing = _read_lock_info(tmp_lock_path)
       if tmp_existing is not None and tmp_existing.owner_id == owner_id:
-        _write_lock_atomic(
+        manifest.atomic_write_json(
             tmp_lock_path,
-            dataclasses.replace(tmp_existing, heartbeat=tmp_now),
+            dataclasses.replace(tmp_existing, heartbeat=tmp_now).to_dict(),
+            indent=None,
         )
         return tmp_lock_path
       if tmp_existing is None or is_lock_stale(
@@ -340,9 +319,10 @@ def refresh_lock(
   tmp_existing = _read_lock_info(tmp_lock_path)
   if tmp_existing is None or tmp_existing.owner_id != owner_id:
     return
-  _write_lock_atomic(
+  manifest.atomic_write_json(
       tmp_lock_path,
-      dataclasses.replace(tmp_existing, heartbeat=tmp_now),
+      dataclasses.replace(tmp_existing, heartbeat=tmp_now).to_dict(),
+      indent=None,
   )
 
 
@@ -385,8 +365,6 @@ def is_locked_by_other(
     True when another active window holds the lock.
   """
   tmp_lock_path = lock_file_path(project_dir, chat_id)
-  if not tmp_lock_path.exists():
-    return False
   tmp_existing = _read_lock_info(tmp_lock_path)
   if tmp_existing is None:
     return False
