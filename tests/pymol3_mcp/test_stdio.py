@@ -1,17 +1,27 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """End-to-end tests: an MCP client drives ``python -m pymol3.mcp``."""
 
+from __future__ import annotations
+
 import asyncio
+import importlib
 import os
 import pathlib
 import sys
 
 import pytest
-from mcp.client import client as mcp_client
-from mcp.client import stdio
 
 from pymol3 import _bridge_discovery
 from pymol3 import _mcp_session
+
+if os.environ.get("PYMOL3_TESTS_REQUIRE_MCP") != "1":
+  pytest.importorskip("mcp", exc_type=ImportError)
+
+mcp_client = importlib.import_module("mcp.client.client")
+"""MCP client module loaded once mcp availability is confirmed."""
+
+stdio = importlib.import_module("mcp.client.stdio")
+"""MCP stdio transport module loaded once mcp availability is confirmed."""
 
 _EXPECTED_TOOLS = {
     "run_pymol",

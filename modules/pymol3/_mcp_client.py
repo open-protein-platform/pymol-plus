@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import itertools
 import logging
+import math
 import socket
 from collections.abc import Mapping
 
@@ -122,6 +123,8 @@ class BridgeClient:
     Raises:
       BridgeUnavailable: The connection is not open or ended.
     """
+    if not math.isfinite(timeout) or timeout <= 0:
+      raise ValueError("timeout must be a positive finite number")
     if self._socket is None:
       raise BridgeUnavailable("Not connected to a PyMOL bridge.")
     _LOGGER.debug("request %s, timeout %gs", tool, timeout)

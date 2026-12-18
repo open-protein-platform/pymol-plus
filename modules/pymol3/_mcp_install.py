@@ -136,13 +136,20 @@ def _install_posix(
   tmp_folder = home / ".local" / "bin"
   tmp_link = tmp_folder / COMMAND_NAME
   tmp_folder.mkdir(parents=True, exist_ok=True)
+  tmp_target = launcher.resolve()
+  tmp_already_here = False
   if tmp_link.is_symlink():
     tmp_link.unlink()
   elif tmp_link.exists():
-    raise InstallError(
-        f"{tmp_link} exists and is not a link; remove it, then install again."
-    )
-  tmp_link.symlink_to(launcher.resolve())
+    if tmp_link.resolve() == tmp_target:
+      tmp_already_here = True
+    else:
+      raise InstallError(
+          f"{tmp_link} exists and is not a link; remove it, then install"
+          " again."
+      )
+  if not tmp_already_here:
+    tmp_link.symlink_to(tmp_target)
   tmp_on_path = _on_path(tmp_folder, os.pathsep, os.path.realpath)
   tmp_parts = [f"pymol-mcp is installed as {tmp_link}."]
   if tmp_on_path:
@@ -251,7 +258,19 @@ def _broadcast_environment_change() -> None:
   if tmp_windll is None:
     return
   tmp_result = ctypes.c_size_t()
-  tmp_windll.user32.SendMessageTimeoutW(
+  tmp_send = tmp_windll.user32.SendMessageTimeoutW
+  if hasattr(tmp_send, "argtypes"):
+    tmp_send.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.c_size_t,
+        ctypes.c_wchar_p,
+        ctypes.c_uint32,
+        ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_size_t),
+    ]
+    tmp_send.restype = ctypes.c_ssize_t
+  tmp_send(
       _HWND_BROADCAST,
       _WM_SETTINGCHANGE,
       0,

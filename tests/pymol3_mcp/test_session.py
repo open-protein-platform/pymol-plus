@@ -340,3 +340,25 @@ def test_failed_child_start_shows_its_error(monkeypatch, session):
     session.connect("headless")
 
   assert "ImportError: no libgomp" in str(tmp_error.value)
+
+
+def test_connect_live_failure_keeps_active_headless_child(
+    live_bridges, fast_headless, session
+):
+  """Failed connect('live', bad_pid) does not kill an active headless child.
+
+  Args:
+    live_bridges: Registers live bridges in discovery.
+    fast_headless: Starts the headless PyMOL in-process.
+    session: The session.
+  """
+  live_bridges(1.0)
+  session.connect("headless")
+  tmp_client_before = session._client
+  assert tmp_client_before is not None
+
+  with pytest.raises(_mcp_session.BridgeUnavailable, match="99999999"):
+    session.connect("live", 99999999)
+
+  assert session._client is tmp_client_before
+  assert session.call("list_objects", {}, 30.0)[1] == "headless PyMOL"

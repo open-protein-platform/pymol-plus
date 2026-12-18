@@ -101,3 +101,12 @@ def test_error_message_shape():
       "code": "busy",
       "message": "taken",
   }
+
+
+def test_check_hello_rejects_boolean_protocol():
+  """Boolean True is not accepted as protocol version 1."""
+  tmp_hello = _bridge_protocol.hello("secret", "pymol-mcp")
+  tmp_hello["protocol"] = True
+  with pytest.raises(_bridge_protocol.ProtocolError) as tmp_raised:
+    _bridge_protocol.check_hello(tmp_hello, "secret")
+  assert tmp_raised.value.code == "protocol_mismatch"

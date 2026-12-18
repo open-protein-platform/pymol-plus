@@ -180,13 +180,27 @@ def _windows_process_alive(pid: int) -> bool:
   tmp_query_limited_information = 0x1000
   tmp_still_active = 259
   tmp_kernel = ctypes.windll.kernel32
+  if hasattr(tmp_kernel.OpenProcess, "argtypes"):
+    tmp_kernel.OpenProcess.argtypes = [
+        ctypes.c_uint32,
+        ctypes.c_int,
+        ctypes.c_uint32,
+    ]
+    tmp_kernel.OpenProcess.restype = ctypes.c_void_p
+    tmp_kernel.GetExitCodeProcess.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_uint32),
+    ]
+    tmp_kernel.GetExitCodeProcess.restype = ctypes.c_int
+    tmp_kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+    tmp_kernel.CloseHandle.restype = ctypes.c_int
   tmp_handle = tmp_kernel.OpenProcess(
       tmp_query_limited_information, False, pid
   )
   if not tmp_handle:
     return False
   try:
-    tmp_code = ctypes.c_ulong()
+    tmp_code = ctypes.c_uint32()
     if not tmp_kernel.GetExitCodeProcess(tmp_handle, ctypes.byref(tmp_code)):
       return True
     return tmp_code.value == tmp_still_active

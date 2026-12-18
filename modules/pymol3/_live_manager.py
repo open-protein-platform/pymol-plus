@@ -165,6 +165,12 @@ class LiveModeManager(QtCore.QObject):
     self._dialogs: list[_live_dialogs.LiveDialog] = []
     """The open dialogs, kept from deletion and restyled while shown."""
 
+    self._answers_lock = threading.Lock()
+    """Protects ``_pending_answers`` across bridge and GUI threads."""
+
+    self._pending_answers: list[_Answer] = []
+    """Unresolved confirmation answers cancelled if live mode stops."""
+
     self._scheme = _theme.detect_color_scheme()
     """The colour scheme the panel and the dialogs are drawn in."""
     # </editor-fold>
@@ -256,13 +262,21 @@ class LiveModeManager(QtCore.QObject):
   def stop(self) -> None:
     """Stops the bridge, if it runs; the stored choice stays.
 
-    Open questions close first, which answers them with Deny, so no
-    client gets in after live mode was switched off.
+    Open questions and any queued questions not yet shown are resolved
+    with Deny first, so no client gets in after live mode was switched
+    off and ``stop`` never blocks waiting for a queued confirmation.
     """
+    self.flush_to_panel()
+    tmp_bridge, self._bridge = self._bridge, None
+    with self._answers_lock:
+      tmp_pending = list(self._pending_answers)
+    for tmp_answer in tmp_pending:
+      if not tmp_answer.done.is_set():
+        tmp_answer.value = False
+        tmp_answer.done.set()
     for tmp_dialog in list(self._dialogs):
       if isinstance(tmp_dialog, _live_dialogs.LiveQuestionDialog):
         tmp_dialog.reject()
-    tmp_bridge, self._bridge = self._bridge, None
     if tmp_bridge is not None:
       tmp_bridge.stop()
     self._show_connected(False)
@@ -278,11 +292,20 @@ class LiveModeManager(QtCore.QObject):
       True for Allow, False for Deny, None without an answer in time.
     """
     tmp_answer = _Answer()
-    self._question_requested.emit(client, tmp_answer)
-    # The question gives up after the timeout itself; the extra second
-    # only covers the hand-over to the GUI thread.
-    tmp_answer.done.wait(bridge.CONFIRM_TIMEOUT + 1.0)
-    return tmp_answer.value
+    with self._answers_lock:
+      if self._bridge is None:
+        return False
+      self._pending_answers.append(tmp_answer)
+    try:
+      self._question_requested.emit(client, tmp_answer)
+      # The question gives up after the timeout itself; the extra second
+      # only covers the hand-over to the GUI thread.
+      tmp_answer.done.wait(bridge.CONFIRM_TIMEOUT + 1.0)
+      return tmp_answer.value
+    finally:
+      with self._answers_lock:
+        if tmp_answer in self._pending_answers:
+          self._pending_answers.remove(tmp_answer)
 
   def apply_theme(self, scheme: str) -> None:
     """Draws the status panel and the open dialogs in a colour scheme.
@@ -518,6 +541,11 @@ class LiveModeManager(QtCore.QObject):
       client: The client's name.
       answer: Receives the user's answer.
     """
+    if self._bridge is None or answer.done.is_set():
+      if not answer.done.is_set():
+        answer.value = False
+        answer.done.set()
+      return
     tmp_dialog = _live_dialogs.LiveQuestionDialog(
         client, bridge.CONFIRM_TIMEOUT, self._window, self._scheme
     )

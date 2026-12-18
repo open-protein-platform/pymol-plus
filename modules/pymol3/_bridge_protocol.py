@@ -165,7 +165,11 @@ def check_hello(message: Mapping[str, object], token: str) -> None:
   ):
     raise ProtocolError("bad_token", "wrong or missing token")
   tmp_version = message.get("protocol")
-  if tmp_version != PROTOCOL_VERSION:
+  if (
+      isinstance(tmp_version, bool)
+      or not isinstance(tmp_version, int)
+      or tmp_version != PROTOCOL_VERSION
+  ):
     raise ProtocolError(
         "protocol_mismatch",
         f"PyMOL+ speaks bridge protocol {PROTOCOL_VERSION}, pymol-mcp"

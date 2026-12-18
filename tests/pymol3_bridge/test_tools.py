@@ -6,6 +6,7 @@ import struct
 import pytest
 
 from pymol import cmd
+from pymol3 import _bridge_exec
 from pymol3 import _bridge_tools
 
 
@@ -330,3 +331,81 @@ def test_compressed_session_is_what_its_echo_says(capsys, tmp_path):
 
   assert f"PyMOL>save {tmp_file}" in capsys.readouterr().out.splitlines()
   assert tmp_file.read_bytes()[:2] == b"\x1f\x8b"
+
+
+def test_render_image_writes_named_png_file_for_opengl_mode(monkeypatch):
+  """render_image passes a .png path to cmd.png so HaveGUI ray=0 works.
+
+  Args:
+    monkeypatch: Wraps ``cmd.png`` to verify its filename argument.
+  """
+  tmp_seen = []
+  tmp_real_png = cmd.png
+
+  def _recording_png(filename, *args, **kwargs):
+    """Records filename passed to ``cmd.png`` and delegates to real ``png``.
+
+    Args:
+      filename: PNG target path.
+      *args: Extra positional arguments.
+      **kwargs: Extra keyword arguments.
+
+    Returns:
+      Underlying ``cmd.png`` result.
+    """
+    tmp_seen.append(filename)
+    return tmp_real_png(filename, *args, **kwargs)
+
+  monkeypatch.setattr(cmd, "png", _recording_png)
+  _, tmp_image = _call("render_image", {"ray": False, "width": 64})
+  assert len(tmp_seen) == 1
+  assert isinstance(tmp_seen[0], str) and tmp_seen[0].endswith(".png")
+  assert tmp_image[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def test_render_image_zero_viewport_falls_back_safely(monkeypatch):
+  """Zero viewport dimensions do not cause ZeroDivisionError.
+
+  Args:
+    monkeypatch: Patches ``cmd.get_viewport``.
+  """
+  monkeypatch.setattr(cmd, "get_viewport", lambda: (0, 0))
+  assert _bridge_tools._image_size(cmd, 320, 0) == (320, 240)
+  assert _bridge_tools._image_size(cmd, 0, 240) == (320, 240)
+
+
+def test_measure_contacts_uses_current_state_consistently():
+  """measure(kind='contacts') compares pairs and coordinates in active state."""
+  cmd.reinitialize()
+  cmd.pseudoatom("obj_a", pos=[0.0, 0.0, 0.0], state=1)
+  cmd.pseudoatom("obj_b", pos=[10.0, 0.0, 0.0], state=1)
+  cmd.pseudoatom("obj_a", pos=[0.0, 0.0, 0.0], state=2)
+  cmd.pseudoatom("obj_b", pos=[2.0, 0.0, 0.0], state=2)
+  cmd.set("state", 2)
+
+  tmp_contacts, _ = _call(
+      "measure",
+      {"kind": "contacts", "selections": ["obj_a", "obj_b"], "cutoff": 3.0},
+  )
+  assert len(tmp_contacts) == 1
+  assert tmp_contacts[0]["distance"] == pytest.approx(2.0, abs=1e-3)
+
+
+def test_run_pymol_clears_unclosed_block_and_continuation():
+  """An unclosed python block or trailing backslash does not wedge parser."""
+  _call("run_pymol", {"lines": "python\nx = 1"})
+  _call("run_pymol", {"lines": "fragment gly\\"})
+  _call("run_pymol", {"lines": "pseudoatom after_unclosed"})
+  assert "after_unclosed" in cmd.get_names("objects")
+
+
+def test_run_pymol_stops_lines_when_timed_out(monkeypatch):
+  """run_pymol checks _bridge_exec.is_timed_out before each line.
+
+  Args:
+    monkeypatch: Forces ``_bridge_exec.is_timed_out`` to return True.
+  """
+  monkeypatch.setattr(_bridge_exec, "is_timed_out", lambda: True)
+  with pytest.raises(TimeoutError):
+    _call("run_pymol", {"lines": "pseudoatom never_created"})
+  assert "never_created" not in cmd.get_names("objects")

@@ -385,3 +385,33 @@ def test_gui_thread_command_finishes_in_queue_mode(monkeypatch):
 
   assert tmp_outcome.ok, tmp_outcome.error
   assert "first" in cmd.get_scene_list()
+
+
+def test_stop_does_not_raise_async_exception_during_cleanup(monkeypatch):
+  """_stop skips _raise_in_thread once the worker has entered cleanup.
+
+  Args:
+    monkeypatch: Records ``_raise_in_thread`` calls.
+  """
+  tmp_raised = []
+  monkeypatch.setattr(
+      _bridge_exec,
+      "_raise_in_thread",
+      lambda thread, error: tmp_raised.append((thread, error)),
+  )
+  tmp_executor = _bridge_exec.Executor(cmd, "fd")
+  tmp_request = _bridge_exec._Request()
+  tmp_request.in_cleanup = True
+  tmp_gate = threading.Event()
+  tmp_worker = threading.Thread(target=lambda: tmp_gate.wait(2.0), daemon=True)
+  tmp_worker.start()
+  try:
+    monkeypatch.setattr(_bridge_exec, "INTERRUPT_GRACE", 0.01)
+    monkeypatch.setattr(_bridge_exec, "EXCEPTION_GRACE", 0.01)
+    tmp_outcome = tmp_executor._stop(tmp_worker, tmp_request, 0.1)
+    assert tmp_outcome.timed_out
+    assert tmp_raised == []
+  finally:
+    tmp_gate.set()
+    tmp_worker.join(2.0)
+    tmp_executor._clear_interrupt()

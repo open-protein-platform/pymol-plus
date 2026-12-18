@@ -347,3 +347,36 @@ def test_install_failure_shows_message(window, monkeypatch):
   )
   assert "no pymol-mcp launcher" in tmp_dialog.lbl_message.text()
   tmp_dialog.btn_close.click()
+
+
+@_POSIX_ONLY
+def test_posix_install_relink_self_and_existing_regular_target(
+    monkeypatch, tmp_path
+):
+  """Re-running install when pymol-mcp resolves to ~/.local/bin works cleanly.
+
+  Args:
+    monkeypatch: Sets HOME and PATH.
+    tmp_path: Holds the fake home and app directories.
+  """
+  tmp_home = tmp_path / "home"
+  tmp_bin = tmp_home / ".local" / "bin"
+  tmp_bin.mkdir(parents=True)
+  monkeypatch.setenv("HOME", str(tmp_home))
+  monkeypatch.setenv("PATH", str(tmp_bin))
+  monkeypatch.delenv("PYMOL_APP_ROOT", raising=False)
+  monkeypatch.setattr(_mcp_install.sys, "platform", "linux")
+
+  tmp_real_launcher = _make_app(tmp_path / "app")
+  tmp_link = tmp_bin / _mcp_install.COMMAND_NAME
+  tmp_link.symlink_to(tmp_real_launcher)
+  tmp_result = _mcp_install.install()
+  assert tmp_result.command == tmp_link
+  assert tmp_link.resolve() == tmp_real_launcher.resolve()
+
+  tmp_link.unlink()
+  tmp_link.write_text("#!/bin/sh\n", encoding="utf-8")
+  tmp_link.chmod(0o755)
+  tmp_regular_result = _mcp_install.install()
+  assert tmp_regular_result.command == tmp_link
+  assert tmp_link.is_file() and not tmp_link.is_symlink()

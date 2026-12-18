@@ -14,8 +14,11 @@ from __future__ import annotations
 import ast
 import math
 import pathlib
+import tempfile
 from collections.abc import Callable
 from collections.abc import Mapping
+
+from pymol3 import _bridge_exec
 
 MAX_IMAGE_SIDE = 1600
 """The longest side of a rendered image, in pixels, to keep it light."""
@@ -141,13 +144,23 @@ def run_pymol(cmd: object, args: Mapping[str, object]) -> tuple:
   """
   tmp_arguments = _arguments(args, {}, ("lines",))
   tmp_parser = cmd._parser
-  for tmp_line in str(tmp_arguments["lines"]).splitlines():
-    tmp_in_block = (
-        tmp_parser.layer[tmp_parser.nest + 1].embed_sentinel is not None
-    )
-    if not tmp_in_block:
-      _echo(cmd, tmp_line)
-    tmp_parser.parse(tmp_line, 0)
+  tmp_layer = tmp_parser.layer[tmp_parser.nest + 1]
+  tmp_had_sentinel = tmp_layer.embed_sentinel is not None
+  tmp_prev_cont = tmp_layer.cont
+  try:
+    for tmp_line in str(tmp_arguments["lines"]).splitlines():
+      if _bridge_exec.is_timed_out():
+        raise TimeoutError("timed out")
+      tmp_in_block = tmp_layer.embed_sentinel is not None
+      if not tmp_in_block:
+        _echo(cmd, tmp_line)
+      tmp_parser.parse(tmp_line, 0)
+  finally:
+    if not tmp_had_sentinel:
+      tmp_layer.embed_sentinel = None
+      tmp_layer.cont = tmp_prev_cont
+      if hasattr(tmp_layer, "embed_list"):
+        del tmp_layer.embed_list
   return None, None
 
 
@@ -293,12 +306,13 @@ def set_view(cmd: object, args: Mapping[str, object]) -> tuple:
   return None, None
 
 
-def _atom_labels(cmd: object, selection: str) -> dict:
+def _atom_labels(cmd: object, selection: str, state: int = -1) -> dict:
   """Labels and places every atom of a selection.
 
   Args:
     cmd: PyMOL's cmd module.
     selection: The atoms.
+    state: State number to query, or ``-1`` for the current state.
 
   Returns:
     For each ``(object, index)``, its label ``object/chain/resn`resi/name``
@@ -306,7 +320,7 @@ def _atom_labels(cmd: object, selection: str) -> dict:
   """
   tmp_atoms = {}
   cmd.iterate_state(
-      -1,
+      state,
       selection,
       "atoms[(model, index)] = ("
       "f'{model}/{chain}/{resn}`{resi}/{name}', (x, y, z))",
@@ -350,13 +364,21 @@ def measure(cmd: object, args: Mapping[str, object]) -> tuple:
   if len(tmp_selections) != 2:
     raise ValueError("contacts needs 2 selections")
   tmp_cutoff = float(tmp_arguments["cutoff"])
+  tmp_state = max(1, int(cmd.get_state()))
   tmp_pairs = cmd.find_pairs(
-      tmp_selections[0], tmp_selections[1], cutoff=tmp_cutoff, mode=0
+      tmp_selections[0],
+      tmp_selections[1],
+      state1=tmp_state,
+      state2=tmp_state,
+      cutoff=tmp_cutoff,
+      mode=0,
   )
   if not tmp_pairs:
     return [], None
   tmp_atoms = _atom_labels(
-      cmd, f"({tmp_selections[0]}) or ({tmp_selections[1]})"
+      cmd,
+      f"({tmp_selections[0]}) or ({tmp_selections[1]})",
+      state=tmp_state,
   )
   tmp_contacts = []
   for tmp_first, tmp_second in tmp_pairs:
@@ -419,6 +441,8 @@ def _image_size(cmd: object, width: int, height: int) -> tuple:
     The width and height in pixels.
   """
   tmp_view_width, tmp_view_height = cmd.get_viewport()
+  if tmp_view_width <= 0 or tmp_view_height <= 0:
+    tmp_view_width, tmp_view_height = 640, 480
   if width <= 0 and height <= 0:
     width, height = tmp_view_width, tmp_view_height
   elif width <= 0:
@@ -438,19 +462,27 @@ def render_image(cmd: object, args: Mapping[str, object]) -> tuple:
 
   Returns:
     No value, and the PNG image.
+
+  Raises:
+    RuntimeError: PyMOL did not write a PNG image.
   """
   tmp_arguments = _arguments(args, {"width": 0, "height": 0, "ray": True})
   tmp_width, tmp_height = _image_size(
       cmd, int(tmp_arguments["width"]), int(tmp_arguments["height"])
   )
-  # Without a file name PyMOL returns the PNG's bytes.
-  return None, cmd.png(
-      None,
-      width=tmp_width,
-      height=tmp_height,
-      ray=int(bool(tmp_arguments["ray"])),
-      quiet=1,
-  )
+  # Writing a temporary file works in both ray-traced and live OpenGL modes.
+  with tempfile.TemporaryDirectory(prefix="pymol-mcp-") as tmp_folder:
+    tmp_path = pathlib.Path(tmp_folder) / "render.png"
+    cmd.png(
+        str(tmp_path),
+        width=tmp_width,
+        height=tmp_height,
+        ray=int(bool(tmp_arguments["ray"])),
+        quiet=1,
+    )
+    if not tmp_path.is_file() or tmp_path.stat().st_size == 0:
+      raise RuntimeError("PyMOL did not write a PNG image")
+    return None, tmp_path.read_bytes()
 
 
 def save(cmd: object, args: Mapping[str, object]) -> tuple:

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import math
 import os
 import select
 import socket
@@ -170,9 +171,20 @@ class BridgeServer:
         "mode": self.mode,
         "version": self._pymol_version(),
     }
-    if self.mode == "live":
-      _bridge_discovery.write_instance(self._info)
-    self._spawn(self._accept_loop, "pymol3-bridge-accept")
+    try:
+      if self.mode == "live":
+        _bridge_discovery.write_instance(self._info)
+      self._spawn(self._accept_loop, "pymol3-bridge-accept")
+    except Exception:
+      self._listener = None
+      tmp_wake, self._wake = self._wake, None
+      with contextlib.suppress(OSError):
+        tmp_listener.close()
+      if tmp_wake is not None:
+        for tmp_socket in tmp_wake:
+          with contextlib.suppress(OSError):
+            tmp_socket.close()
+      raise
     self._set_state("listening")
     return dict(self._info)
 
@@ -329,8 +341,11 @@ class BridgeServer:
       return False
     tmp_client = str(tmp_hello.get("client") or "an MCP client")
     with self._lock:
+      if self._listener is None:
+        return False
       tmp_busy = self._slot_taken
-      self._slot_taken = True
+      if not tmp_busy:
+        self._slot_taken = True
     if tmp_busy:
       self._refuse(connection, "busy", BUSY_MESSAGE)
       return False
@@ -450,15 +465,23 @@ class BridgeServer:
           ),
       )
     else:
+      tmp_raw_timeout = message.get("timeout")
       try:
-        tmp_timeout = float(
-            message.get("timeout") or _bridge_protocol.DEFAULT_TIMEOUT
+        tmp_timeout = (
+            _bridge_protocol.DEFAULT_TIMEOUT
+            if tmp_raw_timeout is None
+            else float(tmp_raw_timeout)
         )
       except (TypeError, ValueError):
         tmp_timeout = _bridge_protocol.DEFAULT_TIMEOUT
-      _LOGGER.debug("running %s", tmp_tool_name)
-      tmp_outcome = self.executor.run(
-          lambda: tmp_tool(self._cmd, tmp_arguments), tmp_timeout
-      )
-      _LOGGER.debug("%s ended: ok=%s", tmp_tool_name, tmp_outcome.ok)
+      if not math.isfinite(tmp_timeout) or tmp_timeout <= 0:
+        tmp_outcome = _bridge_exec.Outcome(
+            ok=False, error="timeout must be a positive finite number"
+        )
+      else:
+        _LOGGER.debug("running %s", tmp_tool_name)
+        tmp_outcome = self.executor.run(
+            lambda: tmp_tool(self._cmd, tmp_arguments), tmp_timeout
+        )
+        _LOGGER.debug("%s ended: ok=%s", tmp_tool_name, tmp_outcome.ok)
     return tmp_outcome.to_message(message.get("id"))

@@ -92,9 +92,11 @@ class LiveDialog(QtWidgets.QDialog):
 
     self.lbl_heading = QtWidgets.QLabel(heading, self)
     """The bold first line."""
+    self.lbl_heading.setTextFormat(QtCore.Qt.TextFormat.PlainText)
 
     self.lbl_message = QtWidgets.QLabel(message, self)
     """The text below the heading."""
+    self.lbl_message.setTextFormat(QtCore.Qt.TextFormat.PlainText)
 
     self.frame_card: QtWidgets.QFrame | None = (
         QtWidgets.QFrame(self) if in_card else None

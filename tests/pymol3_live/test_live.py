@@ -384,3 +384,22 @@ def test_escape_close_and_enter_deny(window):
     tmp_way(_question_box())
     assert conftest.wait_for(lambda: tmp_answers == [False])
     assert conftest.wait_for(lambda: _question_box() is None)
+
+
+def test_stop_cancels_queued_question_without_opening_dialog(window):
+  """Stopping live mode resolves queued questions to Deny with no ghost box.
+
+  Args:
+    window: The main window.
+  """
+  _start_app(window)
+  _live_actions(window)[0].trigger()
+  tmp_manager = _live_manager.manager_for(window)
+  tmp_answer = _live_manager._Answer()
+  with tmp_manager._answers_lock:
+    tmp_manager._pending_answers.append(tmp_answer)
+  tmp_manager.stop()
+  assert tmp_answer.done.is_set()
+  assert tmp_answer.value is False
+  tmp_manager._LiveModeManager__slot_ask_user("late-client", tmp_answer)
+  assert _question_box() is None

@@ -152,6 +152,36 @@ class Session:
       BridgeUnavailable: The PyMOL asked for cannot be used.
     """
     with self._lock:
+      if mode == "live" and self._child is not None:
+        tmp_prev_client = self._client
+        tmp_prev_label = self._label
+        tmp_prev_mode = self._mode
+        tmp_prev_lost = self._lost
+        self._client = None
+        self._lost = None
+        self._mode = mode
+        try:
+          self._open(instance)
+        except BridgeUnavailable:
+          self._client = tmp_prev_client
+          self._label = tmp_prev_label
+          self._mode = tmp_prev_mode
+          self._lost = tmp_prev_lost
+          raise
+        if tmp_prev_client is not None:
+          tmp_prev_client.close()
+        self._stop_child()
+        return f"Connected to {self._label}."
+      if mode == "live" and instance is not None:
+        tmp_pids = {
+            tmp_entry.get("pid")
+            for tmp_entry in _bridge_discovery.list_instances()
+        }
+        if instance not in tmp_pids:
+          raise BridgeUnavailable(
+              f"No live PyMOL+ with process id {instance}; call"
+              " list_instances to see the running ones."
+          )
       self._drop_client()
       self._lost = None
       self._mode = mode

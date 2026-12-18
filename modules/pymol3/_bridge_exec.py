@@ -125,6 +125,26 @@ class _Request:
     self.stopped = threading.Event()
     """Set once PyMOL's interrupt flag was raised for this request."""
 
+    self.lock = threading.Lock()
+    """Protects transition into cleanup so async TimeoutError cannot race."""
+
+    self.in_cleanup = False
+    """Set True once the worker enters cleanup and must not be interrupted."""
+
+
+_CURRENT_REQUEST = threading.local()
+"""Thread-local holding the active ``_Request`` on a worker thread."""
+
+
+def is_timed_out() -> bool:
+  """Tells whether the current worker request has timed out.
+
+  Returns:
+    True when the running request's ``stopped`` flag is set.
+  """
+  tmp_request = getattr(_CURRENT_REQUEST, "request", None)
+  return bool(tmp_request is not None and tmp_request.stopped.is_set())
+
 
 class _GuiCaller:
   """Hands work to the GUI thread with PyMOL's API lock let go.
@@ -293,36 +313,51 @@ class Executor:
     """
     tmp_outcome = Outcome(ok=False)
     tmp_output = ""
-    with self._cmd.lock_api:
-      tmp_capture = None
-      try:
-        if self.feedback == "queue":
-          tmp_earlier = self._drain()
-          with self._lines_lock:
-            self._panel_lines.extend(tmp_earlier)
-        else:
-          tmp_capture = _FdCapture()
-        tmp_value, tmp_image = operation()
-        tmp_outcome = Outcome(ok=True, value=tmp_value, image_png=tmp_image)
-      # A tool may fail in any way, and a timeout ends it with the exception
-      # raised in this thread; each becomes the request's error.
-      except (Exception, SystemExit) as exception:
-        tmp_outcome = Outcome(
-            ok=False,
-            error="".join(
-                traceback.format_exception_only(type(exception), exception)
-            ).strip(),
-        )
-      finally:
-        if tmp_capture is not None:
-          tmp_output = tmp_capture.stop()
-        if self.feedback == "queue":
-          tmp_lines = self._drain()
-          with self._lines_lock:
-            self._request_lines.extend(tmp_lines)
-          tmp_output = "".join(f"{tmp_line}\n" for tmp_line in tmp_lines)
-        if request.stopped.is_set():
-          self._clear_interrupt()
+    _CURRENT_REQUEST.request = request
+    try:
+      with self._cmd.lock_api:
+        tmp_capture = None
+        try:
+          try:
+            if self.feedback == "queue":
+              tmp_earlier = self._drain()
+              with self._lines_lock:
+                self._panel_lines.extend(tmp_earlier)
+            else:
+              tmp_capture = _FdCapture()
+            tmp_value, tmp_image = operation()
+            tmp_outcome = Outcome(
+                ok=True, value=tmp_value, image_png=tmp_image
+            )
+          # A tool may fail in any way, and a timeout ends it with the
+          # exception raised in this thread; each becomes the request's error.
+          except (Exception, SystemExit) as exception:
+            tmp_outcome = Outcome(
+                ok=False,
+                error="".join(
+                    traceback.format_exception_only(type(exception), exception)
+                ).strip(),
+            )
+          finally:
+            with request.lock:
+              request.in_cleanup = True
+        except TimeoutError as exception:
+          tmp_outcome = Outcome(
+              ok=False,
+              error=f"TimeoutError: {exception}".rstrip(": "),
+          )
+        finally:
+          if tmp_capture is not None:
+            tmp_output = tmp_capture.stop()
+          if self.feedback == "queue":
+            tmp_lines = self._drain()
+            with self._lines_lock:
+              self._request_lines.extend(tmp_lines)
+            tmp_output = "".join(f"{tmp_line}\n" for tmp_line in tmp_lines)
+          if request.stopped.is_set():
+            self._clear_interrupt()
+    finally:
+      _CURRENT_REQUEST.request = None
     tmp_outcome.output = tmp_output
     request.outcome = tmp_outcome
 
@@ -354,7 +389,10 @@ class Executor:
     self._cmd.interrupt()
     thread.join(INTERRUPT_GRACE)
     if thread.is_alive():
-      _raise_in_thread(thread, TimeoutError)
+      with request.lock:
+        tmp_should_raise = not request.in_cleanup
+      if tmp_should_raise:
+        _raise_in_thread(thread, TimeoutError)
       thread.join(EXCEPTION_GRACE)
     tmp_alive = thread.is_alive()
     tmp_message = f"timed out after {timeout:g} s"

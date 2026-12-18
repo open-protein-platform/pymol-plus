@@ -33,6 +33,7 @@ from __future__ import annotations
 import argparse
 import importlib
 import json
+import math
 import os
 import sys
 from collections.abc import Callable
@@ -112,6 +113,8 @@ def _call(
   Raises:
     ToolError: The call failed, timed out, or no PyMOL can be used.
   """
+  if not math.isfinite(timeout) or timeout <= 0:
+    raise _tool_error("timeout must be a positive finite number.")
   try:
     tmp_outcome, tmp_label = _session().call(tool, args, timeout)
   except _mcp_session.BridgeUnavailable as exception:
@@ -353,6 +356,8 @@ def render_image(
       {"width": width, "height": height, "ray": ray},
       timeout,
   )
+  if not tmp_outcome.image_png:
+    raise _tool_error("PyMOL did not return an image.")
   tmp_types = importlib.import_module("mcp.server.mcpserver.utilities.types")
   return [
       tmp_types.Image(data=tmp_outcome.image_png, format="png"),

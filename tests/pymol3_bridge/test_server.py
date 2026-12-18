@@ -401,3 +401,42 @@ def test_allow_after_stop_is_refused(make_server):
     _assert_refused(tmp_socket, "denied")
     tmp_stopper.join(10)
   assert tmp_server.state == "stopped"
+
+
+def test_non_positive_timeout_returns_error(make_server):
+  """Explicit zero or negative request timeouts are rejected clearly.
+
+  Args:
+    make_server: Makes started servers.
+  """
+  _, tmp_instance = make_server()
+  with _connect(tmp_instance) as tmp_socket:
+    assert _bridge_protocol.recv_frame(tmp_socket)["type"] == "welcome"
+    for tmp_bad in (0, -5, "nan"):
+      _bridge_protocol.send_frame(
+          tmp_socket,
+          _bridge_protocol.request(1, "list_objects", {}, tmp_bad),
+      )
+      tmp_reply = _bridge_protocol.recv_frame(tmp_socket)
+      assert not tmp_reply["ok"]
+      assert "positive finite" in tmp_reply["error"]
+
+
+def test_start_cleans_up_sockets_when_discovery_write_fails(monkeypatch):
+  """A write_instance failure during start leaves no open listener or wake.
+
+  Args:
+    monkeypatch: Forces ``write_instance`` to raise OSError.
+  """
+  monkeypatch.setattr(
+      bridge._bridge_discovery,
+      "write_instance",
+      lambda info: (_ for _ in ()).throw(OSError("disk full")),
+  )
+  tmp_server = bridge.BridgeServer(
+      cmd, mode="live", confirm=lambda _client: True, feedback="fd"
+  )
+  with pytest.raises(OSError, match="disk full"):
+    tmp_server.start()
+  assert tmp_server._listener is None
+  assert tmp_server._wake is None
