@@ -543,3 +543,8 @@ def test_feature_failed_in_start_skips_tick(monkeypatch, main_window, capsys):
 def test_default_feature_modules_includes_scenes():
   """Default FEATURE_MODULES includes the docked Scenes panel feature."""
   assert "pymol3.scenes" in _DEFAULT_FEATURE_MODULES
+
+
+def test_default_feature_modules_includes_projects():
+  """Default FEATURE_MODULES includes the Projects sidebar feature."""
+  assert "pymol3.projects" in _DEFAULT_FEATURE_MODULES
