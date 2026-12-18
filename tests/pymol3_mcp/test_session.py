@@ -362,3 +362,21 @@ def test_connect_live_failure_keeps_active_headless_child(
 
   assert session._client is tmp_client_before
   assert session.call("list_objects", {}, 30.0)[1] == "headless PyMOL"
+
+  tmp_dummy_child = subprocess.Popen(
+      [sys.executable, "-c", "import time; time.sleep(30)"],
+      stdin=subprocess.PIPE,
+      stdout=subprocess.PIPE,
+      stderr=subprocess.PIPE,
+  )
+  session._child = tmp_dummy_child
+  try:
+    with pytest.raises(_mcp_session.BridgeUnavailable, match="99999999"):
+      session.connect("live", 99999999)
+    assert session._child is tmp_dummy_child
+    assert tmp_dummy_child.poll() is None
+    assert session._client is tmp_client_before
+  finally:
+    session._child = None
+    tmp_dummy_child.kill()
+    tmp_dummy_child.wait()

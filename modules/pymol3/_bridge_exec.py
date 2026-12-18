@@ -390,9 +390,8 @@ class Executor:
     thread.join(INTERRUPT_GRACE)
     if thread.is_alive():
       with request.lock:
-        tmp_should_raise = not request.in_cleanup
-      if tmp_should_raise:
-        _raise_in_thread(thread, TimeoutError)
+        if not request.in_cleanup:
+          _raise_in_thread(thread, TimeoutError)
       thread.join(EXCEPTION_GRACE)
     tmp_alive = thread.is_alive()
     tmp_message = f"timed out after {timeout:g} s"
